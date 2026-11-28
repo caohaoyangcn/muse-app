@@ -165,6 +165,10 @@ function extract() {
             fw: parseInt(style.fontWeight, 10) || 400,
             color: rgba(style.color) ? rgba(style.color).hex : null,
             txt: text ? text.slice(0, 140) : null,
+            // 对齐与行高决定多行文本落在框里的哪一侧；Penpot 的默认值
+            // 与浏览器不同，不记下来就会整体偏左/偏上。
+            ta: text ? style.textAlign : null,
+            lh: text ? Math.round((parseFloat(style.lineHeight) || 0) * 10) / 10 : null,
             op: parseFloat(style.opacity),
             ...(hasPaint ? {} : { structural: true }),
           };
