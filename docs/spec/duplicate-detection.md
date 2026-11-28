@@ -97,8 +97,7 @@ HTTP（`backend/server/server.go`）：
 
 Wails 绑定：`App.ListJavDuplicates`、`App.IgnoreJavDuplicate`。
 
-移除版本复用既有入口 `RemoveVideo` / `DELETE /api/videos/{id}`，因此组归属清理、缩略图
-删除、刮削记录删除的行为与从收藏库移除完全一致。
+移除版本复用既有入口 `RemoveVideo` / `DELETE /api/videos/{id}`，所以行为与从收藏库移除完全一致：记录**移入回收站**（`delete_reason=manual`），组归属随之重算；缩略图、刮削资料与点赞保留到彻底清理那一刻才删除，期间可以恢复（见 `trash.md`）。
 
 ## 6. 界面
 

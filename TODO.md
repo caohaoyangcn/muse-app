@@ -104,17 +104,15 @@
 - [ ] **搜索排序按相关度加权**
   - 现 `Search()`（`backend/video/repository.go` `Search`）为纯 `LIKE %kw%` + `ORDER BY created_at DESC`，与关键词相关度无关。
   - 建议：文件名命中 > 路径命中、前缀命中 > 包含命中，简单加权即可（数据量 1 万以内无需 FTS5）。
-- [ ] **多选批量操作**
-  - 当前网格/右键菜单全部为单条操作（打开/复制路径/移除/打标）。
-  - 建议：网格多选后批量移除、批量复制路径。
-- [x] **多选批量操作**
-  - ✅ 卡片左上角常驻复选框（悬停显示），点击勾选/取消，不触发打开。
-  - ✅ 选中卡片高亮（accent 描边 + 微光），内容头出现「已选 N 个」工具栏（取消选择）。
-  - ✅ 交互模型改为点选驱动：单击卡片=勾选/取消（高亮），双击=打开；多选可连点或用复选框累积，批量操作不变。
+- [x] **多选与选择态**
+  - ✅ 卡片左上角复选框（悬停显示，选中时常驻），点击只切换选中，不触发打开。
+  - ✅ 选中卡片高亮（accent 描边 + 微光），内容头出现「已选 N 个」工具栏（当前只有「取消选择」）。
+  - ✅ 单击卡片 = 打开详情，双击 = 播放；`Ctrl/Cmd+A` 全选、`Esc` 清空选中。
+  - ⚠️ 没有批量动作（批量移入回收站、批量复制路径都没做）。2026-11-28 的设计评审已决定**整个撤销多选**，但还没落地（见 `docs/design/changes/task-view-proposal/README.md`「多选整个移除」）。落地前不要把它当成「待补的缺口」。
   - 源码：`frontend/src/pages/Library.tsx`、`components/VideoCard.tsx`、`components/VideoGrid.tsx`、`types.ts`、`style.css`。
-- [ ] **元数据 / 缩略图失败重试与可见性**
-  - `Processor.process()`（`backend/video/processor.go`）中 ffprobe / ffmpeg 失败仅写日志，前端不可见且无重试。
-  - 建议：带退避的重试 + 在卡片上暴露「处理中 / 缺元数据 / 缺缩略图」状态。
+- [ ] **元数据 / 缩略图失败的可解释性**
+  - `Processor.process()`（`backend/video/processor.go`）已带三次退避重试，但最终失败只写日志，前端仍不可见。
+  - 建议：把最终失败暴露到卡片（「缺元数据 / 缺缩略图」）并提供手动重试。
 - [x] **收藏编辑（自定义标题 / 备注 / 自定义封面）**
   - ✅ 卡片右键菜单新增「编辑信息…」（`ContextMenu.tsx` → `EditVideoDialog.tsx`）：自定义标题（留空回退文件名）与备注，写 `videos.title / notes`（schema v11）。
   - ✅ 自定义封面：输入秒数（含 ±0.1s/±1s 微调），保存时由 ffmpeg 在指定时间点抽帧覆盖 `thumbnails/<id>.jpg`；不再在桌面 WebView 内嵌视频预览。
@@ -152,8 +150,8 @@
 
 ### 工程与技术债
 
-- [ ] **前端 `reload()` 全量重查**
-  - `frontend/src/pages/Library.tsx` 大多数 handler 都 `load()` 全量 fetch（`confirmRemove` 等）；可引入轻量缓存 / 增量更新。
+- [ ] **写操作后的失效范围过宽**
+  - 取数已统一走 `useLiveQuery` + `invalidate()`（`frontend/src/services/live.ts`），但一次写操作会让所有已挂载视图各自重读一遍；库到万级时可以按视图收窄失效范围。
 - [x] **数据目录可配置（exe 旁引导文件）**
   - ✅ `backend/platform.ResolveDataDir`：`muse.config.json`（`dataDir`，支持环境变量、相对路径按 exe 目录解析）优先于 `muse.portable`（`<exe>/data`），都缺省时用平台默认目录；启动日志 `data directory resolved` 记录实际路径与来源。
   - 仍未做：设置页内选择目录并自动迁移（需停 DB 与后台 worker、搬运含 WAL 的整个数据根、写引导文件后重启）。
