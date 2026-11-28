@@ -3,6 +3,7 @@
 > 基线：`@astryxdesign/core` **0.7.15**，以包内 `src/<Component>/<Component>.doc.mjs` 的 `props`、`usage.bestPractices` 与 `anatomy` 为准。
 >
 > 复核日期：2026-11-16。逐组件核对了业务层实际调用，而不是只看 import。
+> 文中引用的界面截图都可用 `frontend/scripts/capture-design.mjs` 在本地重拍，**仓库不存图**。
 
 ## 1. 结论
 
@@ -76,10 +77,6 @@ Phase 1–9 之后，业务层已经没有“自己画按钮、自己接对话�
 
 ### 3.3 Badge 承载元数据
 
-![视频卡片右下角的时长 Badge](./astryx-audit/3-duration-badge.png)
-
-![查重页头的版本数与哈希 Badge（示例数据）](./astryx-audit/3b-duplicate-badges.png)
-
 **现状**
 
 - `frontend/src/components/VideoCard.tsx:112`：卡片右下角时长 `0:05` 用 `Badge`
@@ -102,8 +99,6 @@ Badge 只用于状态或分类；时长、数量、哈希、日期属于元数�
 第二张图是查重页头的真实标签样式，用示例数据渲染（测试库当前没有重复组）。
 
 ### 3.4 导航行仍然用 Button
-
-![移动抽屉里的导航行](./astryx-audit/4-nav-buttons.png)
 
 **现状**
 
@@ -128,8 +123,6 @@ Badge 只用于状态或分类；时长、数量、哈希、日期属于元数�
 Settings 分类导航没有拖拽，可以先换 `SideNav`/`NavItem`；桌面侧栏与移动抽屉保留外层状态机，只把每行的可点击表面换成 `SideNavItem` 的样式与语义，需要先验证拖拽事件和键盘导航。
 
 ### 3.5 Grid 用固定列数 + 手写模板
-
-![移动端网格的固定两列](./astryx-audit/5-grid-columns.png)
 
 **现状**
 
