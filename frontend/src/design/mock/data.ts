@@ -382,7 +382,9 @@ export function javDetailFor(video: Video): JavDetail {
     provider: "mock",
     codeSource: "filename",
     overrideMode: "",
-    scrapeStatus: "done",
+    // 真实后端写的是 `succeeded`（backend/jav 的 StatusSucceeded）；这里原来写 "done"
+    // 是那份"状态值未本地化"截图的来源——留着它，界面就会退回把原始值打成标签。
+    scrapeStatus: "succeeded",
     attempts: 1,
     lastError: "",
     fetchedAt: NOW - video.id * HOUR,
