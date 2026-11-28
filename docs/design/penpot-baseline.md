@@ -113,11 +113,12 @@ Penpot 的 MCP 用**个人 key 走 URL**，不做 OAuth：
 3. 调一次工具，例如 `mcp__penpot__execute_code` 跑：
 
    ```js
-   return penpot.root.children.map((c) => c.name);
+   return { file: penpot.currentFile.name, pages: penpotUtils.getPages() };
    ```
 
-   返回 `["Muse Video · 设计基元", "Components / 从截图临摹", "Screens / HiFi（DOM 实测）"]`
-   就说明连的是同一份稿。
+   `file` 是 `Muse Video · 基线 · 核心`、`pages` 里出现 `新 UI · 收藏库（2026-11）` 与
+   `Proposed · 任务视图（2026-11-28）`，就说明连的是同一份稿。页与板的完整索引、以及
+   两类连接错误（凭证不匹配 / 标签页被挂起）的处理，见 [`penpot-access.md`](penpot-access.md)。
 
 ### 同一时刻只有一个连接
 

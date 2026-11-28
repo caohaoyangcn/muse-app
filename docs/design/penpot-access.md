@@ -1,0 +1,84 @@
+# 接上 Penpot 画布（每个会话先读这一页）
+
+> 设计稿只在 Penpot 云端，不在仓库里。任何"要改界面"的任务，先按这一页把画布连上、
+> 确认自己连的是**同一份稿、同一个页**，再动手画。
+>
+> 相关文档：[`ui-change-process.md`](ui-change-process.md)（流程与例外）、
+> [`penpot-baseline.md`](penpot-baseline.md)（基线屏的来源与导入规则）、
+> [`design-workflow-handoff.md`](design-workflow-handoff.md) §8（连不上时的三个坑的来历）。
+
+## 1. 这份稿在哪
+
+| | 值 |
+|---|---|
+| 文件 | **`Muse Video · 基线 · 核心`** |
+| file-id | `e7ca6b81-c0d3-8029-8009-022825477e5f` |
+| team-id | `7d3e61e0-34c6-81f6-8009-00b95ee1cb1e` |
+| 直接打开 | `https://design.penpot.app/?screen=workspace&team-id=<team-id>&file-id=<file-id>` |
+| 账号 | 维护者本人的 Penpot 账号（草稿是私有的；别人看不到，需要被邀请进团队项目） |
+
+**页与板（改稿前先对一遍，新加板要回写这张表）**
+
+| 页 | 用途 | 板 |
+|---|---|---|
+| `新 UI · 收藏库（2026-11）` | 收藏库基线与设计基元 | `01 · 收藏库 · 桌面 1440×900`、`03 · 收藏库 · 移动 390×844`、`00 · Design tokens`（`02 · （已移除：不再支持多选）` 已隐藏，别删，用来对照历史） |
+| `Proposed · 任务视图（2026-11-28）` | 任务视图提议稿 + 局部规格 | `任务 · 汇总 + 队列（1440×900）`、`任务 · 空闲态（1440×900）`、`查重页 · 顶部状态行`、`演员页 · 顶部状态行`、`收藏库 · 侧栏（精简后）`、`收藏库 · 列表视图`、`04 · 状态屏（空 / 加载 / 无结果 / 错误）`、`详情 · 工作区标签条` |
+
+> 页坐标约定：板之间留 ≥40px，**每块板必须显式写 `x/y`**——Penpot 新建板默认落在 (0,0)，
+> 一批建板不写坐标就会全叠在原点（发生过两次）。摆位表见
+> [`changes/task-view-proposal/README.md`](changes/task-view-proposal/README.md)。
+
+## 2. 60 秒健康检查（动手前必做）
+
+1. **浏览器里打开文件页**（不是 dashboard）：插件只在文件页激活，标签页要留在前台。
+2. Penpot 内 `主菜单 → MCP 服务器` 显示 **已连接**；显示「连接」就点一下。
+3. 调一次 `mcp__penpot__execute_code`（读一次页面名即可）：
+
+   ```js
+   return { file: penpot.currentFile.name, pages: penpotUtils.getPages() };
+   ```
+
+   返回里包含上表两个页名、`file` 是 `Muse Video · 基线 · 核心`，才算连对了。**别只看"调用成功"**——
+   服务端对任何 token 的 `initialize` 都回 200，只有 `execute_code` 会暴露不匹配。
+4. 画完/改完用 `mcp__penpot__export_shape` **单板导出**看图；整页导出在远程模式下不可用。
+
+## 3. 连不上的两类错误，处理方式完全不同
+
+| 报错 | 含义 | 处理 |
+|---|---|---|
+| `No Penpot instance connected for user token` | 凭证与实际插件实例不匹配：key 换过 / 抄错 / 插件没连 | 见 §4 的凭证规则；然后在浏览器里 `主菜单 → MCP 服务器 → 连接` |
+| `plugin tab appears to be suspended (no heartbeat for Ns)` | 标签页被浏览器挂起（后台、休眠、被别的页面挤下去） | 把 Penpot 标签页切到前台点一下再重试；长期方案是把这个站点加进浏览器的"始终保持活动" |
+| `fetch failed / SocketError: other side closed` | 单次 `execute_code` 做得太多，插件调用超时 | 拆成小批（一次改 ≤4 块板的样式），拆完再继续 |
+| `Cloudflare 504` / 导出超时 | 文件图层过多，源站处理超时 | 等 120 秒再试，先读一次确认改动是否已落盘，不要重跑整批 |
+
+## 4. 凭证规则（踩过坑，别自由发挥）
+
+- 需要的是 `Your account → Integrations → MCP Server` 里那条 URL 的 **`userToken` 原文**。
+- **不要手打/手抄**：一次抄写丢了 2 个字符（352 vs 354），服务端仍能 `initialize`，只在 `execute_code` 报"没有实例"。
+  最可靠的取法是让页面自己说：打开文件页，用 CDP 读插件连的
+  `wss://design.penpot.app/mcp/ws?userToken=…`（`Network.webSocketCreated` 事件），把那段原文写进凭据。
+- 本机（DeepSeek Harness）存法：`~/.dsh/.credentials.yaml` 的 `refs.PENPOT_MCP_KEY`（权限 600，**不入库**），
+  profile 的 MCP 条目用 `${credential:PENPOT_MCP_KEY}` 展开成 `https://design.penpot.app/mcp/stream?userToken=…`。
+- **改完必须重载那一行**，否则运行中的客户端还用旧值（模板在构造期展开）：
+
+  ```
+  plugin_manager set_plugin include:penpot-mcp enabled=false → enabled=true
+  ```
+- 其它客户端（Cursor/Claude 等）不需要 header，把整条 URL 填进 `url` 即可。
+
+## 5. 画布上的硬约束（工具层，不是审美）
+
+- `text.lineHeight` 是**倍数**（`36/24 = 1.5`），不是像素；填 `24` 会得到 24 倍行高。
+- Sarasa UI SC 只有 **400 / 600 / 700** 三档，写 500 会直接报错。
+- **从 flex 容器 `remove()` 子元素后不会自动重排**：剩下的兄弟停在原处留出空白，
+  必须踢一下布局（`rowGap` +1 再改回去 + `waitForLayoutUpdate`）再导出，否则图上会"中间空一块"。
+- 板里放东西前先确认它有 layout（`penpotUtils.addFlexLayout`），否则子元素按绝对坐标漂在页面原点。
+- 板默认落在 (0,0)：**建板就写 `x/y`**。
+- 一次 `execute_code` 别建/改太多东西（经验值：一次 ≤4 块板或 ≤12 个卡片级组合），否则连接会断。
+
+## 6. 画完之后
+
+- 板 = 规格，**截图不入库**（`docs/design/changes/**/*.png` 已 gitignore）；
+- 仓库里只写 `docs/design/changes/<slug>/README.md`：目标 / 受影响视图 / 板清单（页名 + 每块板名）/ 待决问题 / 评审结论；
+- 评审通过后把「评审：通过（日期）」写进那份 README，它就是"可以开始写 `frontend/src/`"的凭据；
+- 新页/新板要回写 §1 的两张表，别让下一个人再靠猜。

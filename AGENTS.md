@@ -45,7 +45,7 @@ Muse Video 是一个面向 Windows 本地视频的轻量收藏管理器，基于
 
 ## UI 变更流程（先交互稿，后编码）
 
-- **任何影响用户可见界面的改动**（布局、层级、组件结构、新增/删除入口、状态与文案），先在 **Penpot 设计文件**上改并评审通过，**再动 `frontend/src/`**。细则见 `docs/design/ui-change-process.md`，基线说明见 `docs/design/penpot-baseline.md`
+- **任何影响用户可见界面的改动**（布局、层级、组件结构、新增/删除入口、状态与文案），先在 **Penpot 设计文件**上改并评审通过，**再动 `frontend/src/`**。**动手前先读 `docs/design/penpot-access.md`**（file-id、页与板索引、60 秒健康检查、两类连接错误的处理、画布工具约束）；流程与例外见 `docs/design/ui-change-process.md`，基线来源见 `docs/design/penpot-baseline.md`。技能 `penpot-canvas` 会在涉及画布的任务中自动加载
 - 改版从 **Penpot 基线屏**出发：复制 `Screens / HiFi（DOM 实测）` 里受影响的屏改名 `NN 描述（<slug>）`，在副本上改；**基线屏禁止手改**（手改即与实现失真），要改基线就改代码再重导
 - 交互稿放 **Penpot 画布**上：每个屏、每个**状态**（默认/空/加载/错误/超长内容/未接入）一块板，两端都有的界面同时给 1440×900 与 390×844；仓库里只放 `docs/design/changes/<slug>/` 的 `README.md`（目标、受影响视图、状态与板的对应、待决问题）与多步交互的 `flow.md`。**Penpot 是规格的唯一来源，设计稿与截图都不入库**
 - 评审看"变更后的样子"而不是描述，逐条过清单（层级、状态完整、两端口径、文案、组件复用、可达性、token 一致性）；结论写回该目录的 `README.md`
