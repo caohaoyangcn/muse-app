@@ -262,8 +262,17 @@
 - 复制番号：`navigator.clipboard` 失败时退回 `execCommand("copy")`（Wails webview 不保证 secure context）；复制路径仍走后端 `copyPath`。
 - 每步都跑了 `npm run lint`（含 `check-shared-ui.mjs`）、`npm run build`、`npm test`（142 项）。
 
-### 还没做的（工具原因）
+### 回写情况（2026-11-29）
 
-`capture-design.mjs` / `dump-design-dom.mjs` 需要 Playwright（仓库不依赖它，本机也没装），所以**Penpot 基线的 DOM 重导没做**。
-本轮用 ego 浏览器按实现重拍了受影响的详情屏（`docs/design/screenshots/impl-detail-wide.png` / `-narrow.png`，本地、不入库）：
-两栏与单列的顺序、状态行、横条都核对过。装一份 Playwright 后按 [`penpot-baseline.md`](../../penpot-baseline.md) 补这一步。
+- **截图重拍**：用 ego 浏览器打开 `npm run dev:design` 的预览，按实现重拍了受影响的屏
+  ——`docs/design/screenshots/impl-detail-wide.png`（1440 两栏）、`-narrow.png`（1100 单列）、
+  `-mobile.png`（390 移动）。都是本地文件，不入库。
+- **DOM 重导基线：不适用**。本仓库的 `Screens / HiFi` 那套"实现镜像"基线已停用
+  （见 [`penpot-baseline.md`](../../penpot-baseline.md) §1：不再重导、不再手改），
+  现在 `dump-design-dom.mjs` 只在这份文件的历史里存在；本页的板是**规格**，不是镜像，
+  所以实现落地后不重导，只在这里记差异（见上一节）。
+- **画布标注**：页上新增 `实现状态（2026-11-29）`，列出已实现的板、提交与差异清单，
+  让下一个人不用翻 git log 就知道"稿 = 实现"。
+
+> 备注：`capture-design.mjs` / `dump-design-dom.mjs` 仍依赖 Playwright（仓库不依赖它），
+> 本机没装；真要跑全量重拍时装一份即可，命令见 [`penpot-baseline.md`](../../penpot-baseline.md) §2。
