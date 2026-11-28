@@ -2,7 +2,7 @@
 
 决定：引入 Meta 的 Astryx（`@astryxdesign/core` 0.7.15 + `theme-neutral`）作为设计系统，但**只从 `frontend/src/ui/` 暴露**，业务组件不直接 import。本文记录已验证的事实、必须遵守的两条规则，以及分批采用的顺序。
 
-> 全量替换自绘组件的逐项映射与分阶段方案见 [`astryx-migration-plan.md`](./astryx-migration-plan.md)，逐组件“现状 vs 文档建议”的完整对照见 [`astryx-usage-audit.md`](./astryx-usage-audit.md)。本文记录当前已采用的边界。2026-11-16 已完成 Phase 1–9（Phase 9 为原生语义收尾：`TabList`、`MoreMenu`、`ClickableCard` 列表行、`Banner` 报告 + 原生 Toast）。
+> 逐组件“现状 vs 文档建议”的完整对照见 [`astryx-usage-audit.md`](./astryx-usage-audit.md)。本文记录当前已采用的边界。2026-11-16 已完成 Phase 1–9 全量替换（Phase 9 为原生语义收尾：`TabList`、`MoreMenu`、`ClickableCard` 列表行、`Banner` 报告 + 原生 Toast）。
 
 ## 为什么只做接缝，不整体换皮
 

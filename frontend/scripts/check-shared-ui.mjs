@@ -217,7 +217,7 @@ if (manifest) {
 
 // 裸 <button> 是"绕过 ui/Button"的信号。它只许减少，不许变多。
 // 只剩下 GuidedTour 聚光灯的两个控制（Astryx 无 tour/spotlight 等价物，
-// 见 docs/spec/astryx-migration-plan.md 的显式例外）。
+// 见 docs/spec/astryx-design-system.md「刻意没有替换的」一节）。
 const BUTTON_CEILING = 2;
 const bareButtons = files.filter(
   (f) => !f.rel.startsWith("src/ui/") && f.rel.endsWith(".tsx"),

@@ -189,19 +189,18 @@ Provider
 
 Provider 只负责 HTTP、解析和 Provider 特有的会话逻辑；任务状态、重试、数据库和封面优先级由 `JavService` 负责。
 
-### 6.2 首期 Provider
+### 6.2 Provider 路由（当前实现）
 
-首期只接 JavBus，完成最小闭环后再增加 fallback。当前 Avmoo fallback 的具体实施计划见 [`docs/spec/avmoo-fallback-implementation-plan.md`](avmoo-fallback-implementation-plan.md)：
+已接 JavBus、Avmoo 与 FC2CMADB：普通番号走 JavBus，再在 `blocked` / `not_found` 时 fallback 到 Avmoo；FC2 番号由 router 单独分流，不参与 fallback。
 
 ```text
-GANA-*   JavMenu -> JavBus
-STARS-*  JavBus -> Avmoo
-AP-*     Avmoo
-无码候选  AVSOX
-普通番号 JavBus
+FC2-*     FC2CMADB
+普通番号  JavBus -> Avmoo（仅 blocked / not_found 触发 fallback）
 ```
 
-这些路由规则来自 JavBoss 的 `internal/service/video_location_jav_linker.go`，不应散落在前端或视频服务中。
+fallback 的边界是硬的：`retryable`、`network`、`parse`、`http` 不触发 Avmoo；文件名解析出多个候选时，只有候选级 `not_found` 才继续下一个候选。成功结果里的 `Metadata.Provider` 记录实际来源，封面再按来源选对应的 client、limiter 与请求头，不向图片 CDN 转发 Provider 的 session Cookie。实现见 `backend/jav/providers/`（`fallback.go`、`router.go`、`avmoo.go`、`fc2cmadb.go`）。
+
+JavMenu / AVSOX 路由（JavBoss 的 `internal/service/video_location_jav_linker.go`）**尚未实现**，仍是候选方案；若落地，路由规则不应散落在前端或视频服务中。
 
 ### 6.3 反爬边界
 

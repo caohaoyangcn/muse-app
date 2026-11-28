@@ -86,7 +86,7 @@ BitQiu 现在可能要求短信二次校验，流程是：
 3. 点 **测试连接**，确认显示「连接成功」和延迟。
 4. 点 **保存连接**。
 
-> 非 Windows 开发版不能安全保存密码，只能使用匿名 WebDAV；这是刻意的，不存在明文回退。
+> 密码只交给系统安全存储（Windows DPAPI / macOS 钥匙串）。Windows 与 macOS 之外的开发平台没有安全存储实现，只能使用匿名 WebDAV；不存在明文回退。
 
 ## 4. 添加网盘视频
 
@@ -132,9 +132,6 @@ BitQiu 现在可能要求短信二次校验，流程是：
 Muse 不会在启动时批量探测网盘文件；远程收藏不参与本地文件检测、内容指纹去重、移动重连。
 只有打开/详情刷新时才做单文件校验。
 
-Muse 不会在启动时批量探测网盘文件；远程收藏不参与本地文件检测、内容指纹去重、移动重连。
-只有打开/详情刷新时才做单文件校验。
-
 ## 7. 局域网手机访问
 
 1. 顶部复制「📱 局域网访问」地址（已带访问口令），在手机浏览器打开即可自动登录。
@@ -156,9 +153,10 @@ LAN API 需要访问口令（「设置 → 服务器 → 访问口令」可查�
 | 手机能打开列表但播放失败 | 手机能否打开 OpenList 地址；OpenList 是否允许局域网访问；来源是否离线 |
 | 归档太多 | 归档与回收站 → 归档 → 清空归档 |
 
-## 9. 代码与计划
+## 9. 实现与分发
 
-- 实施计划：[Muse WebDAV 云盘片源](spec/webdav-cloud-source.md)
+- Muse 侧的契约与失败语义：[Muse WebDAV 云盘片源](spec/webdav-cloud-source.md)
 - OpenList/BitQiu：[OpenList fork 与 BitQiu 驱动](spec/openlist-bitqiu-driver.md)
-- 添加来源弹窗：[添加视频来源弹窗](spec/add-video-source-dialog.md)
-- 路线图：[云盘片源与添加入口路线图](spec/cloud-drive-roadmap.md)
+- 添加入口：[添加视频来源弹窗](spec/add-video-source-dialog.md)
+
+**OpenList 不随 Muse 安装包分发**：它有自己的账号、配置与升级节奏，需要网盘的用户单独装。比特球没有公开 WebDAV，必须用一个带 BitQiu 驱动的 OpenList 构建（见上一份文档）。若要再分发这个构建，须随二进制附上 AGPL 许可证与源码获取方式。
