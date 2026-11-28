@@ -22,32 +22,26 @@ import {
 } from "../../utils/format";
 import { formatDateTime, formatReleaseDate } from "../../utils/datetime";
 import { providerDisplayName } from "../../utils/providerName";
+import {
+  scrapeErrorHint,
+  scrapeErrorLabel,
+  scrapeStatusLabel,
+  scrapeStatusTone,
+} from "../../utils/scrapeStatus";
 import { client, coverURL, getVideo } from "../../services/web";
 import { invalidate } from "../../services/live";
 import { useLiveQuery } from "../../hooks/useLiveQuery";
 import { videoName } from "../videoDisplay";
 import { Button } from "../../ui/button";
 import { Dialog, DialogContent } from "../../ui/dialog";
+import { Disclosure } from "../../ui/disclosure";
+import { MediaWell } from "../../ui/cover";
 import { Icon } from "../../ui/icon";
+import { StatusLine, statusLineMetaClass } from "../../ui/status-line";
 import { SimilarVideos } from "./SimilarVideos";
 import { HighlightMoments } from "./HighlightMoments";
 
-const errorLabels: Record<string, string> = {
-  no_code: "未识别到番号",
-  not_found: "未找到该番号",
-  blocked: "被站点拦截（可能需要 Cookie）",
-  provider_auth: "站点鉴权失败（请更新 Cookie）",
-  network: "网络错误",
-  http: "站点返回异常",
-  rate_limited: "请求过于频繁",
-  parse: "解析失败",
-  cover_download: "封面下载失败",
-  provider_unavailable: "数据源不可用",
-  video_missing: "文件缺失",
-  database: "数据库错误",
-};
-
-/** Metadata table rows for one scraped detail. */
+/** 刮削元数据（「更多信息」展开后看到的那几行）。 */
 function javRows(d: JavDetail): [string, string][] {
   return [
     ["番号", d.code || "未提供"],
@@ -74,6 +68,10 @@ function javRows(d: JavDetail): [string, string][] {
  * controls with a read-only status line — scraping and cover picking stay on
  * the desktop.
  *
+ * 版面与桌面 1100 档是同一份结构（状态行 → 封面 → 演员/标签 → 更多信息 → 精彩时刻 →
+ * 文件信息），只是交互形态不同：桌面用弹窗与右键菜单，这里用整屏与抽屉。所以手机上的
+ * 状态也是中文标签 + 语义色点（`scrapeStatus` 那份），不再把后端枚举原样打出来。
+ *
  * The screen addresses a favorite by id rather than receiving an object: a
  * detail URL can be opened (or refreshed) without a list behind it, so the
  * screen fetches the record itself through a live query — an edit saved in a
@@ -99,6 +97,7 @@ export function VideoDetailView({
 }) {
   const [lightbox, setLightbox] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [moreInfoOpen, setMoreInfoOpen] = useState(false);
 
   // One query for the whole screen: the record, its scraped metadata and its
   // scrape task. Keyed by id, so a different favorite never shows the previous
@@ -114,7 +113,7 @@ export function VideoDetailView({
     return { video, detail, task };
   }, [videoId]);
 
-  const { data, loading, error, reload } = useLiveQuery(fetchDetail, `video:${videoId}`);
+  const { data, error, reload } = useLiveQuery(fetchDetail, `video:${videoId}`);
   const v = data?.video ?? null;
   const detail = data?.detail ?? null;
   const task = data?.task ?? null;
@@ -146,10 +145,25 @@ export function VideoDetailView({
     );
   }
 
-  const status = task?.status || detail?.scrapeStatus;
-  const currentError = detail?.errorCode
-    ? errorLabels[detail.errorCode] ?? detail.lastError
-    : detail?.lastError;
+  const effectiveStatus = task?.status || detail?.scrapeStatus;
+  const statusTone = scrapeStatusTone(effectiveStatus);
+  const errorLabel = scrapeErrorLabel(detail?.errorCode);
+  const statusReason =
+    detail?.lastError ?? scrapeErrorHint(detail?.errorCode) ?? (errorLabel ? errorLabel : null);
+  const providerLabel = providerDisplayName(detail?.provider);
+  const fetchedAt = detail?.fetchedAt ? formatDateTime(detail.fetchedAt) : "";
+  // 状态行说人话：`已刮削 · JavBus · 2025-10-09 15:53`，不是 `状态：done`。
+  const statusSummary = effectiveStatus
+    ? [scrapeStatusLabel(effectiveStatus), providerLabel, fetchedAt].filter(Boolean).join(" · ")
+    : "尚未刮削 · 可在桌面端发起刮削";
+  const coverSourceLabel =
+    v.coverSource === "scraped"
+      ? providerLabel
+        ? `${providerLabel} 刮削`
+        : "刮削"
+      : v.coverSource === "custom_frame"
+        ? "用户自定义"
+        : "自动帧";
   // Legacy scrape rows can arrive with null actor/tag lists; the panel must
   // render regardless, so treat a missing list as empty.
   const actors = detail?.actors ?? [];
@@ -184,14 +198,18 @@ export function VideoDetailView({
         <div className="flex flex-col gap-4 md:flex-row md:items-start">
           <div className="min-w-0 md:flex-[2_1_0%]">
             <ClickableCard
-              className="w-full overflow-hidden bg-[#111114]"
+              className="block w-full"
               label="查看封面"
               onClick={() => setLightbox(true)}
               padding={0}
               variant="default"
             >
-              <img alt="" className="block w-full object-contain" src={coverURL(v)} />
+              <MediaWell className="max-h-[420px] min-h-[180px] w-full" src={coverURL(v)} />
             </ClickableCard>
+            <p className="mt-1.5 text-[11px] text-[var(--faint)]">
+              当前封面：{coverSourceLabel}
+              <span className="text-[var(--muted)]"> · 点击看大图</span>
+            </p>
           </div>
 
           <div className="min-w-0 break-words md:flex-[1_1_0%]">
@@ -232,65 +250,70 @@ export function VideoDetailView({
               播放器选项
             </Button>
 
+            {/* 备注是纯文本：它是用户写下的一句话，不是可编辑的表单，不该有输入框的方框。 */}
             {v.notes ? (
-              <div className="mt-4 whitespace-pre-wrap rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-3 text-sm text-[var(--muted)]">
+              <p className="mt-4 whitespace-pre-wrap text-sm leading-relaxed text-[var(--muted)]">
                 {v.notes}
-              </div>
+              </p>
             ) : null}
 
-            <MetaSection>
-              <div className="text-sm">
-                {loading ? (
-                  <span className="text-[var(--muted)]">加载中…</span>
-                ) : status ? (
-                  <span>
-                    状态：{status}
-                    {currentError ? (
-                      <span className="text-[var(--danger)]"> · {currentError}</span>
-                    ) : null}
+            <div className="mt-4">
+              <StatusLine
+                endContent={
+                  <span className={statusLineMetaClass}>
+                    尝试 {task ? `${task.attempts}/${task.maxAttempts}` : "0/3"}
                   </span>
-                ) : (
-                  <span className="text-[var(--muted)]">尚未刮削（可在桌面端发起刮削）</span>
-                )}
-              </div>
-            </MetaSection>
+                }
+                tone={statusTone}
+              >
+                <p className="truncate text-xs text-[var(--text)]">{statusSummary}</p>
+                {statusReason ? (
+                  <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--danger)]">{statusReason}</p>
+                ) : null}
+              </StatusLine>
+            </div>
 
-            {detail ? (
-              <>
-                <MetaSection>
+            {detail && (
+              <div className="mt-2.5">
+                <Disclosure
+                  label="更多信息"
+                  onOpenChange={setMoreInfoOpen}
+                  open={moreInfoOpen}
+                  summary="系列 · 来源 · 抓取时间 · 是否无码"
+                >
                   <MetadataList label={{ position: "start", width: 64 }}>
                     {javRows(detail).map(([label, value]) => (
                       <MetadataListItem key={label} label={label}>{value}</MetadataListItem>
                     ))}
                   </MetadataList>
-                </MetaSection>
+                </Disclosure>
+              </div>
+            )}
 
-                {actors.length > 0 ? (
-                  <MetaSection title="演员">
-                    <div className="flex flex-wrap gap-2">
-                      {actors.map((name) => (
-                        <Button
-                          className="rounded-full"
-                          key={name}
-                          onClick={() => onSelectActor(name)}
-                          size="sm"
-                          variant="default"
-                        >
-                          {name}
-                        </Button>
-                      ))}
-                    </div>
-                  </MetaSection>
-                ) : null}
+            {actors.length > 0 ? (
+              <MetaSection title="演员">
+                <div className="flex flex-wrap gap-2">
+                  {actors.map((name) => (
+                    <Button
+                      className="rounded-full"
+                      key={name}
+                      onClick={() => onSelectActor(name)}
+                      size="sm"
+                      variant="default"
+                    >
+                      {name}
+                    </Button>
+                  ))}
+                </div>
+              </MetaSection>
+            ) : null}
 
-                {tags.length > 0 ? (
-                  <MetaSection title="标签">
-                    <div className="flex flex-wrap gap-2">
-                      {tags.map((tag) => <Badge key={tag} label={tag} variant="neutral" />)}
-                    </div>
-                  </MetaSection>
-                ) : null}
-              </>
+            {tags.length > 0 ? (
+              <MetaSection title="标签">
+                <div className="flex flex-wrap gap-2">
+                  {tags.map((tag) => <Badge key={tag} label={tag} variant="neutral" />)}
+                </div>
+              </MetaSection>
             ) : null}
 
             {/* 精彩时刻放在刮削元数据（含演员/标签）之后、文件信息之前：手机上一屏
@@ -310,9 +333,9 @@ export function VideoDetailView({
         <SimilarVideos onOpen={onOpenVideo} videoId={videoId} />
       </div>
 
-      <Dialog onOpenChange={setLightbox} open={lightbox} width="min(92vw, 900px)" label="封面预览">
-        <DialogContent>
-          <img alt="" className="max-h-[80vh] w-full object-contain" src={coverURL(v)} />
+      <Dialog label="封面预览" onOpenChange={setLightbox} open={lightbox} width="min(92vw, 900px)">
+        <DialogContent className="p-2">
+          <MediaWell className="max-h-[80vh] min-h-[240px] w-full" src={coverURL(v)} />
         </DialogContent>
       </Dialog>
     </div>

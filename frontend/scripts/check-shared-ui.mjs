@@ -251,7 +251,6 @@ if (nativeFormCount > NATIVE_FORM_CEILING) {
 // 看见"这里为什么不用 CoverImage"。
 const RAW_COVER_ALLOWLIST = {
   "src/components/EditVideoDialog.tsx": 1,
-  "src/mobile/components/VideoDetailView.tsx": 2,
 };
 const COVER_SRC = /videoCoverURL\(|coverURL\(|\/thumbnails\/|\/covers\//;
 const rawCoverCounts = new Map();
