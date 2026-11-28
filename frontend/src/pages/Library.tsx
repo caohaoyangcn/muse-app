@@ -26,7 +26,7 @@ import { ToastStack, type ToastItem } from "../ui/toast";
 import { ReportBanner, type Notice, type ReportItem } from "../ui/report";
 import VideoGrid from "../components/VideoGrid";
 import VideoList from "../components/VideoList";
-import VideoDetailPanel from "../components/VideoDetailPanel";
+import VideoDetailPanel, { type DetailAction } from "../components/VideoDetailPanel";
 import RecentlyPlayedView from "../components/RecentlyPlayedView";
 import WorkspaceTabs, { type WorkspaceTabItem } from "../components/WorkspaceTabs";
 import { client, addVideos, addWatchDir, copyPath, getHiddenTags, listCloudConnections, openContainingFolder, openCloudPage, openVideo, pickVideoFiles, pickWatchDir, refreshStatus, refreshVolumes, setHiddenTags as saveHiddenTags } from "../services/desktop";
@@ -63,6 +63,7 @@ import {
 } from "../utils/libraryFilter";
 import { groupRecentlyPlayed } from "../utils/recent";
 import { toggleHiddenTag } from "../utils/hiddenTags";
+import { copyText } from "../utils/clipboard";
 import { compareLastOpened } from "../utils/sortVideos";
 import { planVideoTabGroups } from "../utils/tabGroups";
 import { videoDisplayName } from "../utils/videoName";
@@ -1282,6 +1283,24 @@ export default function Library({
     }
   };
 
+  // 详情页标题行的 `⋯`：编辑/定位/复制/回收站都复用右键菜单那套动作，
+  // 只有「复制番号」与「在任务中查看」是详情页独有的。
+  const handleDetailAction = (action: DetailAction, video: Video) => {
+    if (action === "openTasks") {
+      selectFilter({ kind: "tasks" });
+      return;
+    }
+    if (action === "copyCode") {
+      const code = (video.javCode ?? "").trim();
+      if (!code) return;
+      copyText(code)
+        .then(() => pushNotice({ kind: "success", message: `番号 ${code} 已复制` }))
+        .catch((e) => pushNotice({ kind: "error", message: "复制番号失败", details: [String(e)] }));
+      return;
+    }
+    handleMenuAction(action, video);
+  };
+
   // A failed removal means the record it named is not in the library any more,
   // so the screens showing it have to follow the backend: close its detail tab
   // and re-read the list and duplicate panels.
@@ -1568,7 +1587,7 @@ export default function Library({
                 onSelectActor={openActor}
                 onOpen={openDetail}
                 onPlay={() => void handleOpen(activeVideoTab)}
-                onRevealPath={() => handleRevealPath(activeVideoTab)}
+                onAction={(action) => handleDetailAction(action, activeVideoTab)}
               />
             ) : null
           ) : filter.kind === "tasks" ? (

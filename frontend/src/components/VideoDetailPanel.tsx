@@ -13,52 +13,40 @@ import {
 import { formatDateTime, formatReleaseDate } from "../utils/datetime";
 import { videoDisplayName } from "../utils/videoName";
 import { providerDisplayName } from "../utils/providerName";
+import { scrapeErrorHint, scrapeErrorLabel, scrapeStatusLabel, scrapeStatusTone } from "../utils/scrapeStatus";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import {
   Badge,
   Banner,
   ClickableCard,
-  MetadataList,
-  MetadataListItem,
+  MoreMenu,
   RadioList,
   RadioListItem,
   Spinner,
-  Toolbar,
 } from "../ui/astryx";
+import type { DropdownMenuOption } from "../ui/astryx";
+import { MediaWell } from "../ui/cover";
 import { Dialog, DialogCloseButton, DialogContent } from "../ui/dialog";
+import { Disclosure } from "../ui/disclosure";
+import { Icon } from "../ui/icon";
+import { StatusLine, statusLineMetaClass } from "../ui/status-line";
 import SimilarVideos from "./SimilarVideos";
 import HighlightMomentsSection from "./HighlightMomentsSection";
 
 type OverrideMode = "auto" | "manual" | "skip";
 
-const statusLabels: Record<string, string> = {
-  queued: "排队中",
-  running: "刮削中",
-  succeeded: "已成功",
-  no_code: "未识别到番号",
-  not_found: "未找到作品",
-  retryable: "等待重试",
-  blocked: "请求被阻止",
-  disabled: "已跳过",
-};
-
-const errorLabels: Record<string, string> = {
-  no_code: "文件名中没有识别到番号。",
-  not_found: "数据源中没有找到对应作品。",
-  provider_auth: "JavBus 需要有效 Cookie 或 Cookie 已过期。",
-  blocked: "请求被数据源拒绝，请检查 Cookie 或稍后重试。",
-  rate_limited: "请求过于频繁，任务会在稍后自动重试。",
-  network: "网络请求失败，任务会在稍后自动重试。",
-  parse: "数据源返回的内容无法解析。",
-};
+/** 详情页标题行 ⋯ 菜单里的动作；壳负责真正的执行（编辑弹窗 / 回收站 / 剪贴板）。 */
+export type DetailAction =
+  | "edit"
+  | "openFolder"
+  | "copyCode"
+  | "copyPath"
+  | "remove"
+  | "openTasks";
 
 function valueOrUnknown(value?: string | number | null): string {
   return value === undefined || value === null || value === "" ? "未提供" : String(value);
-}
-
-function statusText(status?: string): string {
-  return status ? statusLabels[status] ?? status : "未开始";
 }
 
 function isMissingJavDetail(error: unknown): boolean {
@@ -71,6 +59,52 @@ function hasActiveSelection(): boolean {
   return (window.getSelection()?.toString().length ?? 0) > 0;
 }
 
+/** 事实卡：一个小标题 + 内容，右栏与左栏底部的区块都是这个形状。 */
+function FactCard({
+  title,
+  meta,
+  children,
+}: {
+  title: string;
+  meta?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3.5 py-3">
+      <div className="flex items-baseline gap-2">
+        <h3 className="text-[11px] font-semibold text-[var(--faint)]">{title}</h3>
+        {meta && <span className="text-[11px] text-[var(--faint)]">{meta}</span>}
+      </div>
+      <div className="mt-2">{children}</div>
+    </section>
+  );
+}
+
+/** 一行的「标签 — 值」，文件信息与刮削元数据共用。 */
+function MetaRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex gap-2 text-xs">
+      <span className="w-[74px] shrink-0 text-[11px] leading-5 text-[var(--faint)]">{label}</span>
+      <span className="min-w-0 flex-1 break-words leading-5 text-[var(--text)]">{children}</span>
+    </div>
+  );
+}
+
+/**
+ * 影片详情：一个动作面，而不是一张字段表。
+ *
+ * 版面按交互稿（`docs/design/changes/detail-page/`）：
+ * - 标题行：番号/标记、24px 片名、一行高价值事实，右侧唯一主按钮 `▶ 播放` + `重新刮削` + `⋯`。
+ * - 容器宽（≥1152px，即 1440 窗口）时两栏：左看片（封面/演员标签/精彩时刻/类似影片），
+ *   右是状态与可改的设置（刮削状态/更多信息/番号模式/文件信息）。
+ * - 容器窄（1100 默认窗口）时改单列，顺序按评审定的方案 B：
+ *   状态条 → 封面 → 演员/标签 → 更多信息 → 精彩时刻 → 番号模式 → 文件信息 → 类似影片。
+ *   用 `display: contents` + `order` 换序，是为了同一份 DOM 同时满足两种顺序，而不是复制一版。
+ *
+ * 主操作唯一（播放），其余动作收进 `⋯`：编辑信息 / 在文件管理器中定位 /
+ * 复制番号 / 复制路径 / 移入回收站。正文保持可选中（`select-text`），
+ * 两个「复制」项只是快捷方式。
+ */
 export default function VideoDetailPanel({
   video,
   onOpenSettings,
@@ -78,7 +112,7 @@ export default function VideoDetailPanel({
   onSelectActor,
   onOpen,
   onPlay,
-  onRevealPath,
+  onAction,
 }: {
   video: Video;
   onOpenSettings: () => void;
@@ -89,8 +123,8 @@ export default function VideoDetailPanel({
   onOpen: (video: Video) => void;
   /** Play the video with the system default player. */
   onPlay?: () => void;
-  /** Reveal the video file in the OS file manager (定位到文件). */
-  onRevealPath?: () => void;
+  /** 标题行 `⋯` 菜单的动作交给壳执行（弹窗/回收站/剪贴板都在那边）。 */
+  onAction?: (action: DetailAction) => void;
 }) {
   const [mode, setMode] = useState<OverrideMode>("auto");
   const [code, setCode] = useState("");
@@ -99,6 +133,8 @@ export default function VideoDetailPanel({
   const [scraping, setScraping] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [coverPreviewOpen, setCoverPreviewOpen] = useState(false);
+  // 「更多信息」默认折叠，且不记忆展开状态（评审定的）：每次打开都从折叠开始。
+  const [moreInfoOpen, setMoreInfoOpen] = useState(false);
   // True once the user has touched the 番号/模式 form: a background scrape of
   // some other video must not overwrite what they are typing.
   const [formTouched, setFormTouched] = useState(false);
@@ -130,7 +166,13 @@ export default function VideoDetailPanel({
   }, [jav.data, formTouched]);
 
   const effectiveStatus = task?.status || detail?.scrapeStatus;
-  const currentError = detail?.errorCode ? errorLabels[detail.errorCode] ?? detail.lastError : detail?.lastError;
+  const statusLabel = scrapeStatusLabel(effectiveStatus);
+  const statusTone = scrapeStatusTone(effectiveStatus);
+  const errorLabel = scrapeErrorLabel(detail?.errorCode);
+  const errorHint = scrapeErrorHint(detail?.errorCode);
+  // The provider's own words beat our paraphrase: show `lastError` first and
+  // fall back to the code table only when the backend sent nothing.
+  const statusReason = detail?.lastError ?? errorHint;
   // Scraped records written before the backend normalized empty lists can still
   // carry null here. A missing list must never throw: the error boundary would
   // replace the whole window with a stack trace.
@@ -149,8 +191,6 @@ export default function VideoDetailPanel({
         : "尚未翻译";
   const remote = video.sourceId > 0;
   const sourceOffline = remote && video.sourceOffline === true;
-  // The provider that answered this scrape, not the one that was tried first:
-  // a JavBus miss falls back to Avmoo, and the cover line must follow the result.
   const providerLabel = providerDisplayName(detail?.provider);
   const coverSourceLabel =
     video.coverSource === "scraped"
@@ -160,8 +200,29 @@ export default function VideoDetailPanel({
       : video.coverSource === "custom_frame"
         ? "用户自定义"
         : "自动帧";
-  const metadataRows = useMemo<[string, string][]>(() => {
-    // 路径 is rendered separately so it can be clicked to reveal the file.
+  const fetchedAt = detail?.fetchedAt ? formatDateTime(detail.fetchedAt) : "";
+  const playBlocked = video.status === "missing" || video.volumeOffline || sourceOffline;
+  const playBlockedReason = sourceOffline
+    ? `网盘「${video.sourceName || ""}」当前离线，恢复后即可播放`
+    : video.volumeOffline
+      ? `磁盘 ${video.volumeRoot || ""} 未接入，插回后即可播放`
+      : video.status === "missing"
+        ? "文件缺失，无法播放"
+        : undefined;
+
+  /** 标题下那一行：三个高价值事实，缺的项直接不出现（不写「未提供」）。 */
+  const metaLine = useMemo(() => {
+    const items = [
+      detail?.releaseUnix ? formatReleaseDate(detail.releaseUnix) : "",
+      video.durationMs ? formatDuration(video.durationMs) ?? "" : "",
+      detail?.studio ?? "",
+      videoResolution(video) || "",
+      formatFileSize(video.fileSize) || "",
+    ];
+    return items.filter(Boolean).join(" · ");
+  }, [detail, video]);
+
+  const fileRows = useMemo<[string, string][]>(() => {
     const rows: [string, string][] = [
       ["文件名", video.fileName],
       ["大小", formatFileSize(video.fileSize) || "未提供"],
@@ -236,57 +297,105 @@ export default function VideoDetailPanel({
     }
   };
 
+  const codeForCopy = detail?.code ?? video.javCode ?? "";
+  const menuItems: DropdownMenuOption[] = [
+    {
+      label: "编辑信息",
+      icon: <Icon name="pencil" />,
+      onClick: () => onAction?.("edit"),
+      isDisabled: onAction === undefined,
+    },
+    {
+      label: remote ? "在 OpenList 中打开" : "在文件管理器中定位",
+      icon: <Icon name="folder" />,
+      onClick: () => onAction?.("openFolder"),
+      isDisabled: onAction === undefined,
+    },
+    {
+      label: "复制番号",
+      icon: <Icon name="hash" />,
+      onClick: () => onAction?.("copyCode"),
+      isDisabled: onAction === undefined || codeForCopy === "",
+    },
+    {
+      label: remote ? "复制网盘路径" : "复制路径",
+      icon: <Icon name="link" />,
+      onClick: () => onAction?.("copyPath"),
+      isDisabled: onAction === undefined,
+    },
+    { type: "divider" },
+    {
+      label: "移入回收站",
+      variant: "destructive",
+      onClick: () => onAction?.("remove"),
+      isDisabled: onAction === undefined,
+    },
+  ];
+
   return (
-    <section className="mx-auto flex min-h-full w-full max-w-[980px] select-text flex-col gap-5 pb-8">
-      <Toolbar
-        className="border-b border-[var(--border)] px-0 pb-4"
-        endContent={
+    <section
+      aria-label="视频详情"
+      className="@container flex min-h-full w-full select-text flex-col pb-8"
+    >
+      <header className="flex flex-col gap-2.5 border-b border-[var(--border)] pb-4">
+        <div className="flex flex-wrap items-center gap-2">
+          {codeForCopy && <Badge label={codeForCopy} variant="neutral" />}
+          {video.mosaicRestored && <Badge label="马赛克破解" variant="purple" />}
+          {video.backedUp && <Badge label="已备份" variant="success" />}
+        </div>
+
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+          <h2 className="min-w-0 break-words text-2xl leading-8 font-semibold">
+            {videoDisplayName(video)}
+          </h2>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {onPlay && (
+            {onPlay && (
+              <Button
+                disabled={playBlocked}
+                onClick={onPlay}
+                title={playBlockedReason ?? (remote ? "在 OpenList 中打开播放" : "用系统默认播放器播放")}
+                variant="primary"
+              >
+                ▶ 播放
+              </Button>
+            )}
             <Button
-              variant="primary"
-              onClick={onPlay}
-              disabled={video.status === "missing" || video.volumeOffline || sourceOffline}
-              title={
-                sourceOffline
-                  ? `网盘「${video.sourceName || ""}」当前离线，恢复后即可播放`
-                  : video.volumeOffline
-                    ? `磁盘 ${video.volumeRoot || ""} 未接入，插回后即可播放`
-                    : video.status === "missing"
-                      ? "文件缺失，无法播放"
-                      : remote
-                        ? "在 OpenList 中打开播放"
-                        : "用系统默认播放器播放"
-              }
+              disabled={scraping || saving || mode === "skip"}
+              onClick={() => void scrape()}
+              title={mode === "skip" ? "刮削模式是“跳过刮削”" : "重新刮削这部影片"}
             >
-              ▶ 播放
+              {scraping ? "重新刮削中…" : "重新刮削"}
             </Button>
-          )}
-          <Button onClick={() => void scrape()} disabled={scraping || saving || mode === "skip"}>
-            {scraping ? "重新刮削中…" : "重新刮削"}
-          </Button>
+            <MoreMenu
+              items={menuItems}
+              label="更多操作"
+              size="sm"
+              variant="secondary"
+            />
           </div>
-        }
-        label="视频详情"
-        startContent={
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h2 className="min-w-0 break-words text-xl font-semibold">{videoDisplayName(video)}</h2>
-            {video.mosaicRestored && <Badge label="马赛克破解" variant="purple" />}
-            {video.backedUp && <Badge label="已备份" variant="success" />}
-          </div>
-        }
-      />
+        </div>
+
+        {metaLine && <p className="text-xs leading-5 text-[var(--muted)]">{metaLine}</p>}
+      </header>
 
       {error ? (
-        <Banner
-          endContent={
-            <Button onClick={() => { setActionError(null); jav.reload(); }} size="sm">
-              重试
-            </Button>
-          }
-          status="error"
-          title={error}
-        />
+        <div className="mt-4">
+          <Banner
+            endContent={
+              <Button
+                onClick={() => {
+                  setActionError(null);
+                  jav.reload();
+                }}
+                size="sm"
+              >
+                重试
+              </Button>
+            }
+            status="error"
+            title={error}
+          />
+        </div>
       ) : null}
 
       {jav.loading ? (
@@ -294,162 +403,220 @@ export default function VideoDetailPanel({
           <Spinner label="加载详情中…" size="lg" />
         </div>
       ) : (
-        <>
-          <div className="grid gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
-            <div>
+        <div className="mt-4 grid gap-4 @min-[1152px]:grid-cols-[minmax(0,1fr)_372px] @min-[1152px]:gap-6">
+          {/* 左栏（宽屏）/ 单列里的看片区块（窄屏，order 决定方案 B 的顺序） */}
+          <div className="contents @min-[1152px]:flex @min-[1152px]:flex-col @min-[1152px]:gap-3">
+            <figure className="order-[1] m-0">
               <ClickableCard
-                className="flex min-h-[260px] w-full items-center justify-center bg-[#111114] p-2"
-                label="查看大图"
+                className="block w-full"
+                label="查看封面大图"
                 onClick={() => setCoverPreviewOpen(true)}
                 padding={0}
               >
-                <img className="max-h-[420px] max-w-full object-contain" src={videoCoverURL(video)} alt="当前封面" />
+                <MediaWell className="h-[220px] w-full p-2" src={videoCoverURL(video)} />
               </ClickableCard>
-              <p className="mt-2 text-xs text-[var(--muted)]">
+              <figcaption className="mt-1.5 text-[11px] text-[var(--faint)]">
                 当前封面：{coverSourceLabel}
-              </p>
+                <span className="text-[var(--muted)]"> · 点击封面查看大图</span>
+              </figcaption>
+            </figure>
+
+            <div className="order-[3] grid gap-3 sm:grid-cols-2">
+              <FactCard meta={actors.length > 0 ? `${actors.length}` : undefined} title="演员">
+                {actors.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {actors.map((actor) => (
+                      <Button
+                        className="rounded-full"
+                        disabled={onSelectActor === undefined}
+                        key={actor}
+                        onClick={onSelectActor ? () => onSelectActor(actor) : undefined}
+                        size="sm"
+                        title={`查看 ${actor} 出演的全部影片`}
+                      >
+                        {actor}
+                      </Button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[var(--muted)]">
+                    {detail ? "未提供" : "刮削后自动填充"}
+                  </p>
+                )}
+              </FactCard>
+
+              <FactCard meta={tags.length > 0 ? `${tags.length}` : undefined} title="标签">
+                {tags.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {tags.map((tag) => (
+                      <Badge key={tag} label={tag} variant="neutral" />
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[var(--muted)]">
+                    {detail ? "未提供" : "刮削后自动填充"}
+                  </p>
+                )}
+              </FactCard>
             </div>
 
-            <div className="min-w-0">
-              <h3 className="mb-3 text-sm font-semibold">刮削元数据</h3>
-              {detail ? (
-                <MetadataList columns={2} label={{ position: "top" }}>
-                  {([
-                    ["番号", valueOrUnknown(detail.code)],
-                    ["标题", valueOrUnknown(detail.title)],
-                    ["中文译名", titleZhLabel],
-                    ["制作商", valueOrUnknown(detail.studio)],
-                    ["系列", valueOrUnknown(detail.series)],
-                    ["发行日期", formatReleaseDate(detail.releaseUnix)],
-                    ["时长", detail.durationMin ? `${detail.durationMin} 分钟` : "未提供"],
-                    ["数据来源", providerLabel || "未提供"],
-                    ["抓取时间", formatDateTime(detail.fetchedAt)],
-                    ["是否无码", detail.isUncensored === undefined ? "未提供" : detail.isUncensored ? "是" : "否"],
-                  ] as [string, string][]).map(([label, value]) => (
-                    <MetadataListItem key={label} label={label}>{value}</MetadataListItem>
-                  ))}
-                </MetadataList>
-              ) : (
-                <p className="text-sm text-[var(--muted)]">尚未建立刮削记录。</p>
-              )}
-              {detail?.title?.trim() && (
-                <div className="mt-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      size="sm"
-                      onClick={() => void translateTitle()}
-                      disabled={translating || titleZhPending}
-                      title="使用「设置 → 片名翻译」中配置的 LLM 翻译片名"
-                    >
-                      {translating ? "提交中…" : titleZh ? "重新翻译" : "翻译片名"}
-                    </Button>
-                    <span className="text-xs text-[var(--muted)]">由 LLM 生成，需先在「设置 → 片名翻译」配置</span>
-                  </div>
-                  {titleZhFailed && detail.titleZhError && (
-                    <p className="mt-2 text-xs text-[var(--danger)]">{detail.titleZhError}</p>
-                  )}
-                </div>
-              )}
+            <div className="order-[5]">
+              <HighlightMomentsSection video={video} />
+            </div>
+
+            <div className="order-[9]">
+              <SimilarVideos onOpen={onOpen} videoId={video.id} />
             </div>
           </div>
 
-          <HighlightMomentsSection video={video} />
-
-          {detail && (
-            <div className="grid gap-5 lg:grid-cols-2">
-              <section>
-                <h3 className="mb-3 text-sm font-semibold">演员</h3>
-                <div className="flex flex-wrap gap-2">
-                  {actors.length > 0 ? actors.map((actor) =>
-                    <Button
-                      className="border-[var(--border)]"
-                      key={actor}
-                      onClick={onSelectActor ? () => onSelectActor(actor) : undefined}
-                      size="sm"
-                      title={`查看 ${actor} 出演的全部影片`}
-                      variant="default"
-                    >
-                      {actor}
-                    </Button>,
-                  ) : <span className="text-sm text-[var(--muted)]">未提供</span>}
-                </div>
-                {onSelectActor && actors.length > 0 && (
-                  <p className="mt-2 text-xs text-[var(--muted)]">点击演员可查看其出演的全部影片</p>
+          {/* 右栏（宽屏）/ 单列里的状态与设置（窄屏排在最前、精彩时刻之后） */}
+          <div className="contents @min-[1152px]:flex @min-[1152px]:flex-col @min-[1152px]:gap-3">
+            <section className="order-[0]">
+              <StatusLine
+                endContent={
+                  <Badge
+                    label={statusLabel}
+                    variant={
+                      statusTone === "success" ? "success" : statusTone === "danger" ? "error" : "neutral"
+                    }
+                  />
+                }
+                tone={statusTone}
+              >
+                <p className="truncate text-xs leading-5 text-[var(--text)]">
+                  {providerLabel ? `${providerLabel} · ` : ""}
+                  {fetchedAt ? `${fetchedAt} 抓取` : "尚未抓取"}
+                </p>
+                <p className="truncate text-[11px] leading-4 text-[var(--muted)]">
+                  {statusReason
+                    ? `${errorLabel ? `${errorLabel} · ` : ""}${statusReason}`
+                    : `尝试 ${task ? `${task.attempts}/${task.maxAttempts}` : "0/3"} · ${detail?.nextRetryAt ? `下次重试 ${formatDateTime(detail.nextRetryAt)}` : "上次刮削记录见任务页"}`}
+                </p>
+              </StatusLine>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                {(effectiveStatus === "retryable" ||
+                  effectiveStatus === "not_found" ||
+                  effectiveStatus === "blocked") && (
+                  <Button onClick={() => void scrape()} size="sm">
+                    重试
+                  </Button>
                 )}
-              </section>
-              <section>
-                <h3 className="mb-3 text-sm font-semibold">标签</h3>
-                <div className="flex flex-wrap gap-2">
-                  {tags.length > 0 ? tags.map((tag) => (
-                    <Badge key={tag} label={tag} variant="neutral" />
-                  )) : <span className="text-sm text-[var(--muted)]">未提供</span>}
-                </div>
-              </section>
-            </div>
-          )}
-
-          <section className="border-t border-[var(--border)] pt-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-semibold">刮削状态</h3>
-                <p className="mt-1 text-sm text-[var(--muted)]">{statusText(effectiveStatus)}</p>
+                {detail?.errorCode === "provider_auth" && (
+                  <Button onClick={onOpenSettings} size="sm">
+                    前往 JavBus 设置
+                  </Button>
+                )}
+                {onAction && (
+                  <Button onClick={() => onAction("openTasks")} size="sm" variant="ghost">
+                    在任务中查看
+                  </Button>
+                )}
+                {task && (
+                  <span className={`${statusLineMetaClass} ml-auto`}>
+                    尝试 {task.attempts}/{task.maxAttempts}
+                  </span>
+                )}
               </div>
-              {task && <span className="text-xs text-[var(--muted)]">尝试 {task.attempts}/{task.maxAttempts}</span>}
-            </div>
-            {currentError && <p className="mt-3 text-sm text-[var(--danger)]">{currentError}</p>}
-            {detail?.nextRetryAt && <p className="mt-2 text-xs text-[var(--muted)]">下次重试：{formatDateTime(detail.nextRetryAt)}</p>}
-            {detail?.errorCode === "provider_auth" && (
-              <Button size="sm" className="mt-3" onClick={onOpenSettings}>前往 JavBus 设置</Button>
-            )}
-          </section>
+            </section>
 
-          <section className="border-t border-[var(--border)] pt-5">
-            <h3 className="mb-3 text-sm font-semibold">番号与刮削模式</h3>
-            <RadioList
-              label="刮削模式"
-              onChange={(value) => {
-                setMode(value as OverrideMode);
-                setFormTouched(true);
-              }}
-              orientation="horizontal"
-              value={mode}
-            >
-              <RadioListItem label="自动识别" value="auto" />
-              <RadioListItem label="手动番号" value="manual" />
-              <RadioListItem label="跳过刮削" value="skip" />
-            </RadioList>
-            {mode === "manual" && (
-              <Input
-                aria-label="番号"
-                className="mt-3 max-w-[300px]"
-                value={code}
-                onChange={(e) => { setCode(e.target.value); setFormTouched(true); }}
-                placeholder="例如：SMD-133"
-                autoComplete="off"
-                spellCheck={false}
-              />
-            )}
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <Button variant="primary" onClick={() => void saveOverride()} disabled={saving || scraping}>
-                {saving ? "保存并执行中…" : "保存设置"}
-              </Button>
-              {mode === "skip" && <span className="text-xs text-[var(--muted)]">跳过后不会再自动执行刮削。</span>}
+            <div className="order-[4]">
+              <Disclosure
+                label="更多信息"
+                onOpenChange={setMoreInfoOpen}
+                open={moreInfoOpen}
+                summary="系列 · 数据来源 · 抓取时间 · 是否无码"
+              >
+                <div className="flex flex-col gap-1.5">
+                  <MetaRow label="中文译名">{titleZhLabel}</MetaRow>
+                  <MetaRow label="原文标题">{valueOrUnknown(detail?.title)}</MetaRow>
+                  <MetaRow label="制作商">{valueOrUnknown(detail?.studio)}</MetaRow>
+                  <MetaRow label="系列">{valueOrUnknown(detail?.series)}</MetaRow>
+                  <MetaRow label="发行日期">{formatReleaseDate(detail?.releaseUnix)}</MetaRow>
+                  <MetaRow label="是否无码">
+                    {detail?.isUncensored === undefined ? "未提供" : detail.isUncensored ? "是" : "否"}
+                  </MetaRow>
+                  <MetaRow label="数据来源">{providerLabel || "未提供"}</MetaRow>
+                  <MetaRow label="抓取时间">{fetchedAt || "未提供"}</MetaRow>
+                </div>
+                {detail?.title?.trim() && (
+                  <div className="mt-2.5 border-t border-[var(--border)] pt-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        disabled={translating || titleZhPending}
+                        onClick={() => void translateTitle()}
+                        size="sm"
+                        title="使用「设置 → 片名翻译」中配置的 LLM 翻译片名"
+                      >
+                        {translating ? "提交中…" : titleZh ? "重新翻译" : "翻译片名"}
+                      </Button>
+                      <span className="text-[11px] text-[var(--faint)]">
+                        由 LLM 生成，需先在「设置 → 片名翻译」配置
+                      </span>
+                    </div>
+                    {titleZhFailed && detail.titleZhError && (
+                      <p className="mt-1.5 text-[11px] text-[var(--danger)]">{detail.titleZhError}</p>
+                    )}
+                  </div>
+                )}
+              </Disclosure>
             </div>
-          </section>
 
-          <section className="border-t border-[var(--border)] pt-5">
-            <h3 className="mb-3 text-sm font-semibold">文件信息</h3>
-            <MetadataList columns={2} label={{ position: "top" }}>
-              <MetadataListItem label={remote ? "网盘路径" : "路径"}>
-                {onRevealPath ? (
+            <section className="order-[6] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3.5 py-3">
+              <div className="flex items-baseline gap-2">
+                <h3 className="text-xs font-semibold">番号与刮削模式</h3>
+                <span className="text-[11px] text-[var(--faint)]">仅改本片</span>
+              </div>
+              <div className="mt-2">
+                <RadioList
+                  label="刮削模式"
+                  onChange={(value) => {
+                    setMode(value as OverrideMode);
+                    setFormTouched(true);
+                  }}
+                  orientation="horizontal"
+                  value={mode}
+                >
+                  <RadioListItem label="自动识别" value="auto" />
+                  <RadioListItem label="手动番号" value="manual" />
+                  <RadioListItem label="跳过刮削" value="skip" />
+                </RadioList>
+              </div>
+              {mode === "manual" && (
+                <Input
+                  aria-label="番号"
+                  className="mt-2"
+                  onChange={(e) => {
+                    setCode(e.target.value);
+                    setFormTouched(true);
+                  }}
+                  placeholder="例如：SMD-133"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={code}
+                />
+              )}
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <Button disabled={saving || scraping} onClick={() => void saveOverride()} size="sm" variant="primary">
+                  {saving ? "保存并执行中…" : "保存设置"}
+                </Button>
+                <span className="text-[11px] text-[var(--faint)]">
+                  {mode === "skip" ? "跳过后不会再自动刮削。" : "自动识别失败时可手动填番号。"}
+                </span>
+              </div>
+            </section>
+
+            <section className="order-[7] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3.5 py-3">
+              <h3 className="text-xs font-semibold">文件信息</h3>
+              <div className="mt-2 flex flex-col gap-1">
+                <MetaRow label={remote ? "网盘路径" : "路径"}>
                   <Button
-                    className="h-auto justify-start px-0 text-left"
+                    className="h-auto justify-start px-0 text-left font-normal"
                     onClick={() => {
                       // The path is also the text users most want to copy. A drag
                       // that selects it still ends with a click on this button;
                       // reveal the file only for a plain click.
                       if (hasActiveSelection()) return;
-                      onRevealPath();
+                      onAction?.("openFolder");
                     }}
                     size="sm"
                     title={remote ? "在 OpenList 网页中打开" : "在文件管理器中定位该文件"}
@@ -457,40 +624,30 @@ export default function VideoDetailPanel({
                   >
                     {remote ? video.remotePath : video.path}
                   </Button>
-                ) : (
-                  remote ? video.remotePath : video.path
-                )}
-              </MetadataListItem>
-              {metadataRows.map(([label, value]) => (
-                <MetadataListItem key={label} label={label}>{value}</MetadataListItem>
-              ))}
-            </MetadataList>
-            {onRevealPath && (
-              <p className="mt-2 text-xs text-[var(--muted)]">
-                {remote ? "点击路径可在 OpenList 网页中打开" : "点击路径可在文件管理器中定位该文件"}
+                </MetaRow>
+                {fileRows.map(([label, value]) => (
+                  <MetaRow key={label} label={label}>
+                    {value}
+                  </MetaRow>
+                ))}
+              </div>
+              <p className="mt-2 text-[11px] text-[var(--faint)]">
+                {remote ? "点击路径可在 OpenList 中打开" : "点击路径可在文件管理器中定位该文件"}
               </p>
-            )}
-          </section>
-
-          <SimilarVideos videoId={video.id} onOpen={onOpen} />
-        </>
+            </section>
+          </div>
+        </div>
       )}
 
       <Dialog
-        open={coverPreviewOpen}
-        width="min(900px, calc(100vw - 48px))"
         label="封面大图"
         onOpenChange={setCoverPreviewOpen}
+        open={coverPreviewOpen}
+        width="min(900px, calc(100vw - 48px))"
       >
         <DialogContent className="p-4">
           <DialogCloseButton />
-          <div className="flex max-h-[calc(100vh-96px)] min-h-[240px] items-center justify-center overflow-auto rounded-[var(--radius)] bg-black/30 p-2">
-            <img
-              className="max-h-[calc(100vh-128px)] max-w-full object-contain"
-              src={videoCoverURL(video)}
-              alt="当前封面大图"
-            />
-          </div>
+          <MediaWell className="max-h-[calc(100vh-128px)] min-h-[240px] p-2" src={videoCoverURL(video)} />
         </DialogContent>
       </Dialog>
     </section>

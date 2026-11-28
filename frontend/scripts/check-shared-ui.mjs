@@ -250,7 +250,6 @@ if (nativeFormCount > NATIVE_FORM_CEILING) {
 // 裁切决策，所以显式列白名单；新增一处裸封面 <img> 必须改动这份清单，让评审
 // 看见"这里为什么不用 CoverImage"。
 const RAW_COVER_ALLOWLIST = {
-  "src/components/VideoDetailPanel.tsx": 2,
   "src/components/EditVideoDialog.tsx": 1,
   "src/mobile/components/VideoDetailView.tsx": 2,
 };
