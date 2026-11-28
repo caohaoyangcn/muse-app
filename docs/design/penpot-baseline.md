@@ -6,6 +6,9 @@
 它是**当前实现的镜像**，不是自由创作的文件。UI 变更从这个文件出发改（见
 [`ui-change-process.md`](ui-change-process.md)），改完编码、编码完再回写。
 
+**分工要说清**：基线屏是实现的派生物（只由代码重导，不手改）；新 UI 的规格以 Penpot 上的
+变更稿为准，**Penpot 是规格的唯一来源**——仓库里不存设计稿，也不存截图。
+
 现状（做到了什么、哪些路已证明走不通、下一步怎么走、换机器怎么接上）见
 [`design-workflow-handoff.md`](design-workflow-handoff.md)。
 

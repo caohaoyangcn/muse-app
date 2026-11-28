@@ -2,8 +2,8 @@
 
 > 写于 2026-11-27。接手的人（或 agent）先读这一篇，再按需跳到配套文档。
 > 配套：[`ui-change-process.md`](ui-change-process.md)（变更流程与评审清单）、
-> [`penpot-baseline.md`](penpot-baseline.md)（设计文件结构、刷新方式、导入硬规则）、
-> [`figma-handoff.md`](figma-handoff.md)（最初的导出规范与命名表）。
+> [`penpot-baseline.md`](penpot-baseline.md)（设计文件结构、刷新方式、导入硬规则）。
+> **设计稿只存在 Penpot 里，仓库不收稿也不收截图。**
 
 ## 结论先行
 
@@ -62,10 +62,9 @@ PLAYWRIGHT_MODULE=/path/to/playwright node frontend/scripts/dump-design-dom.mjs
 |---|---|
 | `frontend/src/design/` | 设计预览壳：真实页面 + mock 传输层 + 基元展示页 |
 | `frontend/design.preview.config.ts` | 预览专用 Vite 配置（端口 5199，独立入口） |
-| `frontend/scripts/capture-design.mjs` | 抓 25 屏 + 基元长图到 `docs/design/screenshots/`（2× JPEG） |
+| `frontend/scripts/capture-design.mjs` | 抓 25 屏 + 基元长图到 `docs/design/screenshots/`（2× JPEG；**本地比对用，不入库**） |
 | `frontend/scripts/dump-design-dom.mjs` | 抓每屏的几何 / 样式 / 文本 / 图标 / 图片，外加 flex/grid/block 布局与 depth，输出 `.design-dom/`（已 gitignore） |
-| `docs/design/screenshots/` | 26 张：25 屏 + `20-design-board.png` 基元长图 |
-| `docs/design/figma-tokens.json` | DTCG token：color / alpha / semantic / radius / font / space / shadow |
+| `docs/design/tokens.json` | DTCG token：color / alpha / semantic / radius / font / space / shadow |
 | `docs/design/screen-inventory.md` | 26 屏清单、已知界面问题 |
 | `frontend/src/assets/fonts/` | Sarasa UI SC 三个字重（WOFF2，24.3 MB）+ OFL 许可 |
 | `docs/design/penpot-baseline.md` | 设计文件结构、刷新三步、导入 8 条硬规则、换机接入、故障表 |
@@ -99,21 +98,20 @@ PLAYWRIGHT_MODULE=/path/to/playwright node frontend/scripts/dump-design-dom.mjs
 | 01 桌面 收藏库（1440×900） | **3.03** | **97.3%** | 1.7% | 布局、颜色、圆角、间距全部取自实测值；残差主要在文字抗锯齿 |
 | 21 移动 收藏库（390×844） | 9.27 | 80.3% | 12.4% | 截图是 3×（1170×2532），画布导出 1×，缩放后字形差异被放大，**不能与桌面同标准比** |
 
-复现方式：把画布单屏导出 PNG，与 `docs/design/screenshots/` 对应图缩到同尺寸后逐像素比较。
+复现方式：把画布单屏导出 PNG，与 `capture-design.mjs` 重拍的同屏图（本地，不入库）缩到同尺寸后逐像素比较。
 文字边缘的差异来自渲染管线，不是布局错位 —— 判断布局对不对要看盒子的位置与尺寸，不要看字形。
 
 ## 2. 这几天走过的路
 
 | 阶段 | 做法 | 结果与结论 |
 |---|---|---|
-| 1. Figma MCP | 按官方文档配远程 MCP | 服务端只支持 OAuth，客户端动态注册受限；当时的账号没有画布写入权限 → **Figma 只能读，不能当生产工具** |
-| 2. 转 Penpot | 用个人 key 走 URL 的 MCP，插件在页面内执行 | 通了，可读写；从此设计稿在 Penpot |
-| 3. 截图入画布 | 把 26 张真实截图当 frame 铺进去 | 看着像设计稿，其实是"截图墙"。`figma-handoff.md` 第 0 节早就写了"截图是参照、不是可编辑图层" → 全部删除 |
-| 4. 手搭 01/03/15 | 读 JSX、按类名猜尺寸 | 结构像、数值错（卡片 509×372 vs 实际 500×341.6，圆角 10 vs 12，正文 13 vs 14）→ **读代码不等于读布局** |
-| 5. DOM 实测导入 | 浏览器里量 `getBoundingClientRect` + `getComputedStyle`，把数值写进画布 | 保真达标（01 屏 94.2% 像素差 ≤8/255），25 屏铺满 → **看的问题解决了** |
-| 6. 字体统一 | 随包分发 Sarasa UI SC，截图与基线重做 | 设计稿、开发机、生产同字；01 屏平均差 3.32 → 3.03 → 字宽漂移这条线结案 |
-| 7. B：auto-layout | 想按 DOM 的 flex/grid 生成真布局，让稿子"改得动" | 失败：补结构节点后 01 屏 164 → 291、25 屏约 4800；卡片被 `fill` 拉成 1205 宽、宽度不回退、整页偏移。**每修一处换一处错** → 停，删掉半成品 |
-| 8. 反向 | 不再翻译实现，改为先设计新 UI 再实现 | 当前方向，见第 4 节 |
+| 1. Penpot | 用个人 key 走 URL 的 MCP，插件在页面内执行 | 通了，可读写；设计稿从此只在 Penpot |
+| 2. 截图入画布 | 把 26 张真实截图当 frame 铺进去 | 看着像设计稿，其实是"截图墙"：截图不可编辑，改一个像素就得重画 → 全部删除 |
+| 3. 手搭 01/03/15 | 读 JSX、按类名猜尺寸 | 结构像、数值错（卡片 509×372 vs 实际 500×341.6，圆角 10 vs 12，正文 13 vs 14）→ **读代码不等于读布局** |
+| 4. DOM 实测导入 | 浏览器里量 `getBoundingClientRect` + `getComputedStyle`，把数值写进画布 | 保真达标（01 屏 94.2% 像素差 ≤8/255），25 屏铺满 → **看的问题解决了** |
+| 5. 字体统一 | 随包分发 Sarasa UI SC，截图与基线重做 | 设计稿、开发机、生产同字；01 屏平均差 3.32 → 3.03 → 字宽漂移这条线结案 |
+| 6. B：auto-layout | 想按 DOM 的 flex/grid 生成真布局，让稿子"改得动" | 失败：补结构节点后 01 屏 164 → 291、25 屏约 4800；卡片被 `fill` 拉成 1205 宽、宽度不回退、整页偏移。**每修一处换一处错** → 停，删掉半成品 |
+| 7. 反向 | 不再翻译实现，改为先设计新 UI 再实现 | 当前方向，见第 4 节 |
 
 相关提交（按时间）：
 
@@ -201,7 +199,7 @@ PLAYWRIGHT_MODULE=/path/to/playwright node frontend/scripts/dump-design-dom.mjs
 
 设计时必须守三条，否则稿子落不了地：
 
-1. **只用现有 token**：颜色取 `figma-tokens.json`，间距 4/8/12/16/20/24/32，圆角 5/6/10/12/999，
+1. **只用现有 token**：颜色取 `docs/design/tokens.json`，间距 4/8/12/16/20/24/32，圆角 5/6/10/12/999，
    字号 10/11/13/15/17/20/22（badge / caption / body / toolbar / title / heading / display）；
 2. **组件对应 `ui/` 基元**：`frontend/src/ui/` 里的 Button、Input、Dialog、Menu、CoverImage、
    Pagination 等，要新增基元就在评审里单列并写进 `ui/`（`scripts/check-shared-ui.mjs` 会拦裸按钮与裸封面）；
@@ -218,7 +216,7 @@ PLAYWRIGHT_MODULE=/path/to/playwright node frontend/scripts/dump-design-dom.mjs
 ### 4.3 明确不再做
 
 - 不再"给实现拍一张可编辑的照片"，再把坐标当设计；
-- 不再把截图当设计交付（`figma-handoff.md` 第 0 节的原文警告）；
+- 不再把截图当设计交付（截图只能当参照，不能当稿子）；
 - 不再在约 2700 图层的旧文件上做大批量写入；
 - 不再靠读 JSX 或看截图猜布局 —— 要看就量 `getBoundingClientRect` 与 `getComputedStyle`。
 
@@ -244,9 +242,32 @@ PLAYWRIGHT_MODULE=/path/to/playwright node frontend/scripts/dump-design-dom.mjs
 
 ## 7. 相关文档
 
+- [`ui-review.md`](ui-review.md) —— **核心界面评审（2026-11-27）**：Nielsen 计分 22/40、
+  三处 P0（默认窗口只能排 1 列 / 批量选择无出口 / 播放不可见）、重做要交的六件东西、待决问题
 - [`ui-change-process.md`](ui-change-process.md) —— 变更流程、评审清单、例外
 - [`penpot-baseline.md`](penpot-baseline.md) —— 设计文件结构、刷新三步、导入 8 条硬规则、换机接入、故障表
-- [`figma-handoff.md`](figma-handoff.md) —— 命名表（`区域 / 组件 / 变体`）、导出要求、已知界面问题
-- [`screen-inventory.md`](screen-inventory.md) —— 26 屏清单与截图对应关系
-- [`figma-tokens.json`](figma-tokens.json) —— 设计 token（DTCG）
+- [`screen-inventory.md`](screen-inventory.md) —— 26 屏清单与源码对应关系
+- [`tokens.json`](tokens.json) —— 设计 token（DTCG）
 - `AGENTS.md` 的「UI 变更流程」 —— 硬约束：没通过评审的交互稿不进 `frontend/src/`
+
+## 8. Penpot MCP 链路（2026-11-28 修通，含踩过的三个坑）
+
+画布这条链路本身没问题，失败点依次是：**凭证 → 行注册 → 插件实例**。
+
+1. **凭证要从 Penpot 现抄，不要手打**。MCP 客户端的凭据条目 `PENPOT_MCP_KEY`（存在本机
+   harness 的凭据库里，**不入库**）必须是 `Your account → Integrations → MCP Server` 里那条
+   URL 的 `userToken` 原文。
+   本轮踩坑：手工抄写丢了 2 个字符，token 长度 352 而非 354；MCP 服务端对**任何** token 的
+   `initialize` 都回 200，所以"能连上"不代表 token 对，只有 `tools/call` 会暴露
+   `No Penpot instance connected for user token`。
+   正确做法：在 Penpot 文件页用 `page.evaluate` 读插件自己连的 `wss://design.penpot.app/mcp/ws?userToken=…`
+   （CDP `Network.webSocketCreated` 事件），把那段原文直接写进凭证文件。
+2. **改完凭证要重载那一行**：`plugin_manager set_plugin include:penpot-mcp enabled:false → true`，
+   否则运行中的 MCP client 仍用旧值（模板展开发生在构造期）。
+3. **插件只活在一个标签页里**。标签页被关掉/冻结，服务端就摘掉实例，报错与 token 无关；
+   恢复办法是重新打开文件页并 `File → MCP Server → Connect`。此外每次 `execute_code` 别做太多事：
+   一次改十几块板的样式会让插件调用超时，服务端表现为 `fetch failed / other side closed`，改小批次即可。
+
+当前画布：文件 `Muse Video · 基线 · 核心`，页 `新 UI · 收藏库（2026-11）` 四块板
+（tokens / 桌面母版 / 多选态 / 移动端）；提议稿另在页 `Proposed · 任务视图（2026-11-28）`，
+含 `04 · 状态屏`。评审直接看画布，**不往仓库导图**。
