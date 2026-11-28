@@ -22,10 +22,6 @@ import { cn } from "../lib/utils";
  * fit is appended last, so a stray object-fit/object-position utility cannot
  * undo it.
  *
- * Views that show the artwork at its own size rather than inside a frame (the
- * detail hero, the cover viewer, the cover editor preview) use a plain `<img>`:
- * there is no crop decision to make there.
- *
  * `alt` stays empty: the artwork is decorative, and the surrounding card, row or
  * link carries the accessible name.
  */
@@ -52,5 +48,40 @@ export function CoverImage({ className, src, variant, ...props }: CoverImageProp
       draggable={false}
       src={src}
     />
+  );
+}
+
+export interface MediaWellProps {
+  src: string;
+  /** 外框：宽高、圆角、留白由调用方给（详情首屏 / 封面查看器尺寸不同）。 */
+  className?: string;
+  /** 图片自身的额外类（例如限制最大高度）。 */
+  imageClassName?: string;
+}
+
+/**
+ * 按原比例展示整张封面：深色媒体底 + `object-contain`，不裁切、不拉伸。
+ *
+ * 这是第三种展示方式，和 `CoverImage` 的两种裁切规则并列而不是替代它：
+ * `portrait` / `landscape` 回答的是「带框缩略图怎么裁」，`MediaWell` 回答的是
+ * 「要看清整张图时怎么放」。详情首屏与封面查看器都属于后者——那里的目标是看图，
+ * 不是排卡片，所以没有裁切决策，也就不该手写裸 `<img>`（评审把它记成
+ * `CoverImage` 白名单里的例外，一处一记太容易漏）。
+ */
+export function MediaWell({ className, imageClassName, src }: MediaWellProps) {
+  return (
+    <div
+      className={cn(
+        "flex items-center justify-center overflow-hidden rounded-[var(--radius)] bg-[var(--media)]",
+        className,
+      )}
+    >
+      <img
+        alt=""
+        className={cn("max-h-full max-w-full object-contain", imageClassName)}
+        draggable={false}
+        src={src}
+      />
+    </div>
   );
 }

@@ -9,10 +9,13 @@ import {
   FolderOpenIcon,
   GridIcon,
   HardDriveIcon,
+  HashIcon,
   HeartIcon,
   HistoryIcon,
+  LinkIcon,
   ListChecksIcon,
   ListIcon,
+  PencilIcon,
   PlusIcon,
   StarIcon,
   TagIcon,
@@ -35,10 +38,13 @@ registerIcons({
   "muse:folder-open": <FolderOpenIcon />,
   "muse:grid": <GridIcon />,
   "muse:hard-drive": <HardDriveIcon />,
+  "muse:hash": <HashIcon />,
   "muse:heart": <HeartIcon />,
   "muse:history": <HistoryIcon />,
+  "muse:link": <LinkIcon />,
   "muse:list": <ListIcon />,
   "muse:list-checks": <ListChecksIcon />,
+  "muse:pencil": <PencilIcon />,
   "muse:plus": <PlusIcon />,
   "muse:star": <StarIcon />,
   "muse:tag": <TagIcon />,
@@ -68,10 +74,13 @@ export type MuseIconName =
   | "folder-open"
   | "grid"
   | "hard-drive"
+  | "hash"
   | "heart"
   | "history"
+  | "link"
   | "list"
   | "list-checks"
+  | "pencil"
   | "plus"
   | "star"
   | "tag"

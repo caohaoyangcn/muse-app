@@ -54,9 +54,15 @@
   --border: #32323a;
   --text: #e9e9ec;
   --muted: #9b9ba5;
+  --faint: #75757f;
   --accent: #7c5cff;
   --accent-hover: #8f74ff;
   --danger: #e5534b;
+  --success: #7ad9a2;
+  --warning: #e0b64f;
+  /* 媒体底：封面/截图/视频下方的那层近黑。详情首屏、封面查看器与精彩时刻都要它，
+     之前是 20 多处的 #111114 裸值。 */
+  --media: #111114;
   --radius: 10px;
 }
 

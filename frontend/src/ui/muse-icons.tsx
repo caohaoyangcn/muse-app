@@ -215,8 +215,7 @@ export function PlusIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-export function TagIcon(props: SVGProps<SVGSVGElement>) {
-  return (
+export function TagIcon(props: SVGProps<SVGSVGElement>) {  return (
     <svg
       fill="none"
       height="100%"
@@ -268,6 +267,65 @@ export function UsersIcon(props: SVGProps<SVGSVGElement>) {
       {...props}
     >
       <circle cx="8.8" cy="8.2" r="3.3"/><path d="M3.5 20v-1.2a4.8 4.8 0 0 1 4.8-4.8h1a4.8 4.8 0 0 1 4.8 4.8V20"/><path d="M15.4 5.6a3.3 3.3 0 0 1 0 5.2"/><path d="M16.9 14.6a4.8 4.8 0 0 1 3.6 4.6V20"/>
+    </svg>
+  );
+}
+
+export function HashIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      fill="none"
+      height="100%"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="2"
+      viewBox="0 0 24 24"
+      width="100%"
+      xmlns="http://www.w3.org/2000/svg"
+      {...props}
+    >
+      <path d="M9.4 3.5 7.6 20.5M16.4 3.5l-1.8 17M3.8 8.8h16.4M3 15.2h16.4"/>
+    </svg>
+  );
+}
+
+export function LinkIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      fill="none"
+      height="100%"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="2"
+      viewBox="0 0 24 24"
+      width="100%"
+      xmlns="http://www.w3.org/2000/svg"
+      {...props}
+    >
+      <path d="M10.1 13.9a4 4 0 0 0 5.7 0l2.6-2.6a4 4 0 0 0-5.7-5.7l-1.5 1.5"/>
+      <path d="M13.9 10.1a4 4 0 0 0-5.7 0l-2.6 2.6a4 4 0 0 0 5.7 5.7l1.5-1.5"/>
+    </svg>
+  );
+}
+
+export function PencilIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      fill="none"
+      height="100%"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="2"
+      viewBox="0 0 24 24"
+      width="100%"
+      xmlns="http://www.w3.org/2000/svg"
+      {...props}
+    >
+      <path d="M16.2 3.6a2 2 0 0 1 2.8 0l1.4 1.4a2 2 0 0 1 0 2.8L8.6 19.6 4 21l1.4-4.6Z"/>
+      <path d="M14.5 5.3 18.7 9.5"/>
     </svg>
   );
 }
