@@ -50,8 +50,8 @@ README 原文：`a CJK composite font based on Inter, Iosevka and Source Han San
 
 ## 对照图
 
-- `01-before.jpg` —— 当前字体
-- `02-after.jpg` —— 注入 Sarasa UI SC 后（同一屏、同一状态、同一视口）
+替换前后各拍一张同屏图（同一状态、同一视口）就能复现，**本地留存，不入库**：
+跑 `frontend/scripts/capture-design.mjs` 前后各抓一次，比对字体渲染即可。
 
 ## 评审结论
 
