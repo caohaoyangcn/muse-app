@@ -16,22 +16,9 @@ export const SCRAPE_CATEGORY_LABELS: Record<ScrapeTaskCategory, string> = {
   failed: "失败",
 };
 
-/** 单条任务的真实状态。比分组细：同一"进行中"里还有排队、刮削、等重试之分。 */
-const DETAIL_LABELS: Record<string, string> = {
-  queued: "排队中",
-  running: "刮削中",
-  retryable: "等待重试",
-  succeeded: "已成功",
-  no_code: "未识别到番号",
-  not_found: "未找到作品",
-  blocked: "请求被阻止",
-  disabled: "已跳过",
-};
-
-/** 任务状态的展示名；未知状态退回原始值，方便发现后端新增了状态。 */
-export function scrapeStatusLabel(status: string): string {
-  return DETAIL_LABELS[status] ?? status;
-}
+// 单条任务的中文状态（排队中 / 刮削中 / 等待重试 …）与失败原因码在 utils 里，
+// 详情页与移动端共用同一份；这里只管"看板怎么分组"。
+export { scrapeStatusLabel } from "../../utils/scrapeStatus";
 
 function searchText(task: JavTaskOverview): string {
   // Mirrors the label the board draws (【番号】译名), so typing either half of
