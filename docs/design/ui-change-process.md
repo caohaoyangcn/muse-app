@@ -39,18 +39,17 @@ PR 描述里当附件，**不要把图片文件提交进仓库树**。理由不�
 - 文案写最终稿，不写「标题1」「按钮A」这类占位。
 - 能复用既有 `ui/` 基元的一律复用；需要新基元的，在 README 里单独列出并说明为什么现有基元不够。
 
-### 从哪里改：Penpot 基线屏
+### 画在哪
 
-> 设计文件：Penpot 上的 `Muse Video`（维护者账号私有，链接向维护者索取；结构与刷新方式见
-> [`penpot-baseline.md`](penpot-baseline.md)）。
+> 文件、页与板索引见 [`penpot-access.md`](penpot-access.md) §1；基线是什么、为什么不能把实现
+> 翻译成一份可编辑的设计稿，见 [`penpot-baseline.md`](penpot-baseline.md) §1。
 
-`Screens / HiFi（DOM 实测）` 里的 25 屏是**当前实现的镜像**（DOM 实测生成，详见
-[`penpot-baseline.md`](penpot-baseline.md)）。改版从这个文件出发，**不另起画布重画**：
+新交互稿画在**当前设计文件的对应页**上（`新 UI · 收藏库（2026-11）` / `Proposed · 任务视图（2026-11-28）`），
+按真实布局搭板，而不是复制一份镜像屏再改——镜像是实现的派生物，改了也不会跟着代码变。
 
-1. 在 Penpot 里复制受影响的基线屏，重命名为 `NN 描述（<slug>）`；基线屏本身**禁止手改**
-2. 在副本上改布局、层级、状态；缺的状态就再复制一屏改出来
-3. 新板接着已有板往下排，**显式写 `x/y`**（Penpot 新板默认落在 `(0,0)`），不要叠在一起
-4. README 里登记文件、页面与每块板的名字——名字是唯一的定位方式，不写内部 id
+1. 先看 `penpot-access.md` §1 的两张表，确认画在哪一页；同一议题的板放同一页
+2. 每块板**显式写 `x/y`**（Penpot 新板默认落在 `(0,0)`），板之间留 ≥40px，不要叠在一起
+3. README 里登记页面与每块板的名字——名字是唯一的定位方式，不写内部 id
 
 Penpot 只负责**结构、层级、状态、文案、区域划分**；像素细节（字重、字宽、行高渲染）
 以代码与实测值为准。字体已随包统一为 `Sarasa UI SC`（Penpot 团队字体库里同名），
@@ -107,7 +106,7 @@ Penpot 只负责**结构、层级、状态、文案、区域划分**；像素细
 
 ## 与既有文档的关系
 
-- 设计 token 与组件清单：`docs/design/tokens.json`、`docs/design/screen-inventory.md`
-- Penpot 文件结构、刷新三步、导入硬规则：`docs/design/penpot-baseline.md`
-- 现状、已踩的坑与下一步（含换机器接续）：[`design-workflow-handoff.md`](design-workflow-handoff.md)
+- 连接画布、页与板索引、凭证与排障：`docs/design/penpot-access.md`
+- 基线是什么、刷新三步、导入硬规则：`docs/design/penpot-baseline.md`
+- 设计 token：`docs/design/tokens.json`
 - 跨平台共享层规则：`docs/spec/cross-platform-ui-plan.md`、`AGENTS.md`

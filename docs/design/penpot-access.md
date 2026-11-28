@@ -4,8 +4,7 @@
 > 确认自己连的是**同一份稿、同一个页**，再动手画。
 >
 > 相关文档：[`ui-change-process.md`](ui-change-process.md)（流程与例外）、
-> [`penpot-baseline.md`](penpot-baseline.md)（基线屏的来源与导入规则）、
-> [`design-workflow-handoff.md`](design-workflow-handoff.md) §8（连不上时的三个坑的来历）。
+> [`penpot-baseline.md`](penpot-baseline.md)（基线是什么、刷新三步、导入硬规则）。
 
 ## 1. 这份稿在哪
 
