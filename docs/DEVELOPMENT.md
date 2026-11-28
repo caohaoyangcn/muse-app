@@ -81,7 +81,7 @@ api.Library ──► video.Service / jav.Service / cloud.Service ──► SQLi
 
 - 新业务逻辑一律经由 `api.Library`，避免桌面端与 HTTP 行为漂移。
 - 平台专属能力保留在各自分层（`backend/platform/`、`backend/server/`）。
-- 跨平台基元放在 `frontend/src/ui/`，桌面 `components/` 与移动 `mobile/` 都从这里取；`ui/` 只依赖 React、`lib/utils` 与静态资源（图标等）。
+- 跨平台基元放在 `frontend/src/ui/`，桌面 `components/` 与移动 `mobile/` 都从这里取；`ui/` 只依赖 React、`lib/utils`、静态资源（图标等）与 `@astryxdesign/*`。
 - 壳取数只经门面：`components/`、`pages/`、`App.tsx` 用 `services/desktop.ts`，`mobile/` 用 `services/web.ts`；两端都有的能力走 `client.*`，平台专属能力由门面直出。
 - `frontend/src/mobile/` 不得 import `frontend/src/components/`；需要复用的实现下沉到 `ui/`（展示）或 `views/`（取数与状态）。阶段与进度见 `docs/spec/cross-platform-ui-plan.md`。
 - 移除收藏只把记录移入回收站；彻底清理只删除数据库记录与生成的图片，绝不触碰底层视频文件。
@@ -94,27 +94,30 @@ api.Library ──► video.Service / jav.Service / cloud.Service ──► SQLi
 backend/
 ├── api/        # 单一业务门面（Library）：读写编排，桌面(Wails)与 HTTP 共用
 ├── database/   # SQLite 打开 + schema 迁移
-├── video/      # 模型 / 仓库 / 服务 / ffprobe / 后台处理队列 / 指纹与文件重连
+├── video/      # 模型 / 仓库 / 服务 / ffprobe / 后台处理队列 / 指纹、回收站与文件重连
 ├── jav/        # 刮削：JavBus / Avmoo / FC2CMADB provider、任务队列、封面与头像
+├── cloud/      # 只读 WebDAV 网盘来源（连接、浏览、媒体代理）
+├── similar/    # 详情页「类似影片」打分
+├── tasks/      # 后台任务看板的统一投影
+├── llm/        # 片名翻译的 OpenAI 兼容客户端
 ├── watch/      # 目录监控：递归导入 + fsnotify 事件
-├── thumbnail/  # ffmpeg 帧提取
+├── thumbnail/  # ffmpeg 帧提取与精彩时刻片段
 ├── server/     # 局域网 Web 服务：移动端 SPA + JSON API + Range 串流（webui/ 内嵌）
 └── platform/   # Windows/macOS shell 集成（默认播放器 / 文件管理器 / 工具查找）
 
 frontend/src/
 ├── pages/Library.tsx        # 桌面端主页面（列表/搜索/事件/拖拽）
-├── pages/Settings.tsx       # 设置：新手引导、服务器、目录监控、代理、刮削站点
-├── components/              # 桌面端组件：VideoCard / Grid / ContextMenu / 弹窗
-├── mobile/                  # 移动端 React 应用（局域网 Web UI）
-│   ├── App.tsx              # 底部标签栏 + 压栈式导航
-│   ├── api.ts               # fetch 传输层（Wails 绑定的移动端替代）
-│   └── components/          # 触屏组件
-├── services/api.ts          # 桌面端 Wails 绑定的唯一封装层
-├── services/events.ts       # 桌面端后端事件订阅
-└── types.ts                 # 由 wailsjs 生成的模型转发（两端共用）
+├── pages/Settings.tsx       # 设置：服务器、目录监控、网盘、代理、刮削站点、片名翻译
+├── ui/                      # 跨平台基元：Button / Input / Dialog / CoverImage / TabList…；Astryx 只经这里暴露
+├── components/              # 桌面专属业务组件：VideoCard / Grid / ContextMenu / 弹窗
+├── views/                   # 两端共享的取数与状态（use* + manifest.json）
+├── mobile/                  # 局域网移动壳：Drawer 导航 + router.ts（浏览器历史）
+├── services/                # client.ts 契约、desktop.ts / web.ts 平台门面、live.ts 失效、events.ts 事件
+├── hooks/ utils/ types.ts   # 共享逻辑
+└── design/                  # dev-only 设计预览：真组件 + mock 传输层
 
 app.go        # 绑定到前端的 API（ListVideos / AddVideos / OpenVideo / ...）
-main.go       # 启动、日志、缩略图 AssetServer Handler、拖拽配置
+main.go       # 启动、日志、媒体 AssetServer Handler、拖拽配置
 ```
 
 ## 数据目录与迁移
@@ -215,8 +218,8 @@ SmartScreen、杀软误报、防火墙、`shared` / `static` 两种 FFmpeg 打�
 
 ## 设计文档
 
-- [`spec-v1.md`](../spec-v1.md)：V1 完整技术设计
-- [`spec-v1.1.md`](../spec-v1.1.md)：Drag & Drop 批量添加增量
+- [`spec-v1.md`](../spec-v1.md)：V1 完整技术设计（**历史基线**：V1 已交付，代码注释仍按 §编号引用它，不再逐条维护）
+- [`spec-v1.1.md`](../spec-v1.1.md)：Drag & Drop 批量添加增量（同上）
 - [`mobile-web-design.md`](spec/mobile-web-design.md)：移动端 Web UI
 - [`duplicate-detection.md`](spec/duplicate-detection.md)：查重（同番号多版本）
 - [`content-hash-dedup.md`](spec/content-hash-dedup.md)：内容指纹与重复检测
@@ -226,6 +229,10 @@ SmartScreen、杀软误报、防火墙、`shared` / `static` 两种 FFmpeg 打�
 - [`volume-offline.md`](spec/volume-offline.md)：卷离线与缺失文件
 - [`generated-images.md`](spec/generated-images.md)：生成图片的生命周期
 - [`highlight-moments.md`](spec/highlight-moments.md)：精彩时刻（时刻截图 / 时间段循环视频，后台生成）
+
+UI 的改法与设计稿位置另有一套，动手前先读 [`design/penpot-access.md`](design/penpot-access.md) →
+[`design/ui-change-process.md`](design/ui-change-process.md) → [`design/penpot-baseline.md`](design/penpot-baseline.md)；
+变更记录在 `docs/design/changes/<slug>/README.md`。
 
 ## 提交约定
 
