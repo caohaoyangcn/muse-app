@@ -4,8 +4,8 @@
 
 ## 它做什么
 
-JavDB 的每张影片卡片右上角会出现一个角标。把鼠标移上去，扩展就会向本机 Muse
-查询该卡片上的番号：
+JavDB 的每张影片卡片右上角会出现一个角标。打开页面后扩展就会按批向本机 Muse 查询这些番号
+（一页 40 张卡通常只发一次请求），不用逐张悬停：
 
 | 角标 | 含义 |
 |---|---|
@@ -38,7 +38,8 @@ Muse 后端统一回答，细节见 `docs/spec/javdb-browser-extension.md`。
 
 | 权限 | 为什么需要 |
 |---|---|
-| `host_permissions: 127.0.0.1:8899` | 向本机 Muse 发查询。端口固定，所以权限写成具体的端口 |
+| `host_permissions: 127.0.0.1:8899` | 向本机 Muse 发查询，默认端口 8899 |
+| `optional_host_permissions: 127.0.0.1:* / localhost:*` | 改过端口时，按你在设置里填的地址再申请一次授权 |
 | `storage` | 记住 Muse 地址 |
 | 内容脚本（JavDB 域名） | 在卡片上显示角标 |
 
@@ -48,8 +49,8 @@ Muse 后端统一回答，细节见 `docs/spec/javdb-browser-extension.md`。
 
 ## 修改端口
 
-扩展的站点权限写死为 8899。若你修改了 Muse 的端口，需要在 `manifest.json` 的
-`host_permissions` 里加上新端口，并在 `chrome://extensions` 中点「重新加载」。
+默认端口是 8899。如果你在 Muse 里改过端口，右键扩展图标 →「选项」，把端口改成同一个值并保存；
+浏览器会就这个新地址再问一次授权，同意后立即生效，不需要改 `manifest.json` 或重新加载扩展。
 
 ## 已知限制
 

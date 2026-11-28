@@ -169,7 +169,7 @@ match pattern 语法合法、manifest 里每个 host 在服务端都被允许、
 
 | 场景 | 表现 |
 |---|---|
-| 卡片有番号、未查询 | 灰色 `·`，悬停后查询 |
+| 卡片有番号、未查询 | 灰色 `·`，已排队，等这一批返回 |
 | 查询中 | `…` |
 | 命中 | 绿色 `✓`（多版本显示数量） |
 | 未命中 | 灰色 `✗` |
@@ -179,15 +179,16 @@ match pattern 语法合法、manifest 里每个 host 在服务端都被允许、
 
 索引与节流：
 
-- 悬停触发，200 ms 合并窗口；同一批内重复番号只查一次。
+- **不靠悬停**：首屏与每次 `MutationObserver` 之后，`decorate()` 给每张带番号的卡片排队；没有番号字段的直接画 `?`，不发请求。
+- 200 ms 合并窗口，一批最多 `MAX_BATCH = 100` 个番号，长页面分几轮；同一批内重复番号只查一次。
 - 同番号结果缓存 60 s；切换回标签页时清空并重扫。
-- 只在悬停时查询：页面加载、滚动本身不产生任何请求，因此没有可见卡片预取。
+- 悬停只是对「查询还在飞行中」那张卡片的提示，不产生新请求。
 - `MutationObserver`（`childList + subtree`，120 ms 防抖）覆盖翻页与无限滚动。
-- 一页 40–60 张卡片、悬停 10 张以内 → 通常 1–2 个请求。
+- 一页 40–60 张卡片 → 通常 1–2 个请求。
 
 安全约束：
 
-- 只向 `127.0.0.1:8899` / `localhost:8899` 发请求（写死在 `host_permissions`）。
+- 默认只向 `127.0.0.1:8899` / `localhost:8899` 发请求。改端口时由设置页在用户点击里为那个 origin 申请 `optional_host_permissions`，不会静默拿到其他地址的权限。
 - 只读，不修改页面 DOM 的属性与内容，只追加自己的角标 / 浮层 / toast 节点。
 - 角标在卡片链接内部，点击一律 `preventDefault + stopPropagation`，不会误打开作品页。
 - 跳转 Muse 详情走扩展自己的 `open.html` 跳板页，只接受 `http:` / `https:` 目标。
@@ -197,7 +198,7 @@ match pattern 语法合法、manifest 里每个 host 在服务端都被允许、
 `content.js` 顶部两个常量是唯一描述站点结构的地方：
 
 ```js
-const CARD_SELECTOR = ".movie-list .item a.box, #videos .item a.box, …";
+const CARD_SELECTOR = "a.box[href^='/v/']";
 const CODE_SELECTOR = ".video-title strong";
 ```
 
@@ -205,9 +206,9 @@ const CODE_SELECTOR = ".video-title strong";
 
 ## 8. 已知限制
 
-- 端口固定 8899。MV3 的站点权限只能按具体端口声明，动态申请会给每次安装增加一次
-  授权弹窗，因此不做运行时授权；改端口需要改 `manifest.json` 并重新加载扩展。
-  桌面端「设置 → 浏览器扩展」会提示这一约束。
+- 端口默认 8899，可改。`host_permissions` 只声明默认端口；换成别的端口时，设置页在用户点击里
+  调 `chrome.permissions.request` 申请 `http://127.0.0.1:<port>/*`（`optional_host_permissions`
+  已声明），授权即生效。「设置 → 浏览器扩展」给出同样的步骤。
 - Muse 未运行时无法查询（角标显示未连接），不做离线缓存。
 - 仅桌面 Chrome / Edge（MV3），Firefox 需要单独的 `browser_specific_settings` 适配。
 - JavDB 页面若把片号渲染成图片或拆成多个文本节点，`CODE_SELECTOR` 需要调整。
@@ -224,12 +225,12 @@ node scripts/check-extension.mjs       # manifest/脚本/来源白名单一致�
 
 手工验收（需要一个能访问 JavDB 的浏览器）：
 
-1. Muse 运行中，打开 JavDB 搜索页 → 卡片出现角标，悬停显示 `✓` / `✗`。
+1. Muse 运行中，打开 JavDB 搜索页 → 卡片自动变成 `✓` / `✗`（不用悬停）。
 2. `设置 → 浏览器扩展 → 测试查询` → 显示「查询成功」。
 3. 停止局域网服务 → 角标变 `⚠`，页面只弹一次提示，不刷屏。
 4. 翻页 / 向下滚动加载更多 → 新卡片照样有角标。
 5. 40 条的一页，DevTools Network 中 `/api/extension/check` 请求 ≤ 3。
-6. 点击命中项 → 新标签页打开 `http://127.0.0.1:8899/videos/<id>`。
+6. 点击命中项 → 新标签页打开 `<Muse 地址>/videos/<id>`。
 7. 打开任意其他站点 → 没有任何角标（内容脚本不注入）。
 8. 在 JavDB 上 `curl` 一个没有来源头的请求（或另一个站点的脚本）→ 浏览器拦截，
    服务端不返回 `Access-Control-Allow-Origin`。
