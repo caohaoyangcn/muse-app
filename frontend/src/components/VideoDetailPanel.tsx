@@ -507,7 +507,11 @@ export default function VideoDetailPanel({
                   </Button>
                 )}
                 {onAction && (
-                  <Button onClick={() => onAction("openTasks")} size="sm" variant="ghost">
+                  <Button
+                    className="h-auto px-0 text-[11px] font-normal text-[var(--accent)]"
+                    onClick={() => onAction("openTasks")}
+                    variant="ghost"
+                  >
                     在任务中查看
                   </Button>
                 )}
@@ -608,6 +612,11 @@ export default function VideoDetailPanel({
             <section className="order-[7] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3.5 py-3">
               <h3 className="text-xs font-semibold">文件信息</h3>
               <div className="mt-2 flex flex-col gap-1">
+                {fileRows.map(([label, value]) => (
+                  <MetaRow key={label} label={label}>
+                    {value}
+                  </MetaRow>
+                ))}
                 <MetaRow label={remote ? "网盘路径" : "路径"}>
                   <Button
                     className="h-auto justify-start px-0 text-left font-normal"
@@ -625,11 +634,6 @@ export default function VideoDetailPanel({
                     {remote ? video.remotePath : video.path}
                   </Button>
                 </MetaRow>
-                {fileRows.map(([label, value]) => (
-                  <MetaRow key={label} label={label}>
-                    {value}
-                  </MetaRow>
-                ))}
               </div>
               <p className="mt-2 text-[11px] text-[var(--faint)]">
                 {remote ? "点击路径可在 OpenList 中打开" : "点击路径可在文件管理器中定位该文件"}
