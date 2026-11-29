@@ -59,8 +59,8 @@
     },
     {
       "id": "scrape",
-      "title": "刮削任务",
-      "desktop": "src/components/ScrapeTaskView.tsx",
+      "title": "任务",
+      "desktop": "src/components/TaskBoard.tsx",
       "mobile": "src/mobile/components/ScrapeTaskView.tsx",
       "model": "src/views/scrape/useScrapeTasks.ts"
     },
