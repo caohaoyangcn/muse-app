@@ -217,11 +217,11 @@ export default function Library({
   // The list read model: the whole library or a search result. Tags, actors
   // and disks narrow it locally; there is no server-side group selection.
   const fetchLibraryVideos = useCallback(async (view: ViewFilter, search: string) => {
-    const found = search ? await client.searchVideos(search) : await client.listVideos();
-    // 最近播放 is a history: a search narrows it instead of escaping to the
-    // whole library, so the heading always describes what is on screen.
-    if (view.kind === "recent") return found.filter((v) => v.lastOpenedAt > 0);
-    return found;
+    // 一次读全量，视图收窄放在前端做：侧栏的「全部收藏 / 演员」要的是库的规模，
+    // 「最近播放」要的是全量里 lastOpenedAt > 0 的那部分——同一份数据既能算总数
+    // 也能算当前屏，就不用为计数再发一次同样的读取。
+    void view;
+    return search ? await client.searchVideos(search) : await client.listVideos();
   }, []);
 
   const panelView =
@@ -259,8 +259,28 @@ export default function Library({
   const hiddenTags = hiddenTagsQuery.data ?? NO_HIDDEN_TAGS;
   const { mutate: mutateHiddenTags, reload: reloadHiddenTags } = hiddenTagsQuery;
 
-  const videos = library.data ?? NO_VIDEOS;
+  // 读到的是全量（搜索时是搜索结果），「最近播放」只是一次前端收窄。
+  const allVideos = library.data ?? NO_VIDEOS;
+  const videos = useMemo(
+    () => (filter.kind === "recent" ? allVideos.filter((v) => v.lastOpenedAt > 0) : allVideos),
+    [allVideos, filter.kind],
+  );
   const loading = library.loading;
+
+  // 侧栏说的是"库里有多少"，不是"这一屏有多少"：搜索会把列表变窄，若直接用
+  // videos.length，切到最近播放时「全部收藏」的徽标会从上千掉到几十。
+  // 每次拿到未搜索的全量时记一份快照，窄视图沿用。
+  const [libraryTotals, setLibraryTotals] = useState({ total: 0, actors: 0, missing: 0 });
+  useEffect(() => {
+    if (library.data == null) return;
+    if (debouncedKeyword.trim() !== "") return;
+    const data = library.data;
+    setLibraryTotals({
+      total: data.length,
+      actors: collectActorOptions(data).length,
+      missing: data.filter((v) => v.status === "missing" || v.volumeOffline).length,
+    });
+  }, [library.data, debouncedKeyword]);
 
   // The list is the only read model carrying a full record, so it is what keeps
   // an open video tab current: a title edit, a new cover or a like lands here
@@ -649,10 +669,11 @@ export default function Library({
      先用库里已有的两个事实（条数、缺失数）说同一件事，等卷状态进了取数层再换。
      记在 changes/library-redesign 的差异里。 */
   const sideFootNote = useMemo(() => {
-    if (videos.length === 0) return "还没有收藏";
-    const missing = videos.filter((v) => v.status === "missing" || v.volumeOffline).length;
-    return missing > 0 ? `${videos.length} 部 · ${missing} 部文件缺失` : `${videos.length} 部已入库`;
-  }, [videos]);
+    if (libraryTotals.total === 0) return "还没有收藏";
+    return libraryTotals.missing > 0
+      ? `${libraryTotals.total} 部 · ${libraryTotals.missing} 部文件缺失`
+      : `${libraryTotals.total} 部已入库`;
+  }, [libraryTotals]);
 
 
   // Persist the shortcut preference once per change; the setter stays pure.
@@ -1470,11 +1491,11 @@ export default function Library({
 
       <div className="flex min-h-0 flex-1">
         <Sidebar
-          actorCount={actorOptions.length}
+          actorCount={libraryTotals.actors}
           filter={filter}
           footNote={sideFootNote}
           onSelect={selectFilter}
-          totalCount={videos.length}
+          totalCount={libraryTotals.total}
         />
 
         <main
