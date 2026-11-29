@@ -7,7 +7,7 @@ const Sidebar = React.forwardRef<HTMLElement, React.HTMLAttributes<HTMLElement>>
       ref={ref}
       data-slot="sidebar"
       className={cn(
-        "flex h-full w-[200px] min-h-0 shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--panel)] px-2.5 py-3.5",
+        "flex h-full w-[240px] min-h-0 shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--panel)] px-2.5 py-3",
         className,
       )}
       {...props}

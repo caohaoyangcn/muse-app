@@ -9,18 +9,18 @@ import ContextMenu, { type MenuAction } from "../components/ContextMenu";
 import DropOverlay from "../components/DropOverlay";
 import DuplicateView from "../components/DuplicateView";
 import EditVideoDialog from "../components/EditVideoDialog";
-import { EmptyState, IconButton, Spinner } from "../ui/astryx";
+import { EmptyState, Spinner } from "../ui/astryx";
 import ErrorBoundary from "../ui/error-boundary";
 import FileScanButton from "../components/FileScanButton";
 import FilterDialog from "../components/FilterDialog";
 import SearchBar from "../components/SearchBar";
-import ServerBar from "../components/ServerBar";
 import Sidebar from "../components/Sidebar";
 import ScrapeTaskView, { type ScrapeTaskStatus } from "../components/ScrapeTaskView";
 import BackgroundTasksView from "../components/BackgroundTasksView";
 import SortBar from "../components/SortBar";
 import ViewControls from "../components/ViewControls";
 import TabContextMenu, { type TabMenuAction } from "../components/TabContextMenu";
+import TopBar from "../components/TopBar";
 import TrashView from "../components/TrashView";
 import { ToastStack, type ToastItem } from "../ui/toast";
 import { ReportBanner, type Notice, type ReportItem } from "../ui/report";
@@ -55,14 +55,13 @@ import {
   filterCount,
   filterVideos,
   NO_FILTERS,
-  toggleFilterValue,
   withSelectedActors,
   withSelectedDisks,
   withSelectedTags,
   type LibraryFilters,
 } from "../utils/libraryFilter";
 import { groupRecentlyPlayed } from "../utils/recent";
-import { toggleHiddenTag } from "../utils/hiddenTags";
+
 import { copyText } from "../utils/clipboard";
 import { compareLastOpened } from "../utils/sortVideos";
 import { planVideoTabGroups } from "../utils/tabGroups";
@@ -78,10 +77,10 @@ import {
   writeSortKey,
   writeViewMode,
 } from "../utils/viewPrefs";
-import museLogo from "../assets/images/muse-logo.png";
+
 import { Button } from "../ui/button";
 import { cn } from "../lib/utils";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+
 
 // Upper bound on the browser-style visit history, so a long session cannot grow
 // the stacks without limit.
@@ -664,14 +663,21 @@ export default function Library({
   );
   const shownVideos = useMemo(() => filterVideos(sortedVideos, filters), [sortedVideos, filters]);
 
-  const toggleTag = useCallback((tag: string) => {
-    setFilters((prev) => ({ ...prev, tags: toggleFilterValue(prev.tags, tag) }));
-  }, []);
+  /* 侧栏底部那一行：画布上是「D: 已接入 · 4 部未刮削」，那需要磁盘卷接口；
+     先用库里已有的两个事实（条数、缺失数）说同一件事，等卷状态进了取数层再换。
+     记在 changes/library-redesign 的差异里。 */
+  const sideFootNote = useMemo(() => {
+    if (videos.length === 0) return "还没有收藏";
+    const missing = videos.filter((v) => v.status === "missing" || v.volumeOffline).length;
+    return missing > 0 ? `${videos.length} 部 · ${missing} 部文件缺失` : `${videos.length} 部已入库`;
+  }, [videos]);
+
 
   // Persist the shortcut preference once per change; the setter stays pure.
-  // Optimistic write: the sidebar reacts immediately, then the settings row is
-  // persisted. A failure restores the authoritative list instead of leaving a
-  // preference that only exists on screen.
+  // Optimistic write: the filter panel reacts immediately, then the preference
+  // is persisted. A failure restores the authoritative list instead of leaving a
+  // preference that only exists on screen. The sidebar no longer lists tags, but
+  // the filter panel still lets a hidden tag be restored, so the plumbing stays.
   const persistHiddenTags = useCallback(
     async (next: string[]) => {
       mutateHiddenTags(next);
@@ -683,13 +689,6 @@ export default function Library({
       }
     },
     [mutateHiddenTags, reloadHiddenTags, pushNotice],
-  );
-
-  const hideTag = useCallback(
-    (tag: string) => {
-      void persistHiddenTags(toggleHiddenTag(hiddenTags, tag));
-    },
-    [hiddenTags, persistHiddenTags],
   );
 
   const unhideTag = useCallback(
@@ -1469,59 +1468,15 @@ export default function Library({
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center gap-4 border-b border-[var(--border)] bg-[var(--panel)] px-5 py-3">
-        <h1 className="m-0 flex items-center gap-2 text-[17px] font-semibold tracking-[0.2px]">
-          <img className="h-12 w-12 rounded-xl object-cover" src={museLogo} alt="Muse Video" />
-          <span className="whitespace-nowrap">Muse Video</span>
-        </h1>
-        <div className="flex items-center gap-1">
-          <IconButton
-            className="px-2"
-            isDisabled={backStack.length === 0}
-            icon={<ChevronLeft className="h-4 w-4" />}
-            label="后退"
-            onClick={goBack}
-            size="md"
-            tooltip="后退 (Alt+←)"
-            variant="secondary"
-          />
-          <IconButton
-            className="px-2"
-            isDisabled={forwardStack.length === 0}
-            icon={<ChevronRight className="h-4 w-4" />}
-            label="前进"
-            onClick={goForward}
-            size="md"
-            tooltip="前进 (Alt+→)"
-            variant="secondary"
-          />
-        </div>
-        <Button data-tour="add-video" variant="primary" onClick={() => setAddSourceOpen(true)}>
-          + 添加视频
-        </Button>
-        <div className="flex-1" />
-        <ServerBar />
-        {/* The help entry leads to the 新手引导 page: one place that owns both
-            the replay and the shortcut list, instead of a second overlay that
-            would fork the tour's state. */}
-        <Button
-          className="w-8 px-0"
-          onClick={() => onOpenSettings("guide")}
-          title="帮助与新手引导"
-          aria-label="打开帮助与新手引导"
-        >
-          ?
-        </Button>
-        <Button
-          data-tour="settings-open"
-          className=""
-          onClick={() => onOpenSettings()}
-          title="设置"
-          aria-label="打开设置"
-        >
-          ⚙ 设置
-        </Button>
-      </header>
+      <TopBar
+        canGoBack={backStack.length > 0}
+        canGoForward={forwardStack.length > 0}
+        onAddVideo={() => setAddSourceOpen(true)}
+        onBack={goBack}
+        onForward={goForward}
+        onOpenHelp={() => onOpenSettings("guide")}
+        onOpenSettings={() => onOpenSettings()}
+      />
 
       {reports.length > 0 ? (
         <div className="px-5 pt-3">
@@ -1547,14 +1502,11 @@ export default function Library({
 
       <div className="flex min-h-0 flex-1">
         <Sidebar
+          actorCount={actorOptions.length}
           filter={filter}
-          filters={filters}
-          hiddenTags={hiddenTags}
-          onHideTag={hideTag}
-          onOpenFilters={() => setFilterOpen(true)}
+          footNote={sideFootNote}
           onSelect={selectFilter}
-          onToggleTag={toggleTag}
-          tagOptions={tagOptions}
+          totalCount={videos.length}
         />
 
         <main
