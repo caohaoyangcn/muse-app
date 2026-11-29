@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { client } from "../services/desktop";
 import { invalidate } from "../services/live";
-import type { ActorProfile, CardSize, SortDir, SortKey, Video, ViewMode } from "../types";
+import type { ActorProfile, SortDir, SortKey, Video, ViewMode } from "../types";
 import { actorAvatarURL, actorProfileMeta as profileMeta } from "../utils/format";
 import { compareLastOpened } from "../utils/sortVideos";
-import { readCardSize, readViewMode, writeCardSize, writeViewMode } from "../utils/viewPrefs";
+import { readViewMode, writeViewMode } from "../utils/viewPrefs";
 import SearchBar from "./SearchBar";
-import SortBar from "./SortBar";
+import { SortAndView } from "./LibraryToolbar";
 import { Avatar, EmptyState, Spinner, Toolbar } from "../ui/astryx";
 import { Button } from "../ui/button";
 import { Icon } from "../ui/icon";
@@ -45,7 +45,6 @@ export default function ActorFilmsView({
   const [sortBy, setSortBy] = useState<SortKey>("createdAt");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [view, setView] = useState<ViewMode>(readViewMode);
-  const [cardSize, setCardSize] = useState<CardSize>(readCardSize);
 
   const nameCollator = useMemo(
     () => new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }),
@@ -83,11 +82,6 @@ export default function ActorFilmsView({
     writeViewMode(v);
   }, []);
 
-  const handleCardSizeChange = useCallback((s: CardSize) => {
-    setCardSize(s);
-    writeCardSize(s);
-  }, []);
-
   // A different actor, keyword or sort is a different paged list.
   const listKey = `desktop:actor:${name}:${keyword.trim()}:${sortBy}:${sortDir}`;
   const videoListProps = {
@@ -99,7 +93,6 @@ export default function ActorFilmsView({
     onPlay,
     onContextMenu,
     onLike: handleLike,
-    cardSize,
   };
 
   // A new filter or sort starts at the top of the list instead of at the
@@ -161,18 +154,18 @@ export default function ActorFilmsView({
         <EmptyState description={`没有匹配“${keyword.trim()}”的影片`} title="无结果" />
       ) : (
         <>
-          <SortBar
-            sortBy={sortBy}
-            sortDir={sortDir}
-            onChange={(key, dir) => {
-              setSortBy(key);
-              setSortDir(dir);
-            }}
-            view={view}
-            onViewChange={handleViewChange}
-            cardSize={cardSize}
-            onCardSizeChange={handleCardSizeChange}
-          />
+          <div className="mb-3">
+            <SortAndView
+              onSortChange={(key, dir) => {
+                setSortBy(key);
+                setSortDir(dir);
+              }}
+              onViewChange={handleViewChange}
+              sortBy={sortBy}
+              sortDir={sortDir}
+              view={view}
+            />
+          </div>
           {view === "grid" ? <VideoGrid {...videoListProps} /> : <VideoList {...videoListProps} />}
         </>
       )}

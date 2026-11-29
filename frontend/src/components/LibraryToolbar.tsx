@@ -60,23 +60,6 @@ export default function LibraryToolbar({
   onReload: () => void;
   onClearFilters: () => void;
 }) {
-  const sortItems: DropdownMenuOption[] = [
-    ...SORT_KEYS.map((key) => ({
-      id: key,
-      label: `${SORT_LABEL[key]}${key === sortBy ? (sortDir === "asc" ? " ↑" : " ↓") : ""}`,
-      onClick: () => {
-        if (key === sortBy) onSortChange(key, sortDir === "asc" ? "desc" : "asc");
-        else onSortChange(key, "desc");
-      },
-    })),
-    { type: "divider" as const },
-    {
-      id: "toggle-dir",
-      label: sortDir === "desc" ? "改为升序" : "改为降序",
-      onClick: () => onSortChange(sortBy, sortDir === "asc" ? "desc" : "asc"),
-    },
-  ];
-
   return (
     <div
       className="sticky top-0 z-[5] -mx-5 mb-2 flex h-12 items-center gap-2 border-b border-[var(--border)] bg-[var(--bg)] px-5"
@@ -109,43 +92,16 @@ export default function LibraryToolbar({
         {filterCount > 0 ? <span className="tabular-nums">{filterCount}</span> : null}
       </Button>
 
-      <DropdownMenu
-        button={{
-          children: SORT_LABEL[sortBy],
-          className: "h-8 shrink-0 whitespace-nowrap px-2.5 text-[12px]",
-          label: `排序：${SORT_LABEL[sortBy]}`,
-        }}
-        hasChevron
-        items={sortItems}
-        placement="below"
+      <SortAndView
+        onSortChange={onSortChange}
+        onViewChange={onViewChange}
+        sortBy={sortBy}
+        sortDir={sortDir}
+        view={view}
       />
 
       <div className="ml-auto flex items-center gap-1.5">
-        <div className="flex items-center gap-0.5 rounded-md bg-[var(--panel-2)] p-0.5">
-          {(
-            [
-              ["grid", <Grid2x2 className="size-3.5" key="g" />, "网格"],
-              ["list", <List className="size-3.5" key="l" />, "列表"],
-            ] as const
-          ).map(([mode, icon, label]) => (
-            <Button
-              key={mode}
-              aria-label={label}
-              aria-pressed={view === mode}
-              className={cn(
-                "h-6 gap-1 rounded px-2 text-[11px]",
-                view === mode
-                  ? "bg-[var(--card)] text-[var(--text)]"
-                  : "text-[var(--muted)] hover:text-[var(--text)]",
-              )}
-              onClick={() => onViewChange(mode)}
-              variant="ghost"
-            >
-              {icon}
-              {label}
-            </Button>
-          ))}
-        </div>
+        <ViewToggle onViewChange={onViewChange} view={view} />
         <MoreMenu
           items={[
             { id: "reload", label: "重新读取列表", onClick: onReload },
@@ -156,6 +112,91 @@ export default function LibraryToolbar({
           variant="ghost"
         />
       </div>
+    </div>
+  );
+}
+
+/** 排序下拉 + 网格/列表切换。收藏库与演员作品页共用同一套。 */
+export function SortAndView({
+  sortBy,
+  sortDir,
+  onSortChange,
+  view,
+  onViewChange,
+}: {
+  sortBy: SortKey;
+  sortDir: SortDir;
+  onSortChange: (key: SortKey, dir: SortDir) => void;
+  view: ViewMode;
+  onViewChange: (view: ViewMode) => void;
+}) {
+  const sortItems: DropdownMenuOption[] = [
+    ...SORT_KEYS.map((key) => ({
+      id: key,
+      label: `${SORT_LABEL[key]}${key === sortBy ? (sortDir === "asc" ? " ↑" : " ↓") : ""}`,
+      onClick: () => {
+        if (key === sortBy) onSortChange(key, sortDir === "asc" ? "desc" : "asc");
+        else onSortChange(key, "desc");
+      },
+    })),
+    { type: "divider" as const },
+    {
+      id: "toggle-dir",
+      label: sortDir === "desc" ? "改为升序" : "改为降序",
+      onClick: () => onSortChange(sortBy, sortDir === "asc" ? "desc" : "asc"),
+    },
+  ];
+
+  return (
+    <div className="flex items-center gap-2">
+      <DropdownMenu
+        button={{
+          children: SORT_LABEL[sortBy],
+          className: "h-8 shrink-0 whitespace-nowrap px-2.5 text-[12px]",
+          label: `排序：${SORT_LABEL[sortBy]}`,
+        }}
+        hasChevron
+        items={sortItems}
+        placement="below"
+      />
+      <ViewToggle onViewChange={onViewChange} view={view} />
+    </div>
+  );
+}
+
+/** 网格 / 列表的分段切换。 */
+export function ViewToggle({
+  view,
+  onViewChange,
+}: {
+  view: ViewMode;
+  onViewChange: (view: ViewMode) => void;
+}) {
+  return (
+    <div className="flex items-center gap-0.5 rounded-md bg-[var(--panel-2)] p-0.5">
+      {(
+        [
+          ["grid", <Grid2x2 className="size-3.5" key="g" />, "网格"],
+          ["list", <List className="size-3.5" key="l" />, "列表"],
+        ] as const
+      ).map(([mode, icon, label]) => (
+        <Button
+          key={mode}
+          aria-label={label}
+          aria-pressed={view === mode}
+          className={cn(
+            "h-6 gap-1 rounded px-2 text-[11px]",
+            view === mode
+              ? "bg-[var(--card)] text-[var(--text)]"
+              : "text-[var(--muted)] hover:text-[var(--text)]",
+          )}
+          onClick={() => onViewChange(mode)}
+          variant="ghost"
+        >
+          {icon}
+          {label}
+        </Button>
+      ))}
     </div>
   );
 }
