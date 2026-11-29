@@ -706,23 +706,23 @@ function JavBusSection() {
 
   return (
     <section className="max-w-[640px]">
-      <h2 className="mb-1.5 text-base font-semibold">JavBus</h2>
-      <p className="mb-5 max-w-[560px] leading-relaxed text-[var(--muted)]">
+      <h2 className="m-0 text-[17px] font-semibold leading-6">JavBus</h2>
+      <p className="mb-5 mt-1 max-w-[560px] text-[12px] leading-5 text-[var(--muted)]">
         配置 JavBus 刮削使用的 Cookie。请粘贴浏览器请求中的完整 Cookie 头内容，Cookie 只用于刮削请求，页面不会回填或显示已保存的真实值，也不会写入日志。
       </p>
 
       {loading ? (
         <div className="flex min-h-[320px] h-full items-center justify-center text-[var(--muted)]">加载中…</div>
       ) : (
-        <div className="max-w-[560px]">
-          <div className="mb-3 flex items-center gap-2 text-[13px]">
+        <div className="flex max-w-[560px] flex-col gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-5">
+          <div className="flex items-center gap-2 text-[12px]">
             <span className="text-[var(--muted)]">当前状态：</span>
             <span className={configured ? "text-[#7ad9a2]" : "text-[var(--muted)]"}>
               {configured ? "已配置" : "未配置"}
             </span>
           </div>
 
-          <label className="mb-2 block font-medium" htmlFor="javbus-cookie">
+          <label className="mb-2 block text-[12px] text-[var(--muted)]" htmlFor="javbus-cookie">
             Cookie
           </label>
           <div className="flex items-center gap-2.5">
@@ -750,29 +750,29 @@ function JavBusSection() {
               {showCookie ? "隐藏" : "显示"}
             </Button>
           </div>
-          <p id="javbus-cookie-help" className="mt-2.5 text-[13px] leading-relaxed text-[var(--muted)]">
+          <p id="javbus-cookie-help" className="m-0 text-[12px] leading-5 text-[var(--muted)]">
             只粘贴请求头中 <code>Cookie:</code> 后面的完整内容，例如 <code>PHPSESSID=…; existmag=…</code>。保存后输入框会清空，仅保留“已配置”状态。
           </p>
 
-          <div className="mt-4 flex flex-wrap gap-2.5">
-            <Button variant="primary" onClick={() => void save()} disabled={saving || clearing || batchMode !== null || !cookie.trim()}>
+          <div className="flex flex-wrap gap-2.5">
+            <Button className="whitespace-nowrap" variant="primary" onClick={() => void save()} disabled={saving || clearing || batchMode !== null || !cookie.trim()}>
               {saving ? "保存中…" : "保存 Cookie"}
             </Button>
-            <Button onClick={() => void clear()} disabled={saving || clearing || batchMode !== null || !configured}>
+            <Button className="whitespace-nowrap" onClick={() => void clear()} disabled={saving || clearing || batchMode !== null || !configured}>
               {clearing ? "清除中…" : "清除 Cookie"}
             </Button>
           </div>
 
-          <div className="mt-6 border-t border-[var(--border)] pt-5">
-            <h3 className="text-sm font-semibold">批量刮削</h3>
-            <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--muted)]">
+          <div className="border-t border-[var(--border)] pt-5">
+            <h3 className="m-0 text-[14px] font-semibold leading-5">批量刮削</h3>
+            <p className="mb-0 mt-1.5 text-[12px] leading-5 text-[var(--muted)]">
               任务会异步加入后台队列。未刮削模式跳过已成功和已设置为跳过的视频，其他失败状态会重新尝试；强制模式会重新处理整个影片库。
             </p>
             <div className="mt-3 flex flex-wrap gap-2.5">
-              <Button onClick={() => void scrapeLibrary(false)} disabled={saving || clearing || batchMode !== null}>
+              <Button className="whitespace-nowrap" onClick={() => void scrapeLibrary(false)} disabled={saving || clearing || batchMode !== null}>
                 {batchMode === "pending" ? "入队中…" : "刮削未处理视频"}
               </Button>
-              <Button variant="primary" onClick={() => void scrapeLibrary(true)} disabled={saving || clearing || batchMode !== null}>
+              <Button className="whitespace-nowrap" variant="primary" onClick={() => void scrapeLibrary(true)} disabled={saving || clearing || batchMode !== null}>
                 {batchMode === "force" ? "入队中…" : "全库强制重刮削"}
               </Button>
             </div>
@@ -1023,21 +1023,21 @@ function FC2Section() {
 
   return (
     <section className="max-w-[640px]">
-      <h2 className="mb-1.5 text-base font-semibold">FC2CMADB</h2>
-      <p className="mb-5 max-w-[560px] leading-relaxed text-[var(--muted)]">
+      <h2 className="m-0 text-[17px] font-semibold leading-6">FC2CMADB</h2>
+      <p className="mb-5 mt-1 max-w-[560px] text-[12px] leading-5 text-[var(--muted)]">
         FC2 文件名中的数字会自动查询 FC2CMADB 文章页。请粘贴已登录且完成年龄确认的浏览器请求中的完整 Cookie；Cookie 只在系统安全存储（Windows DPAPI / macOS 钥匙串）保护后保存，不会回显或写入普通日志。
       </p>
       {loading ? (
         <div className="flex min-h-[320px] h-full items-center justify-center text-[var(--muted)]">加载中…</div>
       ) : (
-        <div className="max-w-[560px]">
-          <div className="mb-3 flex items-center gap-2 text-[13px]">
+        <div className="flex max-w-[560px] flex-col gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-5">
+          <div className="flex items-center gap-2 text-[12px]">
             <span className="text-[var(--muted)]">当前状态：</span>
             <span className={configured ? "text-[#7ad9a2]" : "text-[var(--muted)]"}>
               {configured ? "已配置" : "未配置"}
             </span>
           </div>
-          <label className="mb-2 block font-medium" htmlFor="fc2-cookie">Cookie</label>
+          <label className="mb-2 block text-[12px] text-[var(--muted)]" htmlFor="fc2-cookie">Cookie</label>
           <div className="flex items-center gap-2.5">
             <Input
               id="fc2-cookie"
