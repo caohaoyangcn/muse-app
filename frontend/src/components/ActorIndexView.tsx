@@ -6,7 +6,7 @@ import { usePagedList } from "../hooks/usePagedList";
 import type { ActorFillStatus, ActorSummary } from "../types";
 import { MIME_ACTOR_DRAG } from "../types";
 import { actorAvatarURL } from "../utils/format";
-import { Avatar, Badge, DropdownMenuItem, EmptyState, Spinner } from "../ui/astryx";
+import { Avatar, DropdownMenuItem, EmptyState, Spinner } from "../ui/astryx";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Pagination } from "../ui/pagination";
@@ -180,7 +180,7 @@ export default function ActorIndexView({
         <EmptyState description={`没有匹配“${keyword.trim()}”的演员`} title="无结果" />
       ) : (
         <>
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
             {pageActors.map((a) => {
             const dragging = dragName === a.name;
             const over = dropTarget === a.name && dragName !== a.name;
@@ -198,7 +198,8 @@ export default function ActorIndexView({
                   setMenu({ x: e.clientX, y: e.clientY, actor: a });
                 }}
                 className={cn(
-                  "flex cursor-grab items-center gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-2.5 py-1 text-sm active:cursor-grabbing",
+                  // 画布 `演员 · 索引`：一位演员一张卡，竖排（头像 / 名字 / 作品数），桌面 4 列。
+                  "flex cursor-grab flex-col items-center gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3 py-4 text-center active:cursor-grabbing",
                   "hover:border-[var(--accent)]",
                   dragging && "opacity-50",
                   over && "border-dashed border-[var(--accent)] bg-[rgba(124,92,255,0.18)] shadow-[inset_0_0_0_2px_var(--accent)]",
@@ -207,19 +208,21 @@ export default function ActorIndexView({
               >
                 <ActorAvatar actor={a} />
                 <Button
-                  className="h-auto px-0 text-sm text-[var(--text)] hover:text-[var(--accent)]"
+                  className="h-auto max-w-full px-0 text-[13px] font-medium text-[var(--text)] hover:text-[var(--accent)]"
                   onClick={() => onOpenActor(a.name)}
                   size="sm"
                   variant="ghost"
                 >
-                  {a.name}
+                  <span className="max-w-full truncate">{a.name}</span>
                 </Button>
+                <span className="text-[11px] leading-4 text-[var(--faint)] tabular-nums">
+                  {a.count} 部作品
+                </span>
                 {a.aliases && a.aliases.length > 0 && (
-                  <span className="text-xs text-[var(--muted)]">
-                    +{a.aliases.join("、")}
+                  <span className="max-w-full truncate text-[11px] leading-4 text-[var(--muted)]">
+                    合并 +{a.aliases.join("、")}
                   </span>
                 )}
-                <Badge label={String(a.count)} variant="neutral" />
               </div>
             );
           })}
