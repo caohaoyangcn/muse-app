@@ -14,10 +14,9 @@ import ErrorBoundary from "../ui/error-boundary";
 import FilterDialog from "../components/FilterDialog";
 import LibraryToolbar from "../components/LibraryToolbar";
 import Sidebar from "../components/Sidebar";
-import ScrapeTaskView, { type ScrapeTaskStatus } from "../components/ScrapeTaskView";
-import BackgroundTasksView from "../components/BackgroundTasksView";
 import TabContextMenu, { type TabMenuAction } from "../components/TabContextMenu";
 import TopBar from "../components/TopBar";
+import TaskBoard from "../components/TaskBoard";
 import TrashView from "../components/TrashView";
 import { ToastStack, type ToastItem } from "../ui/toast";
 import { ReportBanner, type Notice, type ReportItem } from "../ui/report";
@@ -591,18 +590,7 @@ export default function Library({
     setFilter(next);
   }, [selectTab]);
 
-  const selectScrapeStatus = useCallback((status: ScrapeTaskStatus) => {
-    selectFilter({ kind: "scrapeTasks", status });
-  }, [selectFilter]);
 
-  // The 后台任务 rows drill into the view that owns that task's detail. Rows
-  // without a destination carry no 查看明细 button, so this only ever sees the
-  // three kinds below.
-  const openTaskDetail = useCallback((detail: string) => {
-    if (detail === "scrapeTasks") selectFilter({ kind: "scrapeTasks", status: "queued" });
-    else if (detail === "duplicates") selectFilter({ kind: "duplicates" });
-    else if (detail === "actors") selectFilter({ kind: "actors" });
-  }, [selectFilter]);
 
   // The visible list is the loaded list re-sorted in place (the grid is fully
   // rendered, so an in-memory sort covers every view). fileName uses a
@@ -1522,16 +1510,8 @@ export default function Library({
                 onAction={(action) => handleDetailAction(action, activeVideoTab)}
               />
             ) : null
-          ) : filter.kind === "tasks" ? (
-            <BackgroundTasksView onOpenDetail={openTaskDetail} />
-          ) : filter.kind === "scrapeTasks" ? (
-            <ScrapeTaskView
-              status={filter.status}
-              keyword={keyword}
-              onKeywordChange={setKeyword}
-              onOpen={openDetail}
-              onStatusChange={selectScrapeStatus}
-            />
+          ) : filter.kind === "tasks" || filter.kind === "scrapeTasks" ? (
+            <TaskBoard onOpen={openDetail} />
           ) : filter.kind === "actors" ? (
             <ActorIndexView
               onOpenActor={openActor}
