@@ -68,7 +68,9 @@ export default function LibraryToolbar({
       <h2 className="m-0 shrink-0 text-[15px] font-semibold leading-6 text-[var(--text)]">{title}</h2>
       <span className="shrink-0 text-[11px] leading-4 text-[var(--muted)]">{countText}</span>
 
-      <div className="ml-2 flex h-8 w-[240px] items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2.5">
+      {/* 搜索框吃掉多余宽度，其它控件固定不收缩：否则窗口一窄，Astryx 的按钮
+          会把图标和文字挤成上下两行（「筛」压着「选」）。 */}
+      <div className="ml-2 flex h-8 min-w-[120px] max-w-[240px] flex-1 items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2.5">
         <Search className="size-4 shrink-0 text-[var(--faint)]" />
         <Input
           ref={searchInputRef}
@@ -81,15 +83,19 @@ export default function LibraryToolbar({
         />
       </div>
 
+      {/* 图标走 `icon` 槽、文字单独一个孩子：Astryx 的 Button 在窄宽度下会把
+          "多个孩子"竖排，图标和文字就叠成了上下两行。 */}
       <Button
         aria-label={filterCount === 0 ? "筛选" : `筛选，已选 ${filterCount} 个条件`}
         className="h-8 shrink-0 gap-1.5 whitespace-nowrap px-2.5 text-[12px]"
+        icon={<SlidersHorizontal className="size-3.5" />}
         onClick={onOpenFilters}
         variant={filterCount > 0 ? "primary" : "default"}
       >
-        <SlidersHorizontal className="size-3.5 shrink-0" />
-        <span className="whitespace-nowrap">筛选</span>
-        {filterCount > 0 ? <span className="tabular-nums">{filterCount}</span> : null}
+        <span className="whitespace-nowrap">
+          筛选
+          {filterCount > 0 ? <span className="ml-1 tabular-nums">{filterCount}</span> : null}
+        </span>
       </Button>
 
       <SortAndView
@@ -98,6 +104,7 @@ export default function LibraryToolbar({
         sortBy={sortBy}
         sortDir={sortDir}
         view={view}
+        withView={false}
       />
 
       <div className="ml-auto flex items-center gap-1.5">
@@ -123,12 +130,15 @@ export function SortAndView({
   onSortChange,
   view,
   onViewChange,
+  withView = true,
 }: {
   sortBy: SortKey;
   sortDir: SortDir;
   onSortChange: (key: SortKey, dir: SortDir) => void;
   view: ViewMode;
   onViewChange: (view: ViewMode) => void;
+  /** 收藏库把切换按钮放在行的最右边，所以这里可以只要排序。 */
+  withView?: boolean;
 }) {
   const sortItems: DropdownMenuOption[] = [
     ...SORT_KEYS.map((key) => ({
@@ -159,7 +169,7 @@ export function SortAndView({
         items={sortItems}
         placement="below"
       />
-      <ViewToggle onViewChange={onViewChange} view={view} />
+        {withView ? <ViewToggle onViewChange={onViewChange} view={view} /> : null}
     </div>
   );
 }
@@ -173,7 +183,7 @@ export function ViewToggle({
   onViewChange: (view: ViewMode) => void;
 }) {
   return (
-    <div className="flex items-center gap-0.5 rounded-md bg-[var(--panel-2)] p-0.5">
+    <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-[var(--panel-2)] p-0.5">
       {(
         [
           ["grid", <Grid2x2 className="size-3.5" key="g" />, "网格"],
@@ -185,16 +195,16 @@ export function ViewToggle({
           aria-label={label}
           aria-pressed={view === mode}
           className={cn(
-            "h-6 gap-1 rounded px-2 text-[11px]",
+            "h-6 shrink-0 gap-1 whitespace-nowrap rounded px-2 text-[11px]",
             view === mode
               ? "bg-[var(--card)] text-[var(--text)]"
               : "text-[var(--muted)] hover:text-[var(--text)]",
           )}
+          icon={icon}
           onClick={() => onViewChange(mode)}
           variant="ghost"
         >
-          {icon}
-          {label}
+          <span className="whitespace-nowrap">{label}</span>
         </Button>
       ))}
     </div>
