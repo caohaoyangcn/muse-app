@@ -614,7 +614,11 @@ export default function App() {
           className="border-b border-[var(--border)] px-4 py-3"
           onOpenChange={() => setDrawerOpen(false)}
           startContent={
-            <img alt="" className="size-9 rounded-[10px] object-cover" src="/assets/muse-logo.png" />
+            /* 与桌面顶栏同一个字标：26 的 accent 方块 + M。原先这里指向
+               /assets/muse-logo.png，那个文件从来不存在，抽屉的头一直是裂图。 */
+            <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-[var(--accent)] text-[15px] font-semibold leading-none text-white">
+              M
+            </span>
           }
           subtitle="局域网收藏"
           title="Muse Video"

@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 
 import { actorAvatarURL } from "../../utils/format";
 import { usePagedList } from "../../hooks/usePagedList";
-import { Avatar, EmptyState, List, ListItem, Spinner } from "../../ui/astryx";
+import { Avatar, EmptyState, Spinner } from "../../ui/astryx";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { Pagination } from "../../ui/pagination";
@@ -74,22 +74,33 @@ export function ActorIndexView({ onSelect }: { onSelect: (name: string) => void 
           <EmptyState title={actors.length === 0 ? "暂无演员数据" : "没有匹配的演员"} />
         ) : (
           <>
-            <List className="flex flex-col gap-2">
+            {/* 画布 `演员 · 索引 · 移动 390×844`：2 列卡片（头像 / 名字 / 作品数 / 合并提示），
+                不是整行列表——手机上一屏能扫到的人更多。 */}
+            <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0">
               {pageActors.map((actor) => {
                 const src = actorAvatarURL(actor.profile);
                 return (
-                  <ListItem
-                    className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)]"
-                    description={actor.aliases && actor.aliases.length > 0 ? `已合并：${actor.aliases.join("、")}` : undefined}
-                    endContent={<span className="text-xs text-[var(--muted)]">{actor.count} 部</span>}
-                    key={actor.name}
-                    label={actor.name}
-                    onClick={() => onSelect(actor.name)}
-                    startContent={<Avatar name={actor.name} size="md" src={src || undefined} />}
-                  />
+                  <li key={actor.name}>
+                    <Button
+                      className="h-auto w-full flex-col items-center gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-3 py-4 text-center"
+                      onClick={() => onSelect(actor.name)}
+                      variant="ghost"
+                    >
+                      <Avatar name={actor.name} size="md" src={src || undefined} />
+                      <span className="max-w-full truncate text-[13px] font-medium">{actor.name}</span>
+                      <span className="text-[11px] leading-4 text-[var(--muted)] tabular-nums">
+                        {actor.count} 部作品
+                      </span>
+                      {actor.aliases && actor.aliases.length > 0 ? (
+                        <span className="max-w-full truncate text-[10px] leading-3 text-[var(--faint)]">
+                          合并 +{actor.aliases.join("、")}
+                        </span>
+                      ) : null}
+                    </Button>
+                  </li>
                 );
               })}
-            </List>
+            </ul>
             <Pagination
               page={paging.page}
               pageCount={paging.pageCount}
