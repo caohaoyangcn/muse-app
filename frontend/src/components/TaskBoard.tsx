@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import type { JavTaskOverview, Video } from "../types";
 import { useLiveQuery } from "../hooks/useLiveQuery";
@@ -51,7 +51,6 @@ export default function TaskBoard({ onOpen }: { onOpen: (video: Video) => void }
     listKey: `desktop:tasks:${category}:${keyword}`,
     pageSize: PAGE_SIZE,
   });
-  const listTopRef = useRef<HTMLDivElement | null>(null);
 
   const bgTasks = background.data?.tasks ?? [];
   const running = bgTasks.filter((task) => task.state === "running").length;
@@ -166,8 +165,8 @@ export default function TaskBoard({ onOpen }: { onOpen: (video: Video) => void }
                 )}
                 key={item.key}
                 onClick={() => {
+                  // 切换分组只换数据，不搬动视口：用户正看着的地方不该被"跳"走。
                   setCategory(item.key);
-                  listTopRef.current?.scrollIntoView({ block: "start" });
                 }}
                 variant="ghost"
               >
@@ -196,7 +195,7 @@ export default function TaskBoard({ onOpen }: { onOpen: (video: Video) => void }
             title={keyword.trim() !== "" ? "没有匹配的任务" : "队列是空的"}
           />
         ) : (
-          <div className="flex flex-col gap-1.5" ref={listTopRef}>
+          <div className="flex flex-col gap-1.5">
             {visible.slice(paging.startIndex, paging.endIndex).map((task) => (
               <ScrapeRow key={task.id} onOpen={onOpen} task={task} />
             ))}

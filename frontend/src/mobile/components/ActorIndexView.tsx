@@ -86,7 +86,7 @@ export function ActorIndexView({ onSelect }: { onSelect: (name: string) => void 
                       onClick={() => onSelect(actor.name)}
                       variant="ghost"
                     >
-                      <Avatar name={actor.name} size="md" src={src || undefined} />
+                      <Avatar name={actor.name} size={60} src={src || undefined} />
                       <span className="max-w-full truncate text-[13px] font-medium">{actor.name}</span>
                       <span className="text-[11px] leading-4 text-[var(--muted)] tabular-nums">
                         {actor.count} 部作品

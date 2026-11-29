@@ -250,9 +250,10 @@ export default function ActorIndexView({
   );
 }
 
-/** One actor's avatar, falling back to initials. */
+/** One actor's avatar, falling back to initials. 64 px: 卡片里它是唯一的视觉锚点，
+ *  48 以下在 4 列布局里小到认不出人。 */
 function ActorAvatar({ actor }: { actor: ActorSummary }) {
-  return <Avatar name={actor.name} size="sm" src={actorAvatarURL(actor.profile) || undefined} />;
+  return <Avatar name={actor.name} size={64} src={actorAvatarURL(actor.profile) || undefined} />;
 }
 
 /** The 补全演员信息 progress line shown under the actor index header. */
