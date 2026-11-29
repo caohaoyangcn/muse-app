@@ -335,7 +335,7 @@ export default function GuidedTour({
                   ? "开始之前"
                   : step.outro
                     ? "完成"
-                    : `第 ${stepIndex + 1} 步，共 ${TOUR_STEPS.length} 步`}
+                    : `步骤 ${stepIndex + 1} / ${TOUR_STEPS.length}`}
               </div>
               <h2 id="muse-tour-title" className="m-0 text-[17px] font-semibold leading-snug">
                 {step.title}
@@ -379,7 +379,15 @@ export default function GuidedTour({
             </div>
           )}
 
-          <div className="mt-4 flex items-center gap-2">
+          {/* 进度条单独占一行（画布 `引导浮层` 的位置）：挤在按钮中间会让
+              「上一步 / 下一步」在窄卡片里被压扁。 */}
+          {!(step.intro || step.outro) && (
+            <div className="mt-4">
+              <Progress current={stepIndex} total={TOUR_STEPS.length} />
+            </div>
+          )}
+
+          <div className="mt-3 flex items-center gap-2">
             <QuietButton onClick={onClose}>
               {step.intro ? "Esc 跳过" : step.outro ? "稍后再看" : "跳过"}
             </QuietButton>
@@ -391,7 +399,6 @@ export default function GuidedTour({
               </Button>
             ) : (
               <>
-                <Progress current={stepIndex} total={TOUR_STEPS.length} />
                 <Button
                   data-tour-primary={stepIndex === 0 ? true : undefined}
                   variant="primary"
