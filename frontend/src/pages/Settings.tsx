@@ -436,8 +436,8 @@ function TrashSection() {
 
   return (
     <section className="max-w-[640px]">
-      <h2 className="mb-1.5 text-base font-semibold">回收站</h2>
-      <p className="mb-5 max-w-[560px] leading-relaxed text-[var(--muted)]">
+      <h2 className="m-0 text-[17px] font-semibold leading-6">回收站</h2>
+      <p className="mb-5 mt-1 max-w-[560px] text-[12px] leading-5 text-[var(--muted)]">
         从收藏中移除的影片会先进入回收站，而不是立刻销毁记录。回收站保留收藏的标题、点赞和刮削资料；
         超过保留期后，应用会在启动时或后台定时检查中自动彻底清理。清理只删除 Muse 的记录与生成的缩略图/封面，
         <strong className="text-[var(--text)]">原始视频文件永远不会被删除</strong>。
@@ -446,9 +446,10 @@ function TrashSection() {
       {loading ? (
         <div className="flex min-h-[200px] items-center justify-center text-[var(--muted)]">加载中…</div>
       ) : (
-        <div className="max-w-[460px]">
-          <div className="mb-3 text-[13px] text-[var(--muted)]">当前回收站：{count} 项</div>
-          <label className="mb-2 block font-medium" htmlFor="trash-retention">
+        <div className="flex max-w-[560px] flex-col gap-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-5">
+          <div className="text-[12px] leading-5 text-[var(--muted)]">当前回收站：{count} 项</div>
+        <div>
+          <label className="mb-2 block text-[12px] text-[var(--muted)]" htmlFor="trash-retention">
             保留天数
           </label>
           <div className="flex items-center gap-2.5">
@@ -467,10 +468,16 @@ function TrashSection() {
               }}
               placeholder={`例：${DEFAULT_TRASH_RETENTION_DAYS}`}
             />
-            <Button variant="primary" onClick={() => void save()} disabled={saving}>
+            <Button
+              className="shrink-0 whitespace-nowrap"
+              variant="primary"
+              onClick={() => void save()}
+              disabled={saving}
+            >
               {saving ? "保存中…" : "保存"}
             </Button>
             <Button
+              className="shrink-0 whitespace-nowrap"
               onClick={() => {
                 setDays(String(DEFAULT_TRASH_RETENTION_DAYS));
                 setSaved(false);
@@ -480,22 +487,23 @@ function TrashSection() {
               恢复默认
             </Button>
           </div>
-          <p className="mt-2.5 text-[13px] text-[var(--muted)]">
+          <p className="mb-0 mt-2.5 text-[12px] leading-5 text-[var(--muted)]">
             默认保留 {DEFAULT_TRASH_RETENTION_DAYS} 天，可设置 1-365 天。缩短保留期会立即清理已经超期的条目。
           </p>
-          {saved && <p className="mt-2.5 text-[13px] text-[#7ad9a2]">已保存 ✓</p>}
+          {saved && <p className="mb-0 mt-2.5 text-[12px] text-[#7ad9a2]">已保存 ✓</p>}
+        </div>
 
-          <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-[var(--border)] pt-5">
-            <Button onClick={() => void purge()} disabled={purging}>
+          <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border)] pt-5">
+            <Button className="whitespace-nowrap" onClick={() => void purge()} disabled={purging}>
               {purging ? "清理中…" : "立即清理超期条目"}
             </Button>
             {purged != null && (
-              <span className="text-[13px] text-[var(--muted)]">
+              <span className="text-[12px] text-[var(--muted)]">
                 {purged > 0 ? `已清理 ${purged} 项` : "没有超期条目"}
               </span>
             )}
           </div>
-          {error && <p className="mt-2.5 text-[13px] text-[var(--danger)]">{error}</p>}
+          {error && <p className="mb-0 mt-2.5 text-[12px] text-[var(--danger)]">{error}</p>}
         </div>
       )}
     </section>
@@ -558,8 +566,8 @@ function ProxySection() {
 
   return (
     <section data-tour="settings-panel-proxy" className="max-w-[640px]">
-      <h2 className="mb-1.5 text-base font-semibold">网络代理</h2>
-      <p className="mb-5 max-w-[560px] leading-relaxed text-[var(--muted)]">
+      <h2 className="m-0 text-[17px] font-semibold leading-6">网络代理</h2>
+      <p className="mb-5 mt-1 max-w-[560px] text-[12px] leading-5 text-[var(--muted)]">
         刮削请求（JavBus、FC2CMADB 及封面下载）默认直连。Muse 不会读取系统代理设置，
         需要在这里单独填写代理地址。保存后立即生效，无需重启应用。
       </p>
@@ -567,8 +575,8 @@ function ProxySection() {
       {loading ? (
         <div className="flex min-h-[320px] h-full items-center justify-center text-[var(--muted)]">加载中…</div>
       ) : (
-        <div className="max-w-[560px]">
-          <label className="mb-2 block font-medium" htmlFor="scrape-proxy">
+        <div className="flex max-w-[560px] flex-col gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-5">
+          <label className="mb-2 block text-[12px] text-[var(--muted)]" htmlFor="scrape-proxy">
             代理地址
           </label>
           <Input
@@ -585,29 +593,29 @@ function ProxySection() {
             spellCheck={false}
             aria-describedby="scrape-proxy-help"
           />
-          <p id="scrape-proxy-help" className="mt-2.5 text-[13px] leading-relaxed text-[var(--muted)]">
+          <p id="scrape-proxy-help" className="m-0 text-[12px] leading-5 text-[var(--muted)]">
             支持 <code>http</code>、<code>https</code>、<code>socks5</code>，端口必填；地址中可包含
             <code>用户名:密码@</code>。留空并保存即恢复直连（此时仍读取
             <code>HTTP_PROXY</code>/<code>HTTPS_PROXY</code> 环境变量）。
           </p>
           {proxy.trim() ? (
-            <p className="mt-2.5 text-[13px] text-[var(--muted)]">
+            <p className="m-0 text-[12px] leading-5 text-[var(--muted)]">
               当前为代理模式：若代理不可用，刮削任务会以 network 错误结束。
             </p>
           ) : (
-            <p className="mt-2.5 text-[13px] text-[var(--muted)]">当前为直连模式。</p>
+            <p className="m-0 text-[12px] leading-5 text-[var(--muted)]">当前为直连模式。</p>
           )}
 
-          <div className="mt-4 flex flex-wrap gap-2.5">
-            <Button variant="primary" onClick={() => void save()} disabled={saving}>
+          <div className="mt-1 flex flex-wrap gap-2.5">
+            <Button className="whitespace-nowrap" variant="primary" onClick={() => void save()} disabled={saving}>
               {saving ? "保存中…" : "保存"}
             </Button>
-            <Button onClick={() => void clear()} disabled={saving || !proxy.trim()}>
+            <Button className="whitespace-nowrap" onClick={() => void clear()} disabled={saving || !proxy.trim()}>
               恢复直连
             </Button>
           </div>
-          {saved && !error && <p className="mt-2.5 text-[13px] text-[#7ad9a2]">已保存 ✓</p>}
-          {error && <p className="mt-2.5 text-[13px] text-[var(--danger)]">{error}</p>}
+          {saved && !error && <p className="m-0 text-[12px] text-[#7ad9a2]">已保存 ✓</p>}
+          {error && <p className="m-0 text-[12px] text-[var(--danger)]">{error}</p>}
         </div>
       )}
     </section>
