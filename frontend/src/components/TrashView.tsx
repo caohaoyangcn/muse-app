@@ -147,8 +147,8 @@ export default function TrashView({
               onChange={(value) => setMode(value as "archive" | "trash")}
               value={mode}
             >
-              <SegmentedControlItem label={`归档 ${archivedVideos.length}`} value="archive" />
               <SegmentedControlItem label={`回收站 ${trashVideos.length}`} value="trash" />
+              <SegmentedControlItem label={`归档 ${archivedVideos.length}`} value="archive" />
             </SegmentedControl>
             <span className="text-xs text-[var(--muted)]">
               {videos.length} 项
@@ -333,7 +333,15 @@ function TrashRow({
           >
             恢复
           </Button>
-          <Button disabled={busy} onClick={onPurge} size="sm" variant="danger">
+          {/* 彻底删除是 danger 文本按钮而不是实心红按钮：这一列每行都有，
+              实心红会整列喊叫，误点的代价又不可逆。 */}
+          <Button
+            className="text-[var(--danger)]"
+            disabled={busy}
+            onClick={onPurge}
+            size="sm"
+            variant="ghost"
+          >
             彻底删除
           </Button>
         </span>
@@ -345,7 +353,7 @@ function TrashRow({
         </span>
       }
       startContent={
-        <span className="block h-[64px] w-[112px] shrink-0 overflow-hidden rounded-[6px] bg-[#111114]">
+        <span className="block h-[50px] w-[88px] shrink-0 overflow-hidden rounded-[6px] bg-[var(--media)]">
           {video.thumbnailPath ? (
             <CoverImage
               className="block h-full w-full"
@@ -354,7 +362,7 @@ function TrashRow({
             />
           ) : (
             <span className="flex h-full w-full items-center justify-center text-[var(--muted)]">
-              <Icon className="size-5" name="archive" />
+              <Icon className="size-4" name="archive" />
             </span>
           )}
         </span>
