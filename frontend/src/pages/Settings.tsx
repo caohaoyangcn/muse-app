@@ -1297,6 +1297,7 @@ function LLMSection() {
               aria-describedby="llm-api-key-help"
             />
             <Button
+              className="shrink-0 whitespace-nowrap"
               onClick={() => setShowKey((visible) => !visible)}
               disabled={!apiKey}
               aria-label={showKey ? "隐藏 API Key" : "显示 API Key"}
@@ -1305,7 +1306,7 @@ function LLMSection() {
               {showKey ? "隐藏" : "显示"}
             </Button>
           </div>
-          <p id="llm-api-key-help" className="mt-2.5 text-[13px] leading-relaxed text-[var(--muted)]">
+          <p id="llm-api-key-help" className="m-0 text-[12px] leading-5 text-[var(--muted)]">
             {hasKey && "已保存 API Key（出于安全考虑不会回显）；留空保存会保留它，可点「测试连接」验证。"}
             Key 只用于翻译请求，保存后以系统安全存储（Windows DPAPI / macOS 钥匙串）加密存放，也不会写入日志。
             Ollama 等本地服务可以随意填一个占位值。
