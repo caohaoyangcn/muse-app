@@ -284,10 +284,16 @@ function ServerSection() {
               placeholder="例：8899"
               disabled={running}
             />
-            <Button variant="primary" onClick={() => void save()} disabled={saving || running}>
+            <Button
+              className="shrink-0 whitespace-nowrap"
+              variant="primary"
+              onClick={() => void save()}
+              disabled={saving || running}
+            >
               {saving ? "保存中…" : "保存"}
             </Button>
             <Button
+              className="shrink-0 whitespace-nowrap"
               onClick={() => {
                 setPort(String(DEFAULT_PORT));
                 setSaved(false);
