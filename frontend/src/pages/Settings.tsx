@@ -256,16 +256,16 @@ function ServerSection() {
 
   return (
     <section className="max-w-[640px]">
-      <h2 className="mb-1.5 text-base font-semibold">服务器</h2>
-      <p className="mb-5 max-w-[560px] leading-relaxed text-[var(--muted)]">
+      <h2 className="m-0 text-[17px] font-semibold leading-6">局域网访问</h2>
+      <p className="mb-5 mt-1 max-w-[560px] text-[12px] leading-5 text-[var(--muted)]">
         应用启动时会自动开启局域网 Web 服务器，顶部会显示手机可访问的地址（含访问口令）。服务器使用固定端口，方便你记住访问地址；修改端口后需重新启动服务器才生效。
       </p>
 
       {loading ? (
         <div className="flex min-h-[320px] h-full items-center justify-center text-[var(--muted)]">加载中…</div>
       ) : (
-        <div className="max-w-[440px]">
-          <label className="mb-2 block font-medium" htmlFor="server-port">
+        <div className="flex max-w-[560px] flex-col gap-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-5">
+          <label className="mb-2 block text-[12px] text-[var(--muted)]" htmlFor="server-port">
             固定端口
           </label>
           <div className="flex items-center gap-2.5">
@@ -313,9 +313,9 @@ function ServerSection() {
           {saved && <p className="mt-2.5 text-[13px] text-[#7ad9a2]">已保存 ✓</p>}
           {error && <p className="mt-2.5 text-[13px] text-[var(--danger)]">{error}</p>}
 
-          <div className="mt-8 border-t border-[var(--border)] pt-6">
-            <h3 className="mb-1.5 text-sm font-semibold">访问口令</h3>
-            <p className="mb-3 max-w-[520px] text-[13px] leading-relaxed text-[var(--muted)]">
+          <div className="border-t border-[var(--border)] pt-5">
+            <h3 className="m-0 mb-1.5 text-[14px] font-semibold leading-5">访问口令</h3>
+            <p className="mb-3 max-w-[520px] text-[12px] leading-5 text-[var(--muted)]">
               浏览、串流、缩略图和所有写操作都需要这个口令。手机首次打开时输入一次，之后由浏览器记住；口令只在这台电脑上显示。
             </p>
             <div className="flex flex-wrap items-center gap-2.5">
