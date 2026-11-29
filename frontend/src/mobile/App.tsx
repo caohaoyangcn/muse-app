@@ -65,9 +65,9 @@ const NAV_ITEMS: {
   icon: MuseIconName;
   section: "browse" | "tools";
 }[] = [
-  { tab: "library", label: "收藏", icon: "star", section: "browse" },
+  { tab: "library", label: "全部收藏", icon: "star", section: "browse" },
   { tab: "actors", label: "演员", icon: "users", section: "browse" },
-  { tab: "scrape", label: "刮削任务", icon: "list-checks", section: "tools" },
+  { tab: "scrape", label: "任务", icon: "list-checks", section: "tools" },
   { tab: "duplicates", label: "查重", icon: "duplicate", section: "tools" },
   { tab: "trash", label: "归档与回收站", icon: "archive", section: "tools" },
 ];

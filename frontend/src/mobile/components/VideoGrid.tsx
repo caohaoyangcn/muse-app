@@ -15,6 +15,7 @@ import { Icon } from "../../ui/icon";
 import { Pagination } from "../../ui/pagination";
 import { coverURL } from "../../services/web";
 import { usePagedList } from "../../hooks/usePagedList";
+import { formatDuration, formatFileSize } from "../../utils/format";
 import { videoMeta, videoName } from "../videoDisplay";
 import { videoMenuItems, type VideoMenuActions } from "../videoMenu";
 
@@ -22,14 +23,13 @@ import { videoMenuItems, type VideoMenuActions } from "../videoMenu";
  *  the size, so switching views keeps the same items on screen. */
 const PAGE_SIZE = 24;
 
-/** The poster ratio. Every card shares it, so a row always has one height
- *  regardless of how long the title is — the text sits over the artwork. */
-const POSTER_RATIO = 3 / 4;
+/** 封面比例：画布 `03 · 收藏库 · 移动 390×844` 是 2 列、173 宽、封面 16:11。 */
+const POSTER_RATIO = 16 / 11;
 
 /** The narrowest poster the wall will draw. `Grid`'s responsive columns derive
  *  the count from it, so the wall reflows with the screen without anybody
  *  measuring it: two tracks on a phone, up to four when there is room. */
-const MIN_POSTER_PX = 136;
+const MIN_POSTER_PX = 168;
 const MAX_COLUMNS = 4;
 
 function Thumb({ v }: { v: Video }) {
@@ -40,7 +40,7 @@ function Thumb({ v }: { v: Video }) {
       </div>
     );
   }
-  return <CoverImage className="size-full" loading="lazy" src={coverURL(v)} variant="portrait" />;
+  return <CoverImage className="size-full" loading="lazy" src={coverURL(v)} variant="landscape" />;
 }
 
 /** Status pills that must be readable over artwork without a backing card. */
@@ -61,7 +61,12 @@ function StatusBadges({ v }: { v: Video }) {
 }
 
 function OverlayMeta({ v }: { v: Video }) {
-  const meta = v.status === "missing" && !v.volumeOffline ? "找不到文件" : videoMeta(v);
+  // 手机卡片只有 173 宽，三段时间轴放不下（会截成「2:28:00 · 1920×1080 · …」）：
+  // 时长 + 大小就够判断"要不要点开"，分辨率留给详情页。
+  const meta =
+    v.status === "missing" && !v.volumeOffline
+      ? "找不到文件"
+      : [formatDuration(v.durationMs), formatFileSize(v.fileSize)].filter(Boolean).join(" · ");
   return (
     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/70 to-transparent px-2.5 pb-2.5 pt-10">
       {v.mosaicRestored || v.backedUp ? (
