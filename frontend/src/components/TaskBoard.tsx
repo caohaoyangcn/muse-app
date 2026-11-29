@@ -1,14 +1,12 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import type { JavTaskOverview, Video } from "../types";
+import type { BackgroundTask, JavTaskOverview, Video } from "../types";
 import { useLiveQuery } from "../hooks/useLiveQuery";
 import { usePagedList } from "../hooks/usePagedList";
-import { client } from "../services/desktop";
-import { formatDateTime } from "../utils/datetime";
+import { client, scrapeVideoJav } from "../services/desktop";
 import { videoCoverURL } from "../utils/format";
 import { videoDisplayName } from "../utils/videoName";
-import { scrapeStatusLabel } from "../utils/scrapeStatus";
-import { taskEtaText, taskProgressText } from "../utils/tasks";
+import { scrapeStatusLabel, scrapeStatusTone } from "../utils/scrapeStatus";
 import { cn } from "../lib/utils";
 import { Badge, EmptyState, ProgressBar, Spinner } from "../ui/astryx";
 import { Button } from "../ui/button";
@@ -16,215 +14,291 @@ import { CoverImage } from "../ui/cover";
 import { Icon } from "../ui/icon";
 import { Input } from "../ui/input";
 import { Pagination } from "../ui/pagination";
-import { useScrapeTasks, type ScrapeTaskCategory } from "../views/scrape/useScrapeTasks";
+import { useScrapeTasks } from "../views/scrape/useScrapeTasks";
 
 const PAGE_SIZE = 50;
 
-const CATEGORIES: { key: ScrapeTaskCategory; label: string }[] = [
-  { key: "queued", label: "进行中" },
-  { key: "succeeded", label: "已完成" },
+type QueueFilter = "all" | "waiting" | "running" | "failed" | "succeeded";
+
+const FILTERS: { key: QueueFilter; label: string }[] = [
+  { key: "all", label: "全部" },
+  { key: "waiting", label: "待刮削" },
+  { key: "running", label: "刮削中" },
   { key: "failed", label: "失败" },
+  { key: "succeeded", label: "成功" },
 ];
 
-function backgroundLabel(state: string): { label: string; variant: "info" | "success" | "error" } {
-  if (state === "running") return { label: "进行中", variant: "info" };
-  if (state === "done") return { label: "已完成", variant: "success" };
-  return { label: "失败", variant: "error" };
+/** 状态 → 队列过滤器；`queued` 里还要按 status 拆出「正在跑」和「排着队」。 */
+function filterOf(task: JavTaskOverview): QueueFilter {
+  if (task.category === "failed") return "failed";
+  if (task.category === "succeeded") return "succeeded";
+  return task.status === "running" ? "running" : "waiting";
 }
 
+function hhmm(ms: number): string {
+  if (!ms) return "—";
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+const STATE_LABEL: Record<string, string> = { running: "进行中", done: "已完成", failed: "失败" };
+
 /**
- * 任务页（画布 `任务 · 汇总 + 队列（1440×900）`）。
+ * 任务页（画布 `任务 · 汇总 + 队列（1440×900）`，2026-11-28 评审）。
  *
- * 一页管所有后台工作：顶部四个汇总数字，下面两条队列。以前分成「刮削任务」与
- * 「后台任务」两个入口，用户的第一个问题永远是"我那条在哪个队列里"——现在没有
- * 第二个入口了：后台任务在上（按执行器聚合），刮削队列在下（按影片，可翻页、可搜索）。
- *
- * 只读：发起/取消仍留在各自的入口（设置、详情页、开始刮削），这里只显示状态。
+ * 结构就是画布那套：**上面一排来源卡**（刮削 / 片名翻译 / 文件检测，各带进度），
+ * **下面一条统一队列**（状态 chip 过滤 + 搜索 + 创建时间排序 + 分页）。
+ * 不再把「后台任务」和「刮削队列」拆成两条列表——用户问的第一个问题永远是
+ * "我那条在哪儿"，一条队列 + 过滤器才回答得了。
  */
-export default function TaskBoard({ onOpen }: { onOpen: (video: Video) => void }) {
-  const [category, setCategory] = useState<ScrapeTaskCategory>("queued");
+export default function TaskBoard({
+  onOpen,
+  onNotify,
+}: {
+  onOpen: (video: Video) => void;
+  onNotify?: (message: string, kind: "success" | "error") => void;
+}) {
+  const [filter, setFilter] = useState<QueueFilter>("all");
   const [keyword, setKeyword] = useState("");
+  const [updatedAt, setUpdatedAt] = useState(() => Date.now());
   const background = useLiveQuery(client.backgroundTasks, "background-tasks");
-  const { counts, visible, loading, error, reload } = useScrapeTasks({ status: category, keyword });
-  const paging = usePagedList({
-    total: visible.length,
-    listKey: `desktop:tasks:${category}:${keyword}`,
-    pageSize: PAGE_SIZE,
+  const { visible, loading, error, reload, sortDir, toggleSort } = useScrapeTasks({
+    status: "queued",
+    keyword,
   });
 
-  const bgTasks = background.data?.tasks ?? [];
-  const running = bgTasks.filter((task) => task.state === "running").length;
-  const failedBg = bgTasks.filter((task) => task.state === "failed").length;
+  // useScrapeTasks 只按一个分组取数；队列页要的是全部三组，所以这里再读一次全量。
+  const all = useLiveQuery(client.listJavTaskOverviews, "scrape-tasks");
+  const tasks = all.data ?? visible;
 
-  const summary = [
-    { label: "进行中", value: running, tone: "accent" },
-    { label: "排队", value: counts.queued, tone: "neutral" },
-    { label: "已完成", value: counts.succeeded, tone: "success" },
-    { label: "失败", value: counts.failed + failedBg, tone: "danger" },
-  ];
+  useEffect(() => {
+    if (all.data) setUpdatedAt(Date.now());
+  }, [all.data]);
+
+  const counts = {
+    all: tasks.length,
+    waiting: tasks.filter((t) => filterOf(t) === "waiting").length,
+    running: tasks.filter((t) => filterOf(t) === "running").length,
+    failed: tasks.filter((t) => filterOf(t) === "failed").length,
+    succeeded: tasks.filter((t) => filterOf(t) === "succeeded").length,
+  };
+
+  const shown = filter === "all" ? tasks : tasks.filter((t) => filterOf(t) === filter);
+  const paging = usePagedList({
+    total: shown.length,
+    listKey: `desktop:tasks:${filter}:${keyword}:${sortDir}`,
+    pageSize: PAGE_SIZE,
+  });
+  const listTopRef = useRef<HTMLDivElement | null>(null);
+
+  const bgTasks = background.data?.tasks ?? [];
+  const runningSources = bgTasks.filter((t) => t.state === "running").length;
+
+  const turnPage = (next: number) => {
+    paging.goToPage(next);
+    listTopRef.current?.scrollIntoView({ block: "start" });
+  };
 
   return (
     <section className="flex min-h-full w-full flex-col gap-4">
-      <header className="flex flex-wrap items-center gap-2">
+      <header className="flex flex-wrap items-baseline gap-2">
         <h2 className="m-0 text-[17px] font-semibold leading-6">任务</h2>
-        <p className="m-0 text-[12px] leading-5 text-[var(--muted)]">
-          刮削、翻译、内容扫描与资料补齐都在这一页；关掉窗口也会继续跑。
-        </p>
+        <span className="text-[12px] leading-5 text-[var(--muted)]">
+          {bgTasks.length} 个来源 · {runningSources} 个进行中
+        </span>
+        <span className="ml-auto text-[11px] leading-4 text-[var(--faint)]">
+          上次更新 {hhmm(updatedAt)}
+        </span>
+      </header>
+
+      {/* 来源卡：一个执行器一张 */}
+      <div className="grid gap-3 sm:grid-cols-3">
+        {bgTasks.length === 0 ? (
+          <div className="flex min-h-[72px] items-center justify-center rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] sm:col-span-3">
+            <Spinner label="正在读取后台任务…" />
+          </div>
+        ) : (
+          bgTasks.map((task) => (
+            <SourceCard counts={counts} key={task.id} task={task} />
+          ))
+        )}
+      </div>
+
+      {/* 队列工具栏 */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-0.5 rounded-md bg-[var(--panel-2)] p-0.5">
+          {FILTERS.map((item) => (
+            <Button
+              aria-pressed={filter === item.key}
+              className={cn(
+                "h-6 shrink-0 gap-1 whitespace-nowrap rounded px-2 text-[11px]",
+                filter === item.key
+                  ? "bg-[var(--card)] font-semibold text-[var(--text)]"
+                  : "text-[var(--muted)] hover:text-[var(--text)]",
+              )}
+              key={item.key}
+              onClick={() => {
+                setFilter(item.key);
+                paging.goToPage(1);
+              }}
+              variant="ghost"
+            >
+              {item.label}
+              <span className="ml-1 tabular-nums">{counts[item.key]}</span>
+            </Button>
+          ))}
+        </div>
+
         <div className="ml-auto flex items-center gap-2">
           <div className="flex h-8 w-[200px] items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2.5">
-            <Icon className="size-3.5 text-[var(--faint)]" name="search" />
+            <Icon className="size-3.5 shrink-0 text-[var(--faint)]" name="search" />
             <Input
               aria-label="按文件名或番号搜索任务"
               className="min-w-0 flex-1 border-0 bg-transparent text-[12px]"
               onChange={(event) => setKeyword(event.target.value)}
-              placeholder="搜索任务"
+              placeholder="按文件名搜索任务"
               type="search"
               value={keyword}
             />
           </div>
-          <Button className="h-8 px-2.5 text-[12px]" onClick={reload} variant="ghost">
-            刷新
+          <Button
+            className="h-8 shrink-0 whitespace-nowrap px-2.5 text-[12px]"
+            icon={<Icon className="size-3.5" name={sortDir === "desc" ? "arrow-down" : "arrow-up"} />}
+            onClick={() => toggleSort()}
+            variant="default"
+          >
+            创建时间
           </Button>
         </div>
-      </header>
-
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {summary.map((item) => (
-          <div
-            className="flex flex-col gap-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-4 py-3"
-            key={item.label}
-          >
-            <span className="text-[11px] leading-4 text-[var(--muted)]">{item.label}</span>
-            <span
-              className={cn(
-                "text-[22px] font-semibold leading-7 tabular-nums",
-                item.tone === "success" && "text-[var(--success)]",
-                item.tone === "danger" && "text-[var(--danger)]",
-                item.tone === "accent" && "text-[var(--accent-text)]",
-              )}
-            >
-              {item.value}
-            </span>
-          </div>
-        ))}
       </div>
 
-      <section className="flex flex-col gap-2">
-        <div className="flex items-baseline gap-2">
-          <h3 className="m-0 text-[14px] font-semibold leading-5">后台任务</h3>
-          <span className="text-[11px] leading-4 text-[var(--faint)]">刮削 · 翻译 · 内容扫描 · 资料补齐</span>
+      {error ? (
+        <div className="flex items-center gap-2 rounded-md bg-[var(--danger)]/10 px-3 py-2 text-[12px] text-[var(--danger)]">
+          <span className="truncate">{error}</span>
+          <Button className="ml-auto h-6 px-2 text-[11px]" onClick={reload} variant="ghost">
+            重试
+          </Button>
         </div>
-        {background.loading && bgTasks.length === 0 ? (
-          <div className="flex min-h-[72px] items-center justify-center">
-            <Spinner label="正在读取后台任务…" />
-          </div>
-        ) : bgTasks.length === 0 ? (
-          <p className="m-0 text-[13px] text-[var(--muted)]">现在没有后台任务</p>
-        ) : (
-          <div className="flex flex-col gap-1.5">
-            {bgTasks.map((task) => {
-              const meta = backgroundLabel(task.state);
-              const pct = task.total > 0 ? Math.min(1, task.done / task.total) : 0;
-              return (
-                <div
-                  className="flex items-center gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-3 py-2.5"
-                  key={task.id}
-                >
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate text-[13px] font-semibold">{task.title}</span>
-                      <Badge label={meta.label} variant={meta.variant} />
-                    </div>
-                    <div className="flex items-center gap-2 text-[11px] leading-4 text-[var(--muted)]">
-                      <span className="truncate">{taskProgressText(task)}</span>
-                      <span className="shrink-0">{taskEtaText(task)}</span>
-                    </div>
-                  </div>
-                  <span className="w-[160px] shrink-0">
-                    <ProgressBar isLabelHidden label={task.title} value={pct} />
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      <section className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="m-0 text-[14px] font-semibold leading-5">刮削队列</h3>
-          <div className="flex items-center gap-0.5 rounded-md bg-[var(--panel-2)] p-0.5">
-            {CATEGORIES.map((item) => (
-              <Button
-                aria-pressed={category === item.key}
-                className={cn(
-                  "h-6 shrink-0 gap-1 whitespace-nowrap rounded px-2 text-[11px]",
-                  category === item.key
-                    ? "bg-[var(--card)] font-semibold text-[var(--text)]"
-                    : "text-[var(--muted)] hover:text-[var(--text)]",
-                )}
-                key={item.key}
-                onClick={() => {
-                  // 切换分组只换数据，不搬动视口：用户正看着的地方不该被"跳"走。
-                  setCategory(item.key);
-                }}
-                variant="ghost"
-              >
-                {item.label}
-                <span className="tabular-nums">{counts[item.key]}</span>
-              </Button>
-            ))}
-          </div>
-          <span className="text-[11px] leading-4 text-[var(--faint)]">{visible.length} 条</span>
+      ) : loading && shown.length === 0 ? (
+        <div className="flex min-h-[160px] items-center justify-center">
+          <Spinner label="正在读取任务队列…" />
         </div>
-
-        {error ? (
-          <div className="flex items-center gap-2 rounded-md bg-[var(--danger)]/10 px-3 py-2 text-[12px] text-[var(--danger)]">
-            <span className="truncate">{error}</span>
-            <Button className="ml-auto h-6 px-2 text-[11px]" onClick={reload} variant="ghost">
-              重试
-            </Button>
-          </div>
-        ) : loading && visible.length === 0 ? (
-          <div className="flex min-h-[96px] items-center justify-center">
-            <Spinner label="正在读取刮削队列…" />
-          </div>
-        ) : visible.length === 0 ? (
-          <EmptyState
-            description={keyword.trim() !== "" ? `没有匹配「${keyword.trim()}」的任务` : "这个分组还没有任务"}
-            title={keyword.trim() !== "" ? "没有匹配的任务" : "队列是空的"}
-          />
-        ) : (
-          <div className="flex flex-col gap-1.5">
-            {visible.slice(paging.startIndex, paging.endIndex).map((task) => (
-              <ScrapeRow key={task.id} onOpen={onOpen} task={task} />
-            ))}
-          </div>
-        )}
-        <Pagination
-          onPageChange={paging.goToPage}
-          page={paging.page}
-          pageCount={paging.pageCount}
-          total={visible.length}
-          unit="条"
+      ) : shown.length === 0 ? (
+        <EmptyState
+          description={
+            keyword.trim() !== ""
+              ? `没有匹配「${keyword.trim()}」的任务`
+              : filter === "all"
+                ? "刮削队列是空的"
+                : "这个状态还没有任务"
+          }
+          title={keyword.trim() !== "" ? "没有匹配的任务" : "队列是空的"}
         />
-      </section>
+      ) : (
+        <div className="flex flex-col gap-1.5" ref={listTopRef}>
+          {shown.slice(paging.startIndex, paging.endIndex).map((task, i) => (
+            <QueueRow
+              index={paging.startIndex + i}
+              key={task.id}
+              onOpen={onOpen}
+              onNotify={onNotify}
+              task={task}
+            />
+          ))}
+        </div>
+      )}
+
+      <Pagination
+        onPageChange={turnPage}
+        page={paging.page}
+        pageCount={paging.pageCount}
+        total={shown.length}
+        unit="条"
+      />
     </section>
   );
 }
 
-function ScrapeRow({ task, onOpen }: { task: JavTaskOverview; onOpen: (video: Video) => void }) {
+function SourceCard({
+  task,
+  counts,
+}: {
+  task: BackgroundTask;
+  counts: { waiting: number; running: number; failed: number };
+}) {
+  const active = task.state === "running";
+  const pct = task.total > 0 ? Math.min(1, task.done / task.total) : active ? 0.35 : 1;
+  const isScrape = String(task.kind || task.id || "").indexOf("scrape") >= 0;
+  const detail = isScrape
+    ? `刮削中 ${counts.running} · 排队 ${counts.waiting} · 待重试 ${counts.failed}`
+    : task.total > 0
+      ? `${task.done} / ${task.total}${task.unit ? ` ${task.unit}` : ""}`
+      : task.current || task.message || "";
+  return (
+    <div
+      className={cn(
+        "flex flex-col gap-2 rounded-[var(--radius)] border bg-[var(--panel)] px-3.5 py-3",
+        active ? "border-[var(--accent)]" : "border-[var(--border)]",
+      )}
+    >
+      <div className="flex items-baseline gap-2">
+        <span className="text-[13px] font-semibold">{task.title}</span>
+        <span
+          className={cn(
+            "text-[11px] tabular-nums",
+            task.state === "failed" ? "text-[var(--danger)]" : "text-[var(--muted)]",
+          )}
+        >
+          {STATE_LABEL[task.state] ?? task.state}
+        </span>
+      </div>
+      <span className="truncate text-[11px] leading-4 text-[var(--muted)]">{detail}</span>
+      <ProgressBar isLabelHidden label={task.title} value={pct} />
+    </div>
+  );
+}
+
+function QueueRow({
+  task,
+  index,
+  onOpen,
+  onNotify,
+}: {
+  task: JavTaskOverview;
+  index: number;
+  onOpen: (video: Video) => void;
+  onNotify?: (message: string, kind: "success" | "error") => void;
+}) {
   const { video } = task;
   const error = task.lastError.trim();
+  const kind = filterOf(task);
+  const tone = scrapeStatusTone(task.status);
   const hasCover = video.thumbnailPath !== "";
+
+  const meta =
+    kind === "waiting"
+      ? `创建于 ${hhmm(task.createdAt)} · 队列第 ${index + 1} 位`
+      : kind === "running"
+        ? `创建于 ${hhmm(task.createdAt)} · 尝试 ${task.attempts}/${task.maxAttempts} · 正在抓取详情`
+        : kind === "succeeded"
+          ? `完成于 ${hhmm(task.updatedAt)} · 尝试 ${task.attempts} 次`
+          : `创建于 ${hhmm(task.createdAt)} · 尝试 ${task.attempts}/${task.maxAttempts}`;
+
+  const retry = () => {
+    scrapeVideoJav(video.id, true)
+      .then(() => onNotify?.("已重新加入刮削队列", "success"))
+      .catch((e: unknown) => onNotify?.(`重新入队失败：${String(e)}`, "error"));
+  };
+
   return (
-    <Button
-      className="h-auto w-full shrink-0 justify-start gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-3 py-2.5 text-left"
-      onClick={() => onOpen(video)}
-      variant="ghost"
-    >
-      <span className="block w-24 shrink-0 overflow-hidden rounded-md bg-[var(--media)]">
-        <span className="block aspect-video w-full">
+    <div className="flex items-center gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-3 py-2.5">
+      <Button
+        aria-label={`打开 ${videoDisplayName(video)}`}
+        className="block w-[96px] shrink-0 overflow-hidden rounded-md p-0"
+        onClick={() => onOpen(video)}
+        variant="ghost"
+      >
+        <span className="block aspect-video w-full bg-[var(--media)]">
           {hasCover ? (
             <CoverImage className="block size-full" src={videoCoverURL(video)} variant="landscape" />
           ) : (
@@ -233,21 +307,27 @@ function ScrapeRow({ task, onOpen }: { task: JavTaskOverview; onOpen: (video: Vi
             </span>
           )}
         </span>
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      </Button>
+
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-[13px] font-semibold">{videoDisplayName(video)}</span>
-        <span className="flex items-center gap-2 text-[11px] leading-4 text-[var(--muted)]">
-          <span className="shrink-0">{formatDateTime(task.createdAt)}</span>
-          <span className="shrink-0">
-            尝试 {task.attempts}/{task.maxAttempts}
-          </span>
-          {error !== "" ? <span className="truncate text-[var(--danger)]">{error}</span> : null}
-        </span>
-      </span>
-      <Badge
-        label={scrapeStatusLabel(task.status)}
-        variant={task.category === "failed" ? "error" : task.category === "succeeded" ? "success" : "info"}
-      />
-    </Button>
+        <span className="truncate text-[11px] leading-4 text-[var(--muted)]">{meta}</span>
+        {error !== "" && kind === "failed" ? (
+          <span className="truncate text-[11px] leading-4 text-[var(--danger)]">{error}</span>
+        ) : null}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2">
+        {kind === "failed" ? (
+          <Button className="h-7 shrink-0 whitespace-nowrap px-2 text-[11px]" onClick={retry}>
+            重试
+          </Button>
+        ) : null}
+        <Badge
+          label={kind === "waiting" ? "待刮削" : kind === "running" ? "刮削中" : scrapeStatusLabel(task.status)}
+          variant={tone === "success" ? "success" : tone === "danger" ? "error" : tone === "warning" ? "warning" : "neutral"}
+        />
+      </div>
+    </div>
   );
 }
