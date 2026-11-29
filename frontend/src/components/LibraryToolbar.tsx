@@ -1,0 +1,161 @@
+
+import { Grid2x2, List, Search, SlidersHorizontal } from "lucide-react";
+
+import type { SortDir, SortKey, ViewMode } from "../types";
+import { cn } from "../lib/utils";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { DropdownMenu } from "../ui/astryx";
+import type { DropdownMenuOption } from "../ui/astryx";
+import { MoreMenu } from "../ui/astryx";
+
+const SORT_LABEL: Record<SortKey, string> = {
+  createdAt: "添加时间",
+  lastOpenedAt: "最近播放",
+  fileSize: "文件大小",
+  fileName: "文件名",
+  likeCount: "点赞数",
+};
+
+const SORT_KEYS: SortKey[] = ["createdAt", "lastOpenedAt", "fileSize", "fileName", "likeCount"];
+
+/**
+ * 收藏库的工具栏（画布 `01 · 收藏库`：48 高、**一行**）。
+ *
+ * 从左到右：标题 + 计数 · 搜索 · 筛选 · 排序 ▾ · 自适应留白 · 网格|列表 · ⋯。
+ * 密度滑杆撤掉了——卡片宽由网格的 `minmax(262px, 1fr)` 决定，窗口多宽就排几列，
+ * 再给一个手动密度只会让"默认窗口 1 列"的旧问题以另一种形式回来。
+ *
+ * 排序从"一排 chip"收成一个下拉：五种排序 × 两个方向共十种组合，铺开就是 10 个按钮，
+ * 高于一行的预算；方向用点同一项切换，和文件管理器一致。
+ */
+export default function LibraryToolbar({
+  title,
+  countText,
+  keyword,
+  onKeyword,
+  searchInputRef,
+  filterCount,
+  onOpenFilters,
+  sortBy,
+  sortDir,
+  onSortChange,
+  view,
+  onViewChange,
+  onReload,
+  onClearFilters,
+}: {
+  title: string;
+  countText: string;
+  keyword: string;
+  onKeyword: (value: string) => void;
+  searchInputRef: React.RefObject<HTMLInputElement | null>;
+  filterCount: number;
+  onOpenFilters: () => void;
+  sortBy: SortKey;
+  sortDir: SortDir;
+  onSortChange: (key: SortKey, dir: SortDir) => void;
+  view: ViewMode;
+  onViewChange: (view: ViewMode) => void;
+  onReload: () => void;
+  onClearFilters: () => void;
+}) {
+  const sortItems: DropdownMenuOption[] = [
+    ...SORT_KEYS.map((key) => ({
+      id: key,
+      label: `${SORT_LABEL[key]}${key === sortBy ? (sortDir === "asc" ? " ↑" : " ↓") : ""}`,
+      onClick: () => {
+        if (key === sortBy) onSortChange(key, sortDir === "asc" ? "desc" : "asc");
+        else onSortChange(key, "desc");
+      },
+    })),
+    { type: "divider" as const },
+    {
+      id: "toggle-dir",
+      label: sortDir === "desc" ? "改为升序" : "改为降序",
+      onClick: () => onSortChange(sortBy, sortDir === "asc" ? "desc" : "asc"),
+    },
+  ];
+
+  return (
+    <div
+      className="sticky top-0 z-[5] -mx-5 mb-2 flex h-12 items-center gap-2 border-b border-[var(--border)] bg-[var(--bg)] px-5"
+      data-tour="library-toolbar"
+    >
+      <h2 className="m-0 shrink-0 text-[15px] font-semibold leading-6 text-[var(--text)]">{title}</h2>
+      <span className="shrink-0 text-[11px] leading-4 text-[var(--muted)]">{countText}</span>
+
+      <div className="ml-2 flex h-8 w-[240px] items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2.5">
+        <Search className="size-4 shrink-0 text-[var(--faint)]" />
+        <Input
+          ref={searchInputRef}
+          aria-label="搜索视频"
+          className="min-w-0 flex-1 border-0 bg-transparent text-[12px] text-[var(--text)]"
+          onChange={(event) => onKeyword(event.target.value)}
+          placeholder="搜索标题、番号或演员"
+          type="search"
+          value={keyword}
+        />
+      </div>
+
+      <Button
+        aria-label={filterCount === 0 ? "筛选" : `筛选，已选 ${filterCount} 个条件`}
+        className="h-8 shrink-0 gap-1.5 whitespace-nowrap px-2.5 text-[12px]"
+        onClick={onOpenFilters}
+        variant={filterCount > 0 ? "primary" : "default"}
+      >
+        <SlidersHorizontal className="size-3.5" />
+        筛选
+        {filterCount > 0 ? <span className="tabular-nums">{filterCount}</span> : null}
+      </Button>
+
+      <DropdownMenu
+        button={{
+          children: SORT_LABEL[sortBy],
+          className: "h-8 shrink-0 whitespace-nowrap px-2.5 text-[12px]",
+          label: `排序：${SORT_LABEL[sortBy]}`,
+        }}
+        hasChevron
+        items={sortItems}
+        placement="below"
+      />
+
+      <div className="ml-auto flex items-center gap-1.5">
+        <div className="flex items-center gap-0.5 rounded-md bg-[var(--panel-2)] p-0.5">
+          {(
+            [
+              ["grid", <Grid2x2 className="size-3.5" key="g" />, "网格"],
+              ["list", <List className="size-3.5" key="l" />, "列表"],
+            ] as const
+          ).map(([mode, icon, label]) => (
+            <Button
+              key={mode}
+              aria-label={label}
+              aria-pressed={view === mode}
+              className={cn(
+                "h-6 gap-1 rounded px-2 text-[11px]",
+                view === mode
+                  ? "bg-[var(--card)] text-[var(--text)]"
+                  : "text-[var(--muted)] hover:text-[var(--text)]",
+              )}
+              onClick={() => onViewChange(mode)}
+              variant="ghost"
+            >
+              {icon}
+              {label}
+            </Button>
+          ))}
+        </div>
+        <MoreMenu
+          items={[
+            { id: "reload", label: "重新读取列表", onClick: onReload },
+            { id: "clear", label: "清空筛选与搜索", onClick: onClearFilters, isDisabled: filterCount === 0 && keyword === "" },
+          ]}
+          label="更多"
+          size="sm"
+          variant="ghost"
+        />
+      </div>
+    </div>
+  );
+}

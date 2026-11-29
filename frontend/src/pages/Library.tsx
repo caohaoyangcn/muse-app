@@ -11,14 +11,11 @@ import DuplicateView from "../components/DuplicateView";
 import EditVideoDialog from "../components/EditVideoDialog";
 import { EmptyState, Spinner } from "../ui/astryx";
 import ErrorBoundary from "../ui/error-boundary";
-import FileScanButton from "../components/FileScanButton";
 import FilterDialog from "../components/FilterDialog";
-import SearchBar from "../components/SearchBar";
+import LibraryToolbar from "../components/LibraryToolbar";
 import Sidebar from "../components/Sidebar";
 import ScrapeTaskView, { type ScrapeTaskStatus } from "../components/ScrapeTaskView";
 import BackgroundTasksView from "../components/BackgroundTasksView";
-import SortBar from "../components/SortBar";
-import ViewControls from "../components/ViewControls";
 import TabContextMenu, { type TabMenuAction } from "../components/TabContextMenu";
 import TopBar from "../components/TopBar";
 import TrashView from "../components/TrashView";
@@ -68,11 +65,9 @@ import { planVideoTabGroups } from "../utils/tabGroups";
 import { videoDisplayName } from "../utils/videoName";
 import { FilterChips } from "../views/library/FilterChips";
 import {
-  readCardSize,
   readSortDir,
   readSortKey,
   readViewMode,
-  writeCardSize,
   writeSortDir,
   writeSortKey,
   writeViewMode,
@@ -183,7 +178,6 @@ export default function Library({
   // effort: a blocked store just falls back to the grid default).
   const [view, setView] = useState<ViewMode>(readViewMode);
   // Card width in px, shared by both view modes and remembered the same way.
-  const [cardSize, setCardSize] = useState<CardSize>(readCardSize);
 
   const toastSeq = useRef(0);
   const reportSeq = useRef(0);
@@ -743,11 +737,6 @@ export default function Library({
   const handleViewChange = useCallback((v: ViewMode) => {
     setView(v);
     writeViewMode(v);
-  }, []);
-
-  const handleCardSizeChange = useCallback((s: CardSize) => {
-    setCardSize(s);
-    writeCardSize(s);
   }, []);
 
   // Remove one id from the selection (a removed favorite must not linger as a
@@ -1391,7 +1380,8 @@ export default function Library({
     },
     onLike: handleLike,
     // Card width in px, applied by both the card and the row renderers.
-    cardSize,
+    /* 密度滑杆撤掉后，列表用自己的固定度量；这里传一个常量保持类型契约。 */
+    cardSize: 220 as CardSize,
   };
 
   // The list's own heading. It is the one piece of the toolbar that says where
@@ -1557,43 +1547,23 @@ export default function Library({
             />
           ) : (
             <>
-              <div
-                data-tour="library-toolbar"
-                className="sticky top-0 z-[5] -mx-5 mb-3 border-b border-[var(--border)] bg-[var(--bg)] px-5"
-              >
-                <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1">
-                  <h2 className="m-0 text-[15px] font-semibold tracking-[0.1px] text-[var(--text)]">
-                    {viewTitle}
-                  </h2>
-                  <span className="text-xs text-[var(--muted)]">{viewCountText}</span>
-                  <div className="ml-auto flex flex-wrap items-center gap-2">
-                    {/* The keyword box narrows this list and nothing else, so it
-                        sits in the list's own control row rather than in the
-                        header, where it would travel to every other screen. */}
-                    <SearchBar
-                      value={keyword}
-                      onChange={setKeyword}
-                      inputRef={searchInputRef}
-                      placeholder="搜索视频"
-                    />
-                    <Button
-                      aria-label={
-                        filterCount(filters) === 0
-                          ? "筛选"
-                          : `筛选，已选 ${filterCount(filters)} 个条件`
-                      }
-                      onClick={() => setFilterOpen(true)}
-                      size="sm"
-                      variant={filterCount(filters) > 0 ? "primary" : "default"}
-                    >
-                      筛选
-                      {filterCount(filters) > 0 ? (
-                        <span className="ml-1 tabular-nums">{filterCount(filters)}</span>
-                      ) : null}
-                    </Button>
-                    <FileScanButton onReport={pushReport} />
-                  </div>
-                </div>
+              <LibraryToolbar
+                countText={viewCountText}
+                filterCount={filterCount(filters)}
+                keyword={keyword}
+                onClearFilters={clearViewFilters}
+                onKeyword={setKeyword}
+                onOpenFilters={() => setFilterOpen(true)}
+                onReload={() => invalidate()}
+                onSortChange={handleSortChange}
+                onViewChange={handleViewChange}
+                searchInputRef={searchInputRef}
+                sortBy={sortBy}
+                sortDir={sortDir}
+                title={viewTitle}
+                view={view}
+              />
+              {filtering ? (
                 <FilterChips
                   className="mb-2"
                   disks={diskOptions}
@@ -1601,30 +1571,7 @@ export default function Library({
                   onChange={setFilters}
                   onClear={clearViewFilters}
                 />
-                {filter.kind === "recent" ? (
-                  <div className="mb-2 mt-2 flex justify-end">
-                    <ViewControls
-                      view={view}
-                      onViewChange={handleViewChange}
-                      cardSize={cardSize}
-                      onCardSizeChange={handleCardSizeChange}
-                    />
-                  </div>
-                ) : (
-                  <div className="mb-2 mt-2 min-w-0">
-                    <SortBar
-                      sortBy={sortBy}
-                      sortDir={sortDir}
-                      onChange={handleSortChange}
-                      view={view}
-                      onViewChange={handleViewChange}
-                      cardSize={cardSize}
-                      onCardSizeChange={handleCardSizeChange}
-                      className="mb-0"
-                    />
-                  </div>
-                )}
-              </div>
+              ) : null}
               {loading ? (
                 <div className="flex h-full min-h-[320px] items-center justify-center">
                   <Spinner label="加载中…" size="lg" />
