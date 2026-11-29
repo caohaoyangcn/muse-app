@@ -850,13 +850,13 @@ function ExtensionSection() {
 
   return (
     <section className="max-w-[640px]">
-      <h2 className="mb-1.5 text-base font-semibold">浏览器扩展</h2>
-      <p className="mb-5 max-w-[560px] leading-relaxed text-[var(--muted)]">
+      <h2 className="m-0 text-[17px] font-semibold leading-6">浏览器扩展</h2>
+      <p className="mb-5 mt-1 max-w-[560px] text-[12px] leading-5 text-[var(--muted)]">
         安装 JavDB 助手扩展后，JavDB 的影片卡片右上角会出现一个状态角标：无需悬停，打开页面就会显示该番号是否已收藏到 Muse、收藏的是哪几个文件。番号直接取自页面渲染的片号，扩展只读取，不会修改收藏库，也不会把番号发到本机以外的地址。
       </p>
 
-      <div className="max-w-[560px]">
-        <div className="mb-4 flex items-center gap-2 text-[13px]">
+      <div className="flex max-w-[560px] flex-col gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-5">
+        <div className="flex flex-wrap items-center gap-2 text-[12px]">
           <span className="text-[var(--muted)]">局域网服务：</span>
           {server?.running ? (
             <>
@@ -1231,8 +1231,8 @@ function LLMSection() {
 
   return (
     <section className="max-w-[640px]">
-      <h2 className="mb-1.5 text-base font-semibold">片名翻译</h2>
-      <p className="mb-5 max-w-[560px] leading-relaxed text-[var(--muted)]">
+      <h2 className="m-0 text-[17px] font-semibold leading-6">片名翻译</h2>
+      <p className="mb-5 mt-1 max-w-[560px] text-[12px] leading-5 text-[var(--muted)]">
         刮削成功后，使用 OpenAI 兼容接口把原标题翻译成简体中文，详情页会多显示一栏「中文译名」。
         支持 DeepSeek、OpenAI、Ollama、LM Studio 等；翻译在后台排队执行，失败只影响译名，不会改变刮削结果。
         批量任务会把多条标题打包进同一次请求，避免重复发送整段提示词。
@@ -1241,8 +1241,8 @@ function LLMSection() {
       {loading ? (
         <div className="flex h-full min-h-[320px] items-center justify-center text-[var(--muted)]">加载中…</div>
       ) : (
-        <div className="max-w-[560px]">
-          <div className="mb-3 flex items-center gap-2 text-[13px]">
+        <div className="flex max-w-[560px] flex-col gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-5">
+          <div className="flex items-center gap-2 text-[12px]">
             <span className="text-[var(--muted)]">当前状态：</span>
             <span className={hasKey && enabled ? "text-[#7ad9a2]" : "text-[var(--muted)]"}>
               {hasKey ? (enabled ? "已配置" : "已暂停") : "未配置"}
