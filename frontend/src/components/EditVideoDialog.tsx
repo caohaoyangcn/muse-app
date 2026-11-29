@@ -84,7 +84,7 @@ export default function EditVideoDialog({ video, onClose, onSaved }: Props) {
   };
 
   return (
-    <Dialog open width={620} onOpenChange={(open) => !open && onClose()} purpose="form">
+    <Dialog open width={640} onOpenChange={(open) => !open && onClose()} purpose="form">
       <DialogContent className="flex flex-col">
         <DialogHeader
           title="编辑影片信息"
@@ -167,8 +167,8 @@ export default function EditVideoDialog({ video, onClose, onSaved }: Props) {
             默认开启。关闭后，刮削封面仍会保存，但只作为备用封面，不会覆盖这部影片当前封面。
           </p>
 
-          <label className="mb-2 block font-medium" htmlFor="edit-title">
-            自定义标题
+          <label className="mb-2 block text-[12px] text-[var(--muted)]" htmlFor="edit-title">
+            片名
           </label>
           <Input
             id="edit-title"

@@ -1239,6 +1239,14 @@ export default function Library({
           handleRevealPath(video);
         }
         break;
+      case "copyCode": {
+        const code = (video.javCode ?? "").trim();
+        if (code === "") break;
+        copyText(code)
+          .then(() => pushNotice({ kind: "success", message: `番号 ${code} 已复制` }))
+          .catch((e) => pushNotice({ kind: "error", message: "复制番号失败", details: [String(e)] }));
+        break;
+      }
       case "copyPath":
         copyPath(video.id)
           .then(() => pushNotice({ kind: "success", message: "路径已复制" }))
