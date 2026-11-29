@@ -133,8 +133,8 @@ export default function VideoDetailPanel({
   const [scraping, setScraping] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [coverPreviewOpen, setCoverPreviewOpen] = useState(false);
-  // 「更多信息」默认折叠，且不记忆展开状态（评审定的）：每次打开都从折叠开始。
-  const [moreInfoOpen, setMoreInfoOpen] = useState(false);
+  // 「番号与刮削模式」是低频设置，默认折叠、排在右栏最后；展开状态不记忆。
+  const [overrideOpen, setOverrideOpen] = useState(false);
   // True once the user has touched the 番号/模式 form: a background scrape of
   // some other video must not overwrite what they are typing.
   const [formTouched, setFormTouched] = useState(false);
@@ -525,53 +525,80 @@ export default function VideoDetailPanel({
               </div>
             </section>
 
-            <div className="order-[4]">
-              <Disclosure
-                label="更多信息"
-                onOpenChange={setMoreInfoOpen}
-                open={moreInfoOpen}
-                summary="系列 · 数据来源 · 抓取时间 · 是否无码"
-              >
-                <div className="flex flex-col gap-1.5">
-                  <MetaRow label="中文译名">{titleZhLabel}</MetaRow>
-                  <MetaRow label="原文标题">{valueOrUnknown(detail?.title)}</MetaRow>
-                  <MetaRow label="制作商">{valueOrUnknown(detail?.studio)}</MetaRow>
-                  <MetaRow label="系列">{valueOrUnknown(detail?.series)}</MetaRow>
-                  <MetaRow label="发行日期">{formatReleaseDate(detail?.releaseUnix)}</MetaRow>
-                  <MetaRow label="是否无码">
-                    {detail?.isUncensored === undefined ? "未提供" : detail.isUncensored ? "是" : "否"}
-                  </MetaRow>
-                  <MetaRow label="数据来源">{providerLabel || "未提供"}</MetaRow>
-                  <MetaRow label="抓取时间">{fetchedAt || "未提供"}</MetaRow>
-                </div>
-                {detail?.title?.trim() && (
-                  <div className="mt-2.5 border-t border-[var(--border)] pt-2.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        disabled={translating || titleZhPending}
-                        onClick={() => void translateTitle()}
-                        size="sm"
-                        title="使用「设置 → 片名翻译」中配置的 LLM 翻译片名"
-                      >
-                        {translating ? "提交中…" : titleZh ? "重新翻译" : "翻译片名"}
-                      </Button>
-                      <span className="text-[11px] text-[var(--faint)]">
-                        由 LLM 生成，需先在「设置 → 片名翻译」配置
-                      </span>
-                    </div>
-                    {titleZhFailed && detail.titleZhError && (
-                      <p className="mt-1.5 text-[11px] text-[var(--danger)]">{detail.titleZhError}</p>
-                    )}
+            <section className="order-[4] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3.5 py-3">
+              <h3 className="text-xs font-semibold">更多信息</h3>
+              <div className="mt-2 flex flex-col gap-1.5">
+                <MetaRow label="中文译名">{titleZhLabel}</MetaRow>
+                <MetaRow label="原文标题">{valueOrUnknown(detail?.title)}</MetaRow>
+                <MetaRow label="制作商">{valueOrUnknown(detail?.studio)}</MetaRow>
+                <MetaRow label="系列">{valueOrUnknown(detail?.series)}</MetaRow>
+                <MetaRow label="发行日期">{formatReleaseDate(detail?.releaseUnix)}</MetaRow>
+                <MetaRow label="是否无码">
+                  {detail?.isUncensored === undefined ? "未提供" : detail.isUncensored ? "是" : "否"}
+                </MetaRow>
+                <MetaRow label="数据来源">{providerLabel || "未提供"}</MetaRow>
+                <MetaRow label="抓取时间">{fetchedAt || "未提供"}</MetaRow>
+              </div>
+              {detail?.title?.trim() && (
+                <div className="mt-2.5 border-t border-[var(--border)] pt-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      disabled={translating || titleZhPending}
+                      onClick={() => void translateTitle()}
+                      size="sm"
+                      title="使用「设置 → 片名翻译」中配置的 LLM 翻译片名"
+                    >
+                      {translating ? "提交中…" : titleZh ? "重新翻译" : "翻译片名"}
+                    </Button>
+                    <span className="text-[11px] text-[var(--faint)]">
+                      由 LLM 生成，需先在「设置 → 片名翻译」配置
+                    </span>
                   </div>
-                )}
-              </Disclosure>
-            </div>
+                  {titleZhFailed && detail.titleZhError && (
+                    <p className="mt-1.5 text-[11px] text-[var(--danger)]">{detail.titleZhError}</p>
+                  )}
+                </div>
+              )}
+            </section>
 
             <section className="order-[6] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3.5 py-3">
-              <div className="flex items-baseline gap-2">
-                <h3 className="text-xs font-semibold">番号与刮削模式</h3>
-                <span className="text-[11px] text-[var(--faint)]">仅改本片</span>
+              <h3 className="text-xs font-semibold">文件信息</h3>
+              <div className="mt-2 flex flex-col gap-1">
+                {fileRows.map(([label, value]) => (
+                  <MetaRow key={label} label={label}>
+                    {value}
+                  </MetaRow>
+                ))}
+                <MetaRow label={remote ? "网盘路径" : "路径"}>
+                  <Button
+                    className="h-auto justify-start px-0 text-left font-normal"
+                    onClick={() => {
+                      // The path is also the text users most want to copy. A drag
+                      // that selects it still ends with a click on this button;
+                      // reveal the file only for a plain click.
+                      if (hasActiveSelection()) return;
+                      onAction?.("openFolder");
+                    }}
+                    size="sm"
+                    title={remote ? "在 OpenList 网页中打开" : "在文件管理器中定位该文件"}
+                    variant="ghost"
+                  >
+                    {remote ? video.remotePath : video.path}
+                  </Button>
+                </MetaRow>
               </div>
+              <p className="mt-2 text-[11px] text-[var(--faint)]">
+                {remote ? "点击路径可在 OpenList 中打开" : "点击路径可在文件管理器中定位该文件"}
+              </p>
+            </section>
+
+            <div className="order-[7]">
+              <Disclosure
+                label="番号与刮削模式"
+                onOpenChange={setOverrideOpen}
+                open={overrideOpen}
+                summary="自动识别 / 手动番号 / 跳过刮削 · 仅改本片"
+              >
               <div className="mt-2">
                 <RadioList
                   label="刮削模式"
@@ -609,38 +636,8 @@ export default function VideoDetailPanel({
                   {mode === "skip" ? "跳过后不会再自动刮削。" : "自动识别失败时可手动填番号。"}
                 </span>
               </div>
-            </section>
-
-            <section className="order-[7] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3.5 py-3">
-              <h3 className="text-xs font-semibold">文件信息</h3>
-              <div className="mt-2 flex flex-col gap-1">
-                {fileRows.map(([label, value]) => (
-                  <MetaRow key={label} label={label}>
-                    {value}
-                  </MetaRow>
-                ))}
-                <MetaRow label={remote ? "网盘路径" : "路径"}>
-                  <Button
-                    className="h-auto justify-start px-0 text-left font-normal"
-                    onClick={() => {
-                      // The path is also the text users most want to copy. A drag
-                      // that selects it still ends with a click on this button;
-                      // reveal the file only for a plain click.
-                      if (hasActiveSelection()) return;
-                      onAction?.("openFolder");
-                    }}
-                    size="sm"
-                    title={remote ? "在 OpenList 网页中打开" : "在文件管理器中定位该文件"}
-                    variant="ghost"
-                  >
-                    {remote ? video.remotePath : video.path}
-                  </Button>
-                </MetaRow>
-              </div>
-              <p className="mt-2 text-[11px] text-[var(--faint)]">
-                {remote ? "点击路径可在 OpenList 中打开" : "点击路径可在文件管理器中定位该文件"}
-              </p>
-            </section>
+              </Disclosure>
+            </div>
           </div>
         </div>
       )}
