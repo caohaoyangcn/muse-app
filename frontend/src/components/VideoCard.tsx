@@ -3,32 +3,32 @@ import MetadataPopup from "./MetadataPopup";
 import { formatDuration, formatFileSize, videoCoverURL, videoResolution } from "../utils/format";
 import { videoDisplayName } from "../utils/videoName";
 import { cn } from "../lib/utils";
-import {
-  AspectRatio,
-  Badge,
-  CheckboxInput,
-  ClickableCard,
-  HoverCard,
-  Spinner,
-  Text,
-  compactBadgeClass,
-} from "../ui/astryx";
+import { Badge, ClickableCard, HoverCard, Spinner, Text, compactBadgeClass } from "../ui/astryx";
 import { Button } from "../ui/button";
 import { CoverImage } from "../ui/cover";
 import { Icon } from "../ui/icon";
 
+/**
+ * 收藏库的卡片（画布 `01 · 收藏库 · 桌面 1440×900`）。
+ *
+ * 版式：16:9 封面 + 右下角时长、两行正文（片名一行 + 分辨率·大小），悬停时封面中央
+ * 浮出一个 ▶。播放是可见的一级动作，但不能再给卡片塞一个真按钮——卡片本身就是按钮，
+ * 按钮不能嵌套，所以 ▶ 是一个 `aria-hidden` 的视觉浮层，真正可点的入口是双击卡片与
+ * 右键菜单的「打开」。
+ *
+ * 多选在第二轮评审里整个撤销了，这里不再有勾选框。
+ */
 export default function VideoCard({
   video,
-  selected,
-  onToggleSelect,
+  focused,
   onOpen,
   onPlay,
   onContextMenu,
   onLike,
 }: {
   video: Video;
-  selected: boolean;
-  onToggleSelect: (id: number) => void;
+  /** 键盘导航当前落在这一张上（不再是"选中"，没有批量操作）。 */
+  focused: boolean;
   onOpen: (video: Video) => void;
   onPlay: (video: Video) => void;
   onContextMenu: (e: React.MouseEvent, video: Video) => void;
@@ -43,9 +43,7 @@ export default function VideoCard({
   const missing = !offline && video.status === "missing";
   const hasThumb = !missing && video.thumbnailPath !== "";
   const duration = formatDuration(video.durationMs);
-  const meta = [duration, videoResolution(video), formatFileSize(video.fileSize)]
-    .filter(Boolean)
-    .join(" · ");
+  const meta = [videoResolution(video), formatFileSize(video.fileSize)].filter(Boolean).join(" · ");
 
   return (
     <HoverCard
@@ -56,38 +54,21 @@ export default function VideoCard({
       placement="below"
       touchTrigger="none"
     >
-    <ClickableCard
-      className={cn(
-        "group relative overflow-hidden transition hover:-translate-y-0.5 hover:border-[var(--accent)]",
-        "scroll-mt-28",
-        missing && "opacity-75",
-        selected &&
-          "border-[var(--accent)] shadow-[0_0_0_1px_var(--accent),0_4px_16px_rgba(124,92,255,0.25)]",
-      )}
-      data-video-id={video.id}
-      label={videoDisplayName(video)}
-      onClick={() => onOpen(video)}
-      onContextMenu={(event) => onContextMenu(event, video)}
-      onDoubleClick={() => onPlay(video)}
-      padding={0}
-    >
-      <span
+      <ClickableCard
         className={cn(
-          "absolute left-2 top-2 z-[5] opacity-0 transition group-hover:opacity-100",
-          selected && "opacity-100",
+          "group relative overflow-hidden transition-colors",
+          "scroll-mt-28",
+          missing && "opacity-75",
+          focused && "shadow-[inset_0_0_0_2px_var(--accent)]",
         )}
-        onMouseDown={(event) => event.stopPropagation()}
+        data-video-id={video.id}
+        label={videoDisplayName(video)}
+        onClick={() => onOpen(video)}
+        onContextMenu={(event) => onContextMenu(event, video)}
+        onDoubleClick={() => onPlay(video)}
+        padding={0}
       >
-        <CheckboxInput
-          isLabelHidden
-          label={selected ? `取消选择 ${videoDisplayName(video)}` : `选择 ${videoDisplayName(video)}`}
-          onChange={() => onToggleSelect(video.id)}
-          size="sm"
-          value={selected}
-        />
-      </span>
-      <AspectRatio ratio={16 / 9}>
-        <div className="relative size-full bg-[#111114]">
+        <div className="relative aspect-video w-full bg-[var(--media)]">
           {hasThumb ? (
             <CoverImage className="block size-full" src={videoCoverURL(video)} variant="landscape" />
           ) : (
@@ -99,18 +80,33 @@ export default function VideoCard({
               )}
             </div>
           )}
-          {(duration || offline) && (
-            <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1">
-              {duration ? (
-                <Badge
-                  className={cn(compactBadgeClass, "border-transparent bg-black/75 text-white")}
-                  label={duration}
-                />
-              ) : null}
-              {offline ? <Badge label="磁盘未接入" variant="error" /> : null}
-            </div>
+
+          {/* ▶ 浮层：只在悬停/键盘聚焦时出现，不抢封面的第一眼。 */}
+          {!missing && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 grid place-items-center bg-black/20 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+            >
+              <span className="grid size-10 place-items-center rounded-full bg-black/60 pl-0.5">
+                <span className="size-0 border-y-[7px] border-l-[11px] border-y-transparent border-l-white" />
+              </span>
+            </span>
           )}
-          {missing ? <Badge label="文件缺失" variant="error" /> : null}
+
+          <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1">
+            {duration ? (
+              <Badge
+                className={cn(compactBadgeClass, "border-transparent bg-black/75 text-white")}
+                label={duration}
+              />
+            ) : null}
+            {offline ? <Badge label="磁盘未接入" variant="error" /> : null}
+          </div>
+          {missing ? (
+            <span className="absolute left-2 top-2">
+              <Badge label="文件缺失" variant="error" />
+            </span>
+          ) : null}
           {remote ? (
             <Badge
               className={cn(compactBadgeClass, "absolute bottom-1.5 left-1.5 max-w-[calc(100%-16px)]")}
@@ -119,46 +115,40 @@ export default function VideoCard({
             />
           ) : null}
         </div>
-      </AspectRatio>
-      <div className="px-3 pb-3 pt-2.5">
-        <div className="flex min-w-0 items-center gap-1.5">
-          {/* Text truncates and shows the full name on hover, so a long 译名 is
-              never lost just because the card is narrow. */}
-          <div className="min-w-0 font-medium">
-            <Text color="inherit" maxLines={1} type="inherit">{videoDisplayName(video)}</Text>
+
+        <div className="px-3 pb-3 pt-2.5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <div className="min-w-0 text-[14px] leading-[22px]">
+              <Text color="inherit" maxLines={1} type="inherit">
+                {videoDisplayName(video)}
+              </Text>
+            </div>
+            {video.mosaicRestored ? (
+              <Badge className={compactBadgeClass} label="马赛克破解" variant="purple" />
+            ) : null}
+            {video.backedUp ? (
+              <Badge className={compactBadgeClass} label="已备份" variant="success" />
+            ) : null}
           </div>
-          {video.mosaicRestored ? (
-            <Badge className={compactBadgeClass} label="马赛克破解" variant="purple" />
-          ) : null}
-          {video.backedUp ? (
-            <Badge className={compactBadgeClass} label="已备份" variant="success" />
-          ) : null}
+          <div className="mt-0.5 flex items-center gap-2 text-[11px] leading-4 text-[var(--muted)]">
+            <span className="truncate">{missing ? "找不到文件" : meta}</span>
+            <Button
+              aria-label="点赞"
+              className="ml-auto inline-flex h-5 shrink-0 items-center gap-0.5 px-1 text-[11px] leading-none text-[var(--muted)] hover:text-[var(--accent-text)]"
+              icon={<Icon className="size-3" name="heart" />}
+              onClick={(event) => {
+                event.stopPropagation();
+                onLike(video.id);
+              }}
+              size="sm"
+              tooltip="点赞（可多次点赞）"
+              variant="ghost"
+            >
+              <span className="tabular-nums">{video.likeCount || 0}</span>
+            </Button>
+          </div>
         </div>
-        <div className="mt-0.5 text-xs text-[var(--muted)]">
-          {missing ? (
-            "找不到文件"
-          ) : (
-            <>
-              {meta}
-              <Button
-                aria-label="点赞"
-                className="ml-2 inline-flex h-5 items-center gap-0.5 px-1.5 text-xs leading-none text-[var(--muted)] hover:text-[var(--accent)]"
-                icon={<Icon className="size-3" name="heart" />}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onLike(video.id);
-                }}
-                size="sm"
-                tooltip="点赞（可多次点赞）"
-                variant="ghost"
-              >
-                <span className="tabular-nums">{video.likeCount || 0}</span>
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
-    </ClickableCard>
+      </ClickableCard>
     </HoverCard>
   );
 }

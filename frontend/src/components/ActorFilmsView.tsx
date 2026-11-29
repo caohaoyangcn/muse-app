@@ -46,18 +46,6 @@ export default function ActorFilmsView({
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [view, setView] = useState<ViewMode>(readViewMode);
   const [cardSize, setCardSize] = useState<CardSize>(readCardSize);
-  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
-
-  // A removal takes its card off the list, so a selection it was part of must
-  // not linger as a phantom highlight.
-  useEffect(() => {
-    setSelectedIds((prev) => {
-      if (prev.size === 0) return prev;
-      const alive = new Set(videos.map((v) => v.id));
-      const next = new Set([...prev].filter((id) => alive.has(id)));
-      return next.size === prev.size ? prev : next;
-    });
-  }, [videos]);
 
   const nameCollator = useMemo(
     () => new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }),
@@ -78,15 +66,6 @@ export default function ActorFilmsView({
     return list;
   }, [visibleVideos, sortBy, sortDir, nameCollator]);
 
-
-  const toggleSelect = useCallback((id: number) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
 
   // The like count is part of this list, so the click only writes; the live
   // query re-reads and the card follows.
@@ -114,8 +93,8 @@ export default function ActorFilmsView({
   const videoListProps = {
     videos: sortedVideos,
     memoryKey: listKey,
-    selectedIds,
-    onToggleSelect: toggleSelect,
+    /* 这一页没有键盘游标，也不需要批量选择。 */
+    focusedId: null,
     onOpen,
     onPlay,
     onContextMenu,

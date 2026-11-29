@@ -10,7 +10,7 @@ import { cn } from "../lib/utils";
 import {
   AspectRatio,
   Badge,
-  CheckboxInput,
+
   ClickableCard,
   IconButton,
   Spinner,
@@ -39,8 +39,8 @@ const PAGE_SIZE = 60;
 export default function VideoList({
   videos,
   memoryKey,
-  selectedIds,
-  onToggleSelect,
+  focusedId,
+
   onOpen,
   onPlay,
   onContextMenu,
@@ -49,8 +49,9 @@ export default function VideoList({
 }: {
   videos: Video[];
   memoryKey: string;
-  selectedIds: Set<number>;
-  onToggleSelect: (id: number) => void;
+  /** 键盘当前落在的那一行；没有批量选择。 */
+  focusedId: number | null;
+
   onOpen: (video: Video) => void;
   onPlay: (video: Video) => void;
   onContextMenu: (e: React.MouseEvent, video: Video) => void;
@@ -66,7 +67,7 @@ export default function VideoList({
   const rowPad = Math.round(scaleBetween(cardSize, DESKTOP_CARD_SIZE, 4, 8));
 
   // Keyboard navigation can select a row that sits on another page.
-  const selected = selectedIds.size === 1 ? [...selectedIds][0] : null;
+  const selected = focusedId;
   const revealIndex = selected == null ? null : videos.findIndex((v) => v.id === selected);
   const listRef = useRef<HTMLDivElement | null>(null);
 
@@ -99,7 +100,7 @@ export default function VideoList({
           const remote = v.sourceId > 0;
           const sourceOffline = remote && v.sourceOffline === true;
           const missing = !offline && v.status === "missing";
-          const isSelected = selectedIds.has(v.id);
+          const isSelected = focusedId === v.id;
           const hasThumb = !missing && v.thumbnailPath !== "";
           const duration = formatDuration(v.durationMs);
           const meta = [duration, videoResolution(v), formatFileSize(v.fileSize)]
@@ -132,13 +133,6 @@ export default function VideoList({
                   className="flex shrink-0 items-center gap-2"
                   onMouseDown={(event) => event.stopPropagation()}
                 >
-                  <CheckboxInput
-                    isLabelHidden
-                    label={isSelected ? `取消选择 ${videoDisplayName(v)}` : `选择 ${videoDisplayName(v)}`}
-                    onChange={() => onToggleSelect(v.id)}
-                    size="sm"
-                    value={isSelected}
-                  />
                   <span
                     className="relative block shrink-0 overflow-hidden rounded-md bg-[#111114]"
                     style={{ width: thumbWidth }}

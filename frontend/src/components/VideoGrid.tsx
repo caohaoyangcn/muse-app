@@ -1,54 +1,39 @@
 import { useRef } from "react";
-import type { CardSize, Video } from "../types";
+import type { Video } from "../types";
 import { usePagedList } from "../hooks/usePagedList";
 import { useRevealInPage } from "../hooks/useRevealInPage";
-import { scaleBetween } from "../utils/cardSize";
-import { DESKTOP_CARD_SIZE } from "../utils/viewPrefs";
-import { Grid } from "../ui/astryx";
 import { Pagination } from "../ui/pagination";
 import VideoCard from "./VideoCard";
 
-/** One page is about two screens of cards at the default size, whether the
- *  wall or the compact list is showing. Both views share the size so switching
- *  between them keeps the same items on screen. */
-const PAGE_SIZE = 60;
+/** 画布 `01 · 收藏库` 的口径：页深 50，120 部 = 3 页。 */
+const PAGE_SIZE = 50;
 
 /**
- * Fixed-width card grid, one page at a time.
+ * 卡片网格：列数由宽度决定（画布要求 1440 四列、1100 三列）。
  *
- * The slider sets the exact track width, so every step changes the cards
- * instead of only reflowing columns; the leftover width is centred. The track
- * list is left to CSS (`repeat(auto-fill, min(...))`) — no layout measurement,
- * which is what used to leave the list stuck after its starter rows.
- *
- * `memoryKey` identifies the list being paged (filters, sort, keyword), so a
- * return from a detail tab lands on the page the user left.
+ * 用 `repeat(auto-fill, minmax(262px, 1fr))` 而不是固定的列数 + 密度滑杆：
+ * 262 是画布上的卡片宽，1440 窗口的内容区（1200）正好排 4 列、1100 窗口（860）排 3 列，
+ * 中间的宽度自动摊平，不需要 JS 量宽度，也不会再出现"默认窗口只有 1 列"。
  */
 export default function VideoGrid({
   videos,
   memoryKey,
-  selectedIds,
-  onToggleSelect,
+  focusedId,
   onOpen,
   onPlay,
   onContextMenu,
   onLike,
-  cardSize,
 }: {
   videos: Video[];
   memoryKey: string;
-  selectedIds: Set<number>;
-  onToggleSelect: (id: number) => void;
+  /** 键盘当前落在的那一张；没有批量选择，所以最多一个。 */
+  focusedId: number | null;
   onOpen: (video: Video) => void;
   onPlay: (video: Video) => void;
   onContextMenu: (e: React.MouseEvent, video: Video) => void;
   onLike: (id: number) => void;
-  cardSize: CardSize;
 }) {
-  // Keyboard navigation selects items that may sit on another page, so the
-  // single selected card is what the paging hook has to follow.
-  const selected = selectedIds.size === 1 ? [...selectedIds][0] : null;
-  const revealIndex = selected == null ? null : videos.findIndex((v) => v.id === selected);
+  const revealIndex = focusedId == null ? null : videos.findIndex((v) => v.id === focusedId);
   const listRef = useRef<HTMLDivElement | null>(null);
 
   const paging = usePagedList({
@@ -65,10 +50,6 @@ export default function VideoGrid({
     revealIndex: revealIndex != null && revealIndex >= 0 ? revealIndex : null,
   });
 
-  // The gap grows a little with the cards and is mirrored into the inline
-  // track list, so the centred tracks and the spacing stay in step.
-  const gap = Math.round(scaleBetween(cardSize, DESKTOP_CARD_SIZE, 12, 20));
-
   const turnPage = (next: number) => {
     paging.goToPage(next);
     // The sticky toolbar sits over the top of the pane; the wrapper's
@@ -78,34 +59,28 @@ export default function VideoGrid({
 
   return (
     <div className="scroll-mt-28" ref={listRef}>
-      <Grid
-        gap={2}
-        style={{
-          gridTemplateColumns: `repeat(auto-fill, min(${cardSize}px, 100%))`,
-          justifyContent: "center",
-          columnGap: gap,
-          rowGap: gap,
-        }}
+      <div
+        className="grid gap-4"
+        style={{ gridTemplateColumns: "repeat(auto-fill, minmax(262px, 1fr))" }}
       >
         {videos.slice(paging.startIndex, paging.endIndex).map((v) => (
           <VideoCard
             key={v.id}
-            video={v}
-            selected={selectedIds.has(v.id)}
-            onToggleSelect={onToggleSelect}
-            onOpen={onOpen}
-            onPlay={onPlay}
+            focused={v.id === focusedId}
             onContextMenu={onContextMenu}
             onLike={onLike}
+            onOpen={onOpen}
+            onPlay={onPlay}
+            video={v}
           />
         ))}
-      </Grid>
+      </div>
       <Pagination
         page={paging.page}
         pageCount={paging.pageCount}
+        onPageChange={turnPage}
         total={videos.length}
         unit="部"
-        onPageChange={turnPage}
       />
     </div>
   );

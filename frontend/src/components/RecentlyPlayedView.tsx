@@ -4,7 +4,7 @@ import type { RecentPlayedGroup } from "../utils/recent";
 import VideoGrid from "./VideoGrid";
 import VideoList from "./VideoList";
 
-type VideoItemProps = Omit<ComponentProps<typeof VideoGrid>, "videos">;
+type VideoItemProps = Omit<ComponentProps<typeof VideoList>, "videos">;
 
 /**
  * The 最近播放 history, split into age groups. Each group renders the same

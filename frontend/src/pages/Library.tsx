@@ -750,15 +750,6 @@ export default function Library({
     writeCardSize(s);
   }, []);
 
-  const toggleSelect = useCallback((id: number) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
-
   // Remove one id from the selection (a removed favorite must not linger as a
   // phantom highlight).
   const dropFromSelection = useCallback((id: number) => {
@@ -1108,16 +1099,7 @@ export default function Library({
         }
       }
 
-      // Ctrl/Cmd+A — select the whole current list (the grid rows), regardless
-      // of how many are currently selected. Standard browser select-all is
-      // prevented by default inside this app context, so handle it ourselves.
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
-        e.preventDefault();
-        if (shownVideos.length > 0) setSelectedIds(new Set(shownVideos.map((v) => v.id)));
-        return;
-      }
-
-      // Esc — drop the whole selection (single-click or marquee/Ctrl+A alike).
+      // Esc — drop the keyboard cursor.
       if (e.key === "Escape" && selectedIds.size > 0) {
         e.preventDefault();
         setSelectedIds(new Set());
@@ -1399,8 +1381,8 @@ export default function Library({
   // age group. Declared after the handlers it references.
   const videoItemProps = {
     memoryKey: libraryKey,
-    selectedIds,
-    onToggleSelect: toggleSelect,
+    /* 多选撤销后只剩一个键盘游标；网格与列表共用这一份契约。 */
+    focusedId: selectedIds.size === 1 ? [...selectedIds][0] : null,
     onOpen: openDetail,
     onPlay: handleOpen,
     onContextMenu: (e: React.MouseEvent, v: Video) => {
@@ -1610,14 +1592,6 @@ export default function Library({
                       ) : null}
                     </Button>
                     <FileScanButton onReport={pushReport} />
-                    {selectedIds.size > 0 && (
-                      <span className="inline-flex items-center gap-2 rounded-full border border-[rgba(124,92,255,0.35)] bg-[rgba(124,92,255,0.12)] py-0.5 pl-3 pr-1.5">
-                        <span className="whitespace-nowrap text-xs text-[var(--text)]">已选 {selectedIds.size} 个</span>
-                        <Button size="sm" onClick={() => setSelectedIds(new Set())}>
-                          取消选择
-                        </Button>
-                      </span>
-                    )}
                   </div>
                 </div>
                 <FilterChips
