@@ -1447,8 +1447,8 @@ function WatchSection() {
 
   return (
     <section data-tour="settings-panel-watch" className="max-w-[640px]">
-      <h2 className="mb-1.5 text-base font-semibold">目录监控</h2>
-      <p className="mb-5 max-w-[560px] leading-relaxed text-[var(--muted)]">
+      <h2 className="m-0 text-[17px] font-semibold leading-6">目录监控</h2>
+      <p className="mb-5 mt-1 max-w-[560px] text-[12px] leading-5 text-[var(--muted)]">
         添加自动监控的目录后，应用会递归扫描其中的视频文件并加入收藏列表；之后该目录下新增的视频文件也会被自动收录。
         移除目录不会删除已收藏的视频。
       </p>
@@ -1457,11 +1457,12 @@ function WatchSection() {
         <div className="flex min-h-[320px] h-full items-center justify-center text-[var(--muted)]">加载中…</div>
       ) : (
         <>
-          <div className="mt-3.5 flex gap-2.5">
-            <Button variant="primary" onClick={() => void add()} disabled={adding}>
+          <div className="flex gap-2.5">
+            <Button className="whitespace-nowrap" variant="primary" onClick={() => void add()} disabled={adding}>
               {adding ? "添加中…" : "+ 添加目录"}
             </Button>
             <Button
+              className="whitespace-nowrap"
               onClick={() => void rescan()}
               disabled={scanning || dirs.length === 0}
               title="手动重新扫描所有监控目录"
@@ -1470,16 +1471,19 @@ function WatchSection() {
             </Button>
           </div>
           {dirs.length === 0 ? (
-            <p className="mt-2.5 text-[13px] text-[var(--muted)]">还没有监控目录。</p>
+            <p className="mb-0 mt-2.5 text-[12px] text-[var(--muted)]">还没有监控目录。</p>
           ) : (
-            <ul className="mt-3.5 flex list-none flex-col gap-2 p-0">
+            <ul className="mb-0 mt-3.5 flex list-none flex-col gap-2 p-0">
               {dirs.map((d) => (
-                <li key={d.id} className="flex items-center gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-2.5 px-3">
+                <li
+                  key={d.id}
+                  className="flex items-center gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3 py-2.5"
+                >
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="overflow-hidden text-ellipsis whitespace-nowrap text-[13px]" title={d.path}>
                       {d.path}
                     </span>
-                    <span className="text-xs text-[var(--muted)]">
+                    <span className="text-[11px] leading-4 text-[var(--muted)]">
                       {d.lastScanAt > 0
                         ? `上次扫描：${new Date(d.lastScanAt).toLocaleString()}`
                         : "尚未扫描"}
@@ -1487,7 +1491,7 @@ function WatchSection() {
                   </div>
                   <Button
                     size="sm"
-                    className="shrink-0"
+                    className="shrink-0 whitespace-nowrap"
                     onClick={() => setRemoveTarget(d)}
                     aria-label={`移除监控目录 ${d.path}`}
                   >
@@ -1497,7 +1501,7 @@ function WatchSection() {
               ))}
             </ul>
           )}
-          {error && <p className="mt-2.5 text-[13px] text-[var(--danger)]">{error}</p>}
+          {error && <p className="mb-0 mt-2.5 text-[12px] text-[var(--danger)]">{error}</p>}
         </>
       )}
 
