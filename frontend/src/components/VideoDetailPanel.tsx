@@ -408,7 +408,7 @@ export default function VideoDetailPanel({
           <div className="contents @min-[1152px]:flex @min-[1152px]:flex-col @min-[1152px]:gap-3">
             <figure className="order-[1] m-0">
               <ClickableCard
-                className="block w-fit"
+                className="mx-auto block w-fit"
                 label="查看封面大图"
                 onClick={() => setCoverPreviewOpen(true)}
                 padding={0}
@@ -417,7 +417,7 @@ export default function VideoDetailPanel({
                     按原比例决定；`max-h`/`max-w-full` 保证矮窗口与窄栏里都装得下。 */}
                 <MediaWell className="h-[440px] max-h-[75vh] w-fit max-w-full p-2" src={videoCoverURL(video)} />
               </ClickableCard>
-              <figcaption className="mt-1.5 text-[11px] text-[var(--faint)]">
+              <figcaption className="mt-1.5 text-center text-[11px] text-[var(--faint)]">
                 当前封面：{coverSourceLabel}
                 <span className="text-[var(--muted)]"> · 点击封面查看大图</span>
               </figcaption>
