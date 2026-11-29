@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { refreshStatus } from "../services/desktop";
+import { cn } from "../lib/utils";
 import type { JavDuplicateGroup, Video } from "../types";
 import { usePagedList } from "../hooks/usePagedList";
-import { formatDuration, formatFileSize, videoCoverURL, videoResolution } from "../utils/format";
+import { formatFileSize, videoCoverURL, videoResolution } from "../utils/format";
 import { videoDisplayName } from "../utils/videoName";
 import ContentDuplicatePanel from "./ContentDuplicateView";
 import {
-  AspectRatio,
   Badge,
   CheckboxInput,
-  ClickableCard,
   EmptyState,
   List,
   ListItem,
@@ -216,7 +215,7 @@ function JavDuplicatePanel({ onOpen, onContextMenu, onResolved, onNotify }: Dupl
                   {group.videos.length > 2 ? "保留全部" : "保留两者"}
                 </Button>
               </header>
-              <div className="flex flex-wrap gap-3 p-3">
+              <div className="flex flex-col gap-1 p-2">
                 {group.videos.map((video) => (
                   <VersionCard
                     key={video.id}
@@ -253,7 +252,13 @@ function JavDuplicatePanel({ onOpen, onContextMenu, onResolved, onNotify }: Dupl
   );
 }
 
-/** One copy of a duplicated work, with the action that keeps it alone. */
+/**
+ * 组内一个版本，一行（画布 `查重 · 同番号 / 内容重复`）：
+ * 88×50 封面 + 片名/路径/体积三行 + 行尾「保留此版本」。
+ *
+ * 画布把这里从「220 宽卡片铺一排」改成「一行一个版本」：同组通常 2–3 个版本，
+ * 卡片铺开要横向读，行可以竖着扫，路径也才放得下（卡片里只能塞文件名）。
+ */
 function VersionCard({
   video,
   busy,
@@ -271,56 +276,50 @@ function VersionCard({
   // cover, and say which disk it is on instead.
   const offline = video.volumeOffline === true;
   const missing = !offline && video.status === "missing";
-  const meta = [formatDuration(video.durationMs), videoResolution(video), formatFileSize(video.fileSize)]
-    .filter(Boolean)
-    .join(" · ");
+  const meta = [videoResolution(video), formatFileSize(video.fileSize)].filter(Boolean).join(" · ");
   return (
-    <ClickableCard
-      className="overflow-hidden"
-      label={videoDisplayName(video)}
-      maxWidth="100%"
-      onClick={onOpen}
-      onContextMenu={onContextMenu}
-      padding={0}
-      width={220}
-    >
-      <AspectRatio ratio={16 / 9}>
-        <div className="relative size-full bg-[#111114]">
+    <div className={cn("flex items-center gap-3 px-2 py-2", missing && "opacity-75")}>
+      <Button
+        aria-label={`打开 ${videoDisplayName(video)}`}
+        className="block w-[88px] shrink-0 overflow-hidden rounded-md p-0"
+        onClick={onOpen}
+        onContextMenu={onContextMenu}
+        variant="ghost"
+      >
+        <span className="relative block aspect-video w-full">
           {!missing && video.thumbnailPath ? (
             <CoverImage className="block size-full" src={videoCoverURL(video)} variant="landscape" />
           ) : (
-            <div className="flex size-full items-center justify-center opacity-50">
-              <Icon className="size-6" name="alert" />
-            </div>
+            <span className="flex size-full items-center justify-center opacity-50">
+              <Icon className="size-4" name="alert" />
+            </span>
           )}
-          {missing ? <Badge className="absolute left-1.5 top-1.5" label="文件缺失" variant="error" /> : null}
-          {offline ? (
-            <Badge className="absolute bottom-1.5 right-1.5" label="磁盘未接入" variant="error" />
-          ) : null}
-        </div>
-      </AspectRatio>
-      <div className="px-2.5 pt-2">
-        <div className="truncate text-sm font-medium" title={videoDisplayName(video)}>
+        </span>
+      </Button>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-[13px] font-medium" title={videoDisplayName(video)}>
           {videoDisplayName(video)}
-        </div>
-        <div className="truncate text-xs text-[var(--muted)]" title={video.fileName}>
-          {video.fileName}
-        </div>
-        {meta && <div className="mt-0.5 text-xs text-[var(--muted)]">{meta}</div>}
+        </span>
+        <span className="truncate text-[11px] leading-4 text-[var(--muted)]" title={video.path}>
+          {video.path}
+        </span>
+        <span className="flex items-center gap-1.5 text-[11px] leading-4 text-[var(--faint)]">
+          <span className="truncate">{meta}</span>
+          {missing ? <Badge label="文件缺失" variant="error" /> : null}
+          {offline ? <Badge label="磁盘未接入" variant="error" /> : null}
+        </span>
       </div>
-      <div className="px-2.5 pb-2.5 pt-2">
-        <Button
-          className="w-full"
-          disabled={busy}
-          onClick={onKeep}
-          size="sm"
-          title="保留这个版本，并把同一作品的其他版本移入回收站（不会删除文件）"
-          variant="primary"
-        >
-          保留此版本
-        </Button>
-      </div>
-    </ClickableCard>
+      <Button
+        className="shrink-0"
+        disabled={busy}
+        onClick={onKeep}
+        size="sm"
+        title="保留这个版本，并把同一作品的其他版本移入回收站（不会删除文件）"
+        variant="primary"
+      >
+        保留此版本
+      </Button>
+    </div>
   );
 }
 
