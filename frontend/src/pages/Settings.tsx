@@ -14,7 +14,8 @@ import { CheckboxInput } from "../ui/astryx";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { cn } from "../lib/utils";
-import { ArrowRight, Cloud, Keyboard } from "lucide-react";
+import { ArrowRight, Cloud, Compass, Cookie, FolderSearch, Globe, Keyboard, Languages, Puzzle, Server, Trash2 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
 type SectionKey = "guide" | "server" | "watch" | "trash" | "cloud" | "proxy" | "javbus" | "fc2" | "llm" | "extension";
 
@@ -23,17 +24,18 @@ const DEFAULT_TRASH_RETENTION_DAYS = 14;
 
 // The submenu, in reading order. The first entry is where a new user should
 // land: a one-page orientation plus a replay of the tour.
-const NAV: { key: SectionKey; label: string }[] = [
-  { key: "guide", label: "新手引导" },
-  { key: "server", label: "服务器" },
-  { key: "watch", label: "目录监控" },
-  { key: "trash", label: "回收站" },
-  { key: "cloud", label: "网盘（可选）" },
-  { key: "proxy", label: "网络代理" },
-  { key: "javbus", label: "JavBus" },
-  { key: "fc2", label: "FC2CMADB" },
-  { key: "llm", label: "片名翻译" },
-  { key: "extension", label: "浏览器扩展" },
+// 画布 `设置 · 通用` 的口径：分类带图标，文字 13，选中项是整行的 accent 胶囊。
+const NAV: { key: SectionKey; label: string; icon: LucideIcon }[] = [
+  { key: "guide", label: "新手引导", icon: Compass },
+  { key: "server", label: "局域网访问", icon: Server },
+  { key: "watch", label: "目录监控", icon: FolderSearch },
+  { key: "trash", label: "回收站", icon: Trash2 },
+  { key: "cloud", label: "网盘（可选）", icon: Cloud },
+  { key: "proxy", label: "网络代理", icon: Globe },
+  { key: "javbus", label: "JavBus", icon: Cookie },
+  { key: "fc2", label: "FC2CMADB", icon: Cookie },
+  { key: "llm", label: "片名翻译", icon: Languages },
+  { key: "extension", label: "浏览器扩展", icon: Puzzle },
 ];
 
 /**
@@ -81,9 +83,12 @@ export default function Settings({
               key={item.key}
               variant="ghost"
               data-tour={`settings-${item.key}`}
+              icon={<item.icon className="size-4 shrink-0" />}
               className={cn(
-                "justify-start",
-                active === item.key && "bg-[var(--panel-2)] text-[var(--text)]",
+                "h-8 shrink-0 justify-start gap-2 rounded-md px-2 text-[13px]",
+                active === item.key
+                  ? "bg-[var(--accent-bg)] font-medium text-[var(--text)]"
+                  : "text-[var(--muted)] hover:text-[var(--text)]",
               )}
               onClick={() => onSectionChange(item.key)}
               aria-current={active === item.key ? "page" : undefined}
