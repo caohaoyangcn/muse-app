@@ -413,9 +413,9 @@ export default function VideoDetailPanel({
                 onClick={() => setCoverPreviewOpen(true)}
                 padding={0}
               >
-                {/* `w-fit` 让媒体底跟着封面走：高度固定 220，宽度由图片按原比例决定，
-                    不会在两侧留下一大片 `--media` 黑边（宽屏下曾经有近 600px 的空带）。 */}
-                <MediaWell className="h-[220px] w-fit max-w-full p-2" src={videoCoverURL(video)} />
+                {/* `w-fit` 让媒体底跟着封面走：高度 440（原来的 220 ×2），宽度由图片
+                    按原比例决定；`max-h`/`max-w-full` 保证矮窗口与窄栏里都装得下。 */}
+                <MediaWell className="h-[440px] max-h-[75vh] w-fit max-w-full p-2" src={videoCoverURL(video)} />
               </ClickableCard>
               <figcaption className="mt-1.5 text-[11px] text-[var(--faint)]">
                 当前封面：{coverSourceLabel}
