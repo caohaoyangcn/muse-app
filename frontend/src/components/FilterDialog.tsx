@@ -41,17 +41,17 @@ export default function FilterDialog({
 }) {
   const count = filterCount(filters);
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()} width={680}>
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()} width={520}>
       <DialogContent>
         <DialogHeader
           title="筛选"
           subtitle={
             count === 0
-              ? "未选择条件，显示全部收藏。同一栏内可多选。"
+              ? "同一栏内可多选，不同栏之间取交集。"
               : `已选 ${count} 个条件；同一栏内取并集，不同栏之间取交集。`
           }
         />
-        <div className="max-h-[65vh] overflow-y-auto pr-1">
+        <div className="max-h-[60vh] overflow-y-auto pr-1">
           <FilterSections
             actors={actors}
             disks={disks}
@@ -65,11 +65,12 @@ export default function FilterDialog({
           />
         </div>
         <DialogFooter className="mt-3 border-t border-[var(--border)] pt-3">
-          <Button disabled={count === 0} onClick={onReset}>
-            重置
+          <Button className="mr-auto" disabled={count === 0} onClick={onReset} variant="ghost">
+            清空
           </Button>
+          <Button onClick={onClose}>取消</Button>
           <Button onClick={onClose} variant="primary">
-            {count === 0 ? "完成" : `完成 · ${count} 项`}
+            应用筛选{count > 0 ? ` · ${count}` : ""}
           </Button>
         </DialogFooter>
       </DialogContent>

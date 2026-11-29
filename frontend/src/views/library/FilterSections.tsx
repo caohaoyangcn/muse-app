@@ -1,33 +1,34 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import {
-  Divider,
-  Section,
-  ToggleButton,
-  ToggleButtonGroup,
-  toggleChipClass,
-} from "../../ui/astryx";
+import { cn } from "../../lib/utils";
 import { Button } from "../../ui/button";
-import { Icon } from "../../ui/icon";
 import { Input } from "../../ui/input";
 import type { DiskOption } from "../../utils/diskFilter";
 import {
   OPTION_PAGE_SIZE,
-  type ValueOption,
   diskOptionLabel,
   pageValueOptions,
   type LibraryFilters,
+  type ValueOption,
 } from "../../utils/libraryFilter";
 
+type Segment = "tags" | "actors" | "disks";
+
+const SEGMENTS: { key: Segment; label: string }[] = [
+  { key: "tags", label: "标签" },
+  { key: "actors", label: "演员" },
+  { key: "disks", label: "硬盘" },
+];
+
 /**
- * The three condition sections shared by the phone's filter sheet and the
- * desktop app's filter dialog. It renders only controls; the platform wrapper
- * owns the surface (bottom sheet vs dialog), the footer and when to close.
+ * 筛选的三个分段（标签 / 演员 / 硬盘），桌面弹窗与手机底部抽屉共用。
  *
- * Tags and actors can both be huge (a real library carries hundreds), so each
- * gets a search box and a 20-item page. Selected values stay pinned regardless
- * of the page or keyword — a condition the surface cannot show would be a
- * condition the user cannot undo.
+ * 画布（`收藏库 · 筛选面板`）把三个条件收成**分段 + 一个搜索框 + 单选列表**，
+ * 而不是三块依次铺开的 chip 墙：520 宽的弹窗里，三块 chip 墙意味着用户要滚很久
+ * 才能看到"硬盘"；分段让每一段都能一屏看完，搜索框也只服务当前这一段。
+ *
+ * 已选条件常驻在列表上方（可单个 ×、可整段清除），因为筛选是可逆操作，
+ * 用户需要随时看到"我现在筛了什么"。
  */
 export function FilterSections({
   open,
@@ -40,251 +41,259 @@ export function FilterSections({
   onUnhideTag,
   onClearHiddenTags,
 }: {
-  /** Reopening the surface resets the two search boxes and their pages. */
+  /** 重新打开面板时把分段、搜索与分页复位。 */
   open: boolean;
   tags: ValueOption[];
   actors: ValueOption[];
   disks: DiskOption[];
   filters: LibraryFilters;
-  /** Tags hidden from the sidebar shortcut; still selectable here. */
+  /** 从快捷入口隐藏的标签；仍可在这里恢复。 */
   hiddenTags?: readonly string[];
   onChange: (next: LibraryFilters) => void;
-  /** Restore one hidden quick tag. Omit on a surface without quick tags. */
+  /** 恢复一个被隐藏的快捷标签。 */
   onUnhideTag?: (tag: string) => void;
   onClearHiddenTags?: () => void;
 }) {
-  const [tagKeyword, setTagKeyword] = useState("");
-  const [tagLimit, setTagLimit] = useState(OPTION_PAGE_SIZE);
-  const [actorKeyword, setActorKeyword] = useState("");
-  const [actorLimit, setActorLimit] = useState(OPTION_PAGE_SIZE);
+  const [segment, setSegment] = useState<Segment>("tags");
+  const [keyword, setKeyword] = useState("");
+  const [limit, setLimit] = useState(OPTION_PAGE_SIZE);
 
   useEffect(() => {
     if (!open) return;
-    setTagKeyword("");
-    setTagLimit(OPTION_PAGE_SIZE);
-    setActorKeyword("");
-    setActorLimit(OPTION_PAGE_SIZE);
+    setSegment("tags");
+    setKeyword("");
+    setLimit(OPTION_PAGE_SIZE);
   }, [open]);
 
-  const tagPage = useMemo(
-    () => pageValueOptions(tags, filters.tags, tagKeyword, tagLimit),
-    [tags, filters.tags, tagKeyword, tagLimit],
+  const options = useMemo<ValueOption[]>(
+    () => (segment === "tags" ? tags : segment === "actors" ? actors : []),
+    [segment, tags, actors],
   );
-  const actorPage = useMemo(
-    () => pageValueOptions(actors, filters.actors, actorKeyword, actorLimit),
-    [actors, filters.actors, actorKeyword, actorLimit],
+  const selected = segment === "tags" ? filters.tags : segment === "actors" ? filters.actors : filters.disks;
+  const isDisks = segment === "disks";
+
+  const page = useMemo(
+    () => (isDisks ? null : pageValueOptions(options, selected, keyword, limit)),
+    [isDisks, options, selected, keyword, limit],
   );
+
+  const diskPage = useMemo(() => {
+    if (!isDisks) return [] as DiskOption[];
+    const needle = keyword.trim().toLowerCase();
+    const matched = needle
+      ? disks.filter((disk) => diskOptionLabel(disk).toLowerCase().includes(needle))
+      : disks;
+    return matched.slice(0, limit);
+  }, [isDisks, disks, keyword, limit]);
+
+  const setSelected = (values: string[]) => {
+    if (segment === "tags") onChange({ ...filters, tags: values });
+    else if (segment === "actors") onChange({ ...filters, actors: values });
+    else onChange({ ...filters, disks: values });
+  };
+
+  const toggle = (value: string) => {
+    setSelected(selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value]);
+  };
+
+  const countOf = (key: Segment) =>
+    key === "tags" ? filters.tags.length : key === "actors" ? filters.actors.length : filters.disks.length;
+  const totalOf = (key: Segment) =>
+    key === "tags" ? tags.length : key === "actors" ? actors.length : disks.length;
+
+  const matched = isDisks ? diskPage.length : (page?.matched ?? 0);
+  const hiddenCount = isDisks ? Math.max(0, disks.length - limit) : (page?.hidden ?? 0);
 
   return (
-    <div className="px-1">
-      <Section className="px-2 py-3.5" padding={0} variant="transparent">
-        <SectionHeading
-          action={
-            tagPage.hidden > 0 ? (
+    <div className="flex flex-col gap-3">
+      {/* 分段：每段带已选数量，右侧是这一段的匹配计数 */}
+      <div className="flex items-center gap-1">
+        {SEGMENTS.map(({ key, label }) => {
+          const on = segment === key;
+          const n = countOf(key);
+          return (
+            <Button
+              aria-pressed={on}
+              className={cn(
+                "h-7 shrink-0 gap-1 whitespace-nowrap rounded-md px-2.5 text-[12px]",
+                on ? "bg-[var(--card)] font-semibold text-[var(--text)]" : "text-[var(--muted)] hover:text-[var(--text)]",
+              )}
+              key={key}
+              onClick={() => {
+                setSegment(key);
+                setKeyword("");
+                setLimit(OPTION_PAGE_SIZE);
+              }}
+              variant="ghost"
+            >
+              {label}
+              {n > 0 ? <span className="text-[11px] tabular-nums text-[var(--accent-text)]">{n}</span> : null}
+            </Button>
+          );
+        })}
+        <span className="ml-auto shrink-0 text-[11px] text-[var(--faint)]">
+          匹配 {isDisks ? diskPage.length : matched} / 共 {totalOf(segment)}
+        </span>
+      </div>
+
+      <Input
+        aria-label={`搜索${SEGMENTS.find((s) => s.key === segment)?.label ?? ""}`}
+        onChange={(event) => {
+          setKeyword(event.target.value);
+          setLimit(OPTION_PAGE_SIZE);
+        }}
+        placeholder={`搜索${SEGMENTS.find((s) => s.key === segment)?.label ?? ""}`}
+        type="search"
+        value={keyword}
+      />
+
+      {/* 已选：常驻在当前段的列表上方 */}
+      {selected.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {selected.map((value) => (
+            <span
+              className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-bg)] py-0.5 pl-2 pr-1 text-[11px] text-[var(--accent-text)]"
+              key={value}
+            >
+              <span className="max-w-[180px] truncate">{value}</span>
               <Button
-                className="h-7 shrink-0 gap-0.5 rounded-full px-1.5 text-[11px] text-[var(--accent)]"
-                icon={<Icon className="size-3" name="chevron-down" />}
-                onClick={() => setTagLimit((current) => current + OPTION_PAGE_SIZE)}
-                size="sm"
+                aria-label={`取消 ${value}`}
+                className="size-4 rounded-full px-0 text-[11px] leading-none"
+                onClick={() => setSelected(selected.filter((v) => v !== value))}
                 variant="ghost"
               >
-                展示更多 {tagPage.hidden}
+                ×
               </Button>
-            ) : undefined
-          }
-          hint={`${tags.length} 个标签`}
-          title="标签"
-        />
-        {tags.length === 0 ? (
-          <p className="py-1 text-xs text-[var(--muted)]">还没有标签——刮削成功后会出现在这里</p>
-        ) : (
-          <>
-            <Input
-              aria-label="搜索标签"
-              onChange={(event) => {
-                setTagKeyword(event.target.value);
-                setTagLimit(OPTION_PAGE_SIZE);
-              }}
-              placeholder="搜索标签"
-              type="search"
-              value={tagKeyword}
-            />
-            {tagPage.matched === 0 ? (
-              <p className="px-1 py-2 text-xs text-[var(--muted)]">
-                没有匹配「{tagKeyword.trim()}」的标签
-              </p>
-            ) : (
-              <ToggleButtonGroup
-                className="mt-2 flex flex-wrap gap-1.5"
-                label="标签"
-                onChange={(values) => onChange({ ...filters, tags: values })}
-                size="sm"
-                type="multiple"
-                value={filters.tags}
-              >
-                {tagPage.visible.map((tag) => (
-                  <ToggleButton className={toggleChipClass} key={tag.name} label={tag.name} value={tag.name}>
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <span className="truncate">{tag.name}</span>
-                      <span className="text-[10px] opacity-60">{tag.count}</span>
-                    </span>
-                  </ToggleButton>
-                ))}
-              </ToggleButtonGroup>
-            )}
-          </>
-        )}
-        {hiddenTags.length > 0 ? (
-          <div className="mt-2 border-t border-[var(--border)] px-1 pt-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-[var(--muted)]">
-                已从快捷入口隐藏 · {hiddenTags.length}
-              </span>
-              {onClearHiddenTags ? (
-                <Button
-                  className="h-7 shrink-0 rounded-full px-2 text-[11px] text-[var(--accent)]"
-                  onClick={onClearHiddenTags}
-                  size="sm"
-                  variant="ghost"
-                >
-                  全部恢复
-                </Button>
-              ) : null}
-            </div>
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {hiddenTags.map((tag) => (
-                <Button
-                  className="h-7 gap-1 rounded-full border border-[var(--border)] bg-[var(--panel-2)] px-2 text-xs text-[var(--muted)]"
-                  icon={<Icon className="size-3" name="plus" />}
-                  key={tag}
-                  onClick={() => onUnhideTag?.(tag)}
-                  size="sm"
-                  title="恢复到侧栏快捷入口"
-                  variant="ghost"
-                >
-                  <span className="max-w-[9rem] truncate">{tag}</span>
-                </Button>
-              ))}
-            </div>
-          </div>
-        ) : null}
-      </Section>
-
-      <Divider />
-
-      <Section className="px-2 py-3.5" padding={0} variant="transparent">
-        <SectionHeading
-          action={
-            actorPage.hidden > 0 ? (
-              <Button
-                className="h-7 shrink-0 gap-0.5 rounded-full px-1.5 text-[11px] text-[var(--accent)]"
-                icon={<Icon className="size-3" name="chevron-down" />}
-                onClick={() => setActorLimit((current) => current + OPTION_PAGE_SIZE)}
-                size="sm"
-                variant="ghost"
-              >
-                展示更多 {actorPage.hidden}
-              </Button>
-            ) : undefined
-          }
-          hint={
-            [
-              actorKeyword.trim() ? `${actorPage.matched} 位匹配` : `${actors.length} 位演员`,
-              filters.actors.length > 0 ? `已选 ${filters.actors.length}` : "",
-            ]
-              .filter(Boolean)
-              .join(" · ")
-          }
-          title="演员"
-        />
-        {actors.length === 0 ? (
-          <p className="py-1 text-xs text-[var(--muted)]">当前列表里没有演员信息</p>
-        ) : (
-          <>
-            <Input
-              aria-label="搜索演员"
-              onChange={(event) => {
-                setActorKeyword(event.target.value);
-                setActorLimit(OPTION_PAGE_SIZE);
-              }}
-              placeholder="搜索演员"
-              type="search"
-              value={actorKeyword}
-            />
-            {actorPage.matched === 0 ? (
-              <p className="px-1 py-2 text-xs text-[var(--muted)]">
-                没有匹配「{actorKeyword.trim()}」的演员
-              </p>
-            ) : (
-              <ToggleButtonGroup
-                className="mt-2 flex flex-wrap gap-1.5"
-                label="演员"
-                onChange={(values) => onChange({ ...filters, actors: values })}
-                size="sm"
-                type="multiple"
-                value={filters.actors}
-              >
-                {actorPage.visible.map((actor) => (
-                  <ToggleButton className={toggleChipClass} key={actor.name} label={actor.name} value={actor.name}>
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <span className="truncate">{actor.name}</span>
-                      <span className="text-[10px] opacity-60">{actor.count}</span>
-                    </span>
-                  </ToggleButton>
-                ))}
-              </ToggleButtonGroup>
-            )}
-          </>
-        )}
-      </Section>
-
-      <Divider />
-
-      <Section className="px-2 py-3.5" padding={0} variant="transparent">
-        <SectionHeading hint={`${disks.length} 块硬盘`} title="硬盘" />
-        {disks.length === 0 ? (
-          <p className="py-1 text-xs text-[var(--muted)]">当前列表没有可识别的硬盘</p>
-        ) : (
-          <ToggleButtonGroup
-            className="flex flex-wrap gap-1.5"
-            label="硬盘"
-            onChange={(values) => onChange({ ...filters, disks: values })}
-            size="sm"
-            type="multiple"
-            value={filters.disks}
+            </span>
+          ))}
+          <Button
+            className="h-6 shrink-0 px-1 text-[11px] text-[var(--muted)]"
+            onClick={() => setSelected([])}
+            variant="ghost"
           >
-            {disks.map((disk) => (
-              <ToggleButton className={toggleChipClass} key={disk.key} label={diskOptionLabel(disk)} value={disk.key}>
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate">{diskOptionLabel(disk)}</span>
-                  <span className="text-[10px] opacity-60">{disk.count}</span>
-                  {disk.offline ? <Icon className="size-3 text-[var(--danger)]" name="alert" /> : null}
-                </span>
-              </ToggleButton>
+            清除已选
+          </Button>
+        </div>
+      ) : null}
+
+      {/* 选项列表 */}
+      <div className="flex max-h-[260px] flex-col gap-0.5 overflow-y-auto pr-1">
+        {isDisks
+          ? diskPage.map((disk) => {
+              const label = diskOptionLabel(disk);
+              return (
+                <OptionRow
+                  checked={selected.includes(disk.key)}
+                  count={undefined}
+                  key={disk.key}
+                  label={label}
+                  onToggle={() => toggle(disk.key)}
+                />
+              );
+            })
+          : (page?.visible ?? []).map((option) => (
+              <OptionRow
+                checked={selected.includes(option.name)}
+                count={option.count}
+                key={option.name}
+                label={option.name}
+                onToggle={() => toggle(option.name)}
+              />
             ))}
-          </ToggleButtonGroup>
-        )}
-      </Section>
+
+        {(isDisks ? disks.length : (page?.visible.length ?? 0)) === 0 ? (
+          <p className="px-1 py-2 text-[12px] text-[var(--muted)]">
+            {keyword.trim() !== ""
+              ? `没有匹配「${keyword.trim()}」的${SEGMENTS.find((s) => s.key === segment)?.label}`
+              : segment === "tags"
+                ? "还没有标签——刮削成功后会出现在这里"
+                : segment === "actors"
+                  ? "还没有演员——刮削成功后会出现在这里"
+                  : "没有接入的硬盘"}
+          </p>
+        ) : null}
+
+        {hiddenCount > 0 ? (
+          <Button
+            className="h-7 shrink-0 justify-start px-1 text-[11px] text-[var(--accent-text)]"
+            onClick={() => setLimit((current) => current + OPTION_PAGE_SIZE)}
+            variant="ghost"
+          >
+            展示更多 {hiddenCount}
+          </Button>
+        ) : null}
+      </div>
+
+      {/* 快捷标签的隐藏管理只属于"标签"这一段 */}
+      {segment === "tags" && hiddenTags.length > 0 ? (
+        <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-2">
+          <span className="text-[11px] text-[var(--muted)]">已从快捷入口隐藏 · {hiddenTags.length}</span>
+          <div className="flex items-center gap-1">
+            {onUnhideTag
+              ? hiddenTags.slice(0, 3).map((tag) => (
+                  <Button
+                    className="h-6 shrink-0 px-1.5 text-[11px] text-[var(--accent-text)]"
+                    key={tag}
+                    onClick={() => onUnhideTag(tag)}
+                    variant="ghost"
+                  >
+                    恢复 {tag}
+                  </Button>
+                ))
+              : null}
+            {onClearHiddenTags ? (
+              <Button
+                className="h-6 shrink-0 px-1.5 text-[11px] text-[var(--muted)]"
+                onClick={onClearHiddenTags}
+                variant="ghost"
+              >
+                全部恢复
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
 
-function SectionHeading({
-  title,
-  hint,
-  action,
+/** 一行选项：16 方形复选 + 名称 + 数量。 */
+function OptionRow({
+  label,
+  count,
+  checked,
+  onToggle,
 }: {
-  title: string;
-  hint: string;
-  action?: ReactNode;
+  label: string;
+  count?: number;
+  checked: boolean;
+  onToggle: () => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-2 px-1 pb-1.5">
-      <div className="flex min-w-0 items-baseline gap-2">
-        <span className="text-[13px] font-semibold text-[var(--text)]">{title}</span>
-        <span className="truncate text-[11px] text-[var(--muted)]">{hint}</span>
-      </div>
-      {action}
-    </div>
+    <Button
+      aria-pressed={checked}
+      className={cn(
+        "h-8 w-full shrink-0 justify-start gap-2 rounded-md px-2 text-[12px]",
+        checked ? "bg-[var(--panel-2)] text-[var(--text)]" : "text-[var(--text)] hover:bg-[var(--panel-2)]",
+      )}
+      icon={
+        <span
+          aria-hidden="true"
+          className={cn(
+            "grid size-4 shrink-0 place-items-center rounded-[4px] border",
+            checked ? "border-[var(--accent)] bg-[var(--accent)]" : "border-[var(--border)]",
+          )}
+        >
+          {checked ? <span className="size-2 rounded-[2px] bg-white" /> : null}
+        </span>
+      }
+      onClick={onToggle}
+      variant="ghost"
+    >
+      <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+      {count != null ? (
+        <span className="shrink-0 text-[11px] tabular-nums text-[var(--faint)]">{count}</span>
+      ) : null}
+    </Button>
   );
 }
