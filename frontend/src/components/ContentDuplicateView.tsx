@@ -2,14 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EventsOn } from "../../wailsjs/runtime";
 import type { ContentDuplicateGroup, ContentDuplicateMember, ContentScanStatus, Video } from "../types";
 import { usePagedList } from "../hooks/usePagedList";
-import { formatDuration, formatFileSize, videoCoverURL, videoResolution } from "../utils/format";
+import { formatFileSize, videoCoverURL, videoResolution } from "../utils/format";
 import { videoDisplayName } from "../utils/videoName";
 import {
-  AspectRatio,
   Badge,
   Banner,
   CheckboxInput,
-  ClickableCard,
   EmptyState,
   List,
   ListItem,
@@ -367,62 +365,62 @@ function MemberCard({
   onKeep: () => void;
 }) {
   const { video } = member;
-  const meta = [formatDuration(video.durationMs), videoResolution(video), formatFileSize(video.fileSize)]
-    .filter(Boolean)
-    .join(" · ");
+  const meta = [videoResolution(video), formatFileSize(video.fileSize)].filter(Boolean).join(" · ");
+  // 与「同番号」那一页同样的行式布局（画布 `查重 · 内容重复`）：88×50 封面 + 三行文字 + 行尾动作。
+  const flag = member.missing
+    ? "文件缺失"
+    : member.volumeOffline
+      ? "磁盘未接入"
+      : member.needsReverify
+        ? "内容已变化"
+        : "";
   return (
-    <ClickableCard
-      className="overflow-hidden"
-      label={videoDisplayName(video)}
-      maxWidth="100%"
-      onClick={onOpen}
-      onContextMenu={onContextMenu}
-      padding={0}
-      width={220}
-    >
-      <AspectRatio ratio={16 / 9}>
-        <div className="relative size-full bg-[#111114]">
+    <div className="flex items-center gap-3 px-2 py-2">
+      <Button
+        aria-label={`打开 ${videoDisplayName(video)}`}
+        className="block w-[88px] shrink-0 overflow-hidden rounded-md p-0"
+        onClick={onOpen}
+        onContextMenu={onContextMenu}
+        variant="ghost"
+      >
+        <span className="relative block aspect-video w-full bg-[var(--media)]">
           {!member.missing && video.thumbnailPath ? (
             <CoverImage className="block size-full" src={videoCoverURL(video)} variant="landscape" />
           ) : (
-            <div className="flex size-full items-center justify-center opacity-50">
-              <Icon className="size-6" name="alert" />
-            </div>
+            <span className="flex size-full items-center justify-center opacity-50">
+              <Icon className="size-4" name="alert" />
+            </span>
           )}
-          {member.missing ? <Badge className="absolute left-1.5 top-1.5" label="文件缺失" variant="error" /> : null}
-          {member.volumeOffline ? (
-            <Badge className="absolute left-1.5 top-1.5" label="磁盘未接入" variant="error" />
-          ) : null}
-          {member.needsReverify && !member.missing ? (
-            <Badge className="absolute left-1.5 top-1.5" label="内容已变化" variant="warning" />
-          ) : null}
-        </div>
-      </AspectRatio>
-      <div className="px-2.5 pt-2">
-        <div className="truncate text-sm font-medium" title={videoDisplayName(video)}>
+        </span>
+      </Button>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-[13px] font-medium" title={videoDisplayName(video)}>
           {videoDisplayName(video)}
-        </div>
-        <div className="truncate text-xs text-[var(--muted)]" title={video.fileName}>
-          {video.fileName}
-        </div>
-        {meta && <div className="mt-0.5 text-xs text-[var(--muted)]">{meta}</div>}
-        <div className="truncate text-xs text-[var(--muted)]" title={video.path}>
+        </span>
+        <span className="truncate text-[11px] leading-4 text-[var(--muted)]" title={video.path}>
           {video.path}
-        </div>
+        </span>
+        <span className="flex items-center gap-1.5 text-[11px] leading-4 text-[var(--faint)]">
+          <span className="truncate">{meta}</span>
+          {flag !== "" ? (
+            <Badge
+              label={flag}
+              variant={member.missing || member.volumeOffline ? "error" : "warning"}
+            />
+          ) : null}
+        </span>
       </div>
-      <div className="px-2.5 pb-2.5 pt-2">
-        <Button
-          className="w-full"
-          disabled={busy}
-          onClick={onKeep}
-          size="sm"
-          title="保留这个拷贝，并把内容相同的其他拷贝移入回收站（不会删除文件）"
-          variant="primary"
-        >
-          保留此份
-        </Button>
-      </div>
-    </ClickableCard>
+      <Button
+        className="shrink-0 whitespace-nowrap"
+        disabled={busy}
+        onClick={onKeep}
+        size="sm"
+        title="保留这个拷贝，并把内容相同的其他拷贝移入回收站（不会删除文件）"
+        variant="primary"
+      >
+        保留此份
+      </Button>
+    </div>
   );
 }
 
