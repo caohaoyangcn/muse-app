@@ -103,3 +103,11 @@
 1. **没有播放进度条与剩余时长**：Video 现在没有"播放到第几秒"这个字段（后端只记录 lastOpenedAt），
    进度条要等播放位置持久化之后才能画——先不画假的。
 2. **分组口径**见上（滚动窗口 vs 日历天）。
+
+## 欠账清理（2026-11-29，提交 `Share one sort and view control` + `Lay content duplicate members out as cover rows`）
+
+1. **演员作品页**：删掉了它自己那份 SortBar（还带着密度滑杆）与 cardSize 状态，改用与收藏库**同一个**
+   SortAndView（排序下拉 + 网格/列表）。顺带删掉两个已成死代码的文件：components/SortBar.tsx、
+   components/ViewControls.tsx。
+2. **查重 · 内容重复**：每个拷贝从 220 宽卡片改成**行**（88×50 封面 + 片名/路径/体积 + 行尾「保留此份」），
+   与「同番号」那一页现在是同一套行式布局；文件缺失 / 磁盘未接入 / 内容已变化 三个状态合并成行内一个角标。
