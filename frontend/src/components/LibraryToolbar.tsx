@@ -104,8 +104,8 @@ export default function LibraryToolbar({
         onClick={onOpenFilters}
         variant={filterCount > 0 ? "primary" : "default"}
       >
-        <SlidersHorizontal className="size-3.5" />
-        筛选
+        <SlidersHorizontal className="size-3.5 shrink-0" />
+        <span className="whitespace-nowrap">筛选</span>
         {filterCount > 0 ? <span className="tabular-nums">{filterCount}</span> : null}
       </Button>
 

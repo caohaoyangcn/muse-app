@@ -1,74 +1,47 @@
 import { useRef } from "react";
-import type { CardSize, Video } from "../types";
+import type { Video } from "../types";
 import { usePagedList } from "../hooks/usePagedList";
 import { useRevealInPage } from "../hooks/useRevealInPage";
-import { scaleBetween } from "../utils/cardSize";
-import { DESKTOP_CARD_SIZE } from "../utils/viewPrefs";
 import { formatDuration, formatFileSize, videoCoverURL, videoResolution } from "../utils/format";
 import { videoDisplayName } from "../utils/videoName";
 import { cn } from "../lib/utils";
-import {
-  AspectRatio,
-  Badge,
-
-  ClickableCard,
-  IconButton,
-  Spinner,
-  Text,
-  compactBadgeClass,
-} from "../ui/astryx";
+import { Badge, ClickableCard, Spinner, Text, compactBadgeClass } from "../ui/astryx";
+import { Button } from "../ui/button";
 import { CoverImage } from "../ui/cover";
 import { Icon } from "../ui/icon";
 import { Pagination } from "../ui/pagination";
 
-/** Same density as the grid, so switching views keeps the same items. */
-const PAGE_SIZE = 60;
+/** 与网格同页深（画布口径 50）。 */
+const PAGE_SIZE = 50;
 
 /**
- * Compact list view: one row per video, one page at a time. The card-size
- * slider drives the row thumbnail, title size, inner gap and vertical padding
- * continuously, so the list scales with the same control as the grid. It mirrors
- * VideoCard's interactions — click opens, double-click plays, right-click opens
- * the context menu, the checkbox toggles multi-select, and rows are draggable.
+ * 列表视图（画布 `收藏库 · 列表视图`）。
  *
- * The row is a ClickableCard rather than a ListItem: ClickableCard's hidden
- * full-surface control lets the row stay click-anywhere while the checkbox and
- * like button remain independent nested controls. `memoryKey` identifies the
- * paged list so a return to it restores the page.
+ * 一行 = 96×54 封面 + 两行文字（片名 14 / 分辨率·大小 11）+ 点赞。
+ * 和网格比，它牺牲封面面积换"一行看清更多条"，所以正文从一行拆成两行，
+ * 时长仍然压在封面上——时长是"要不要点开"的一部分，不该挤占标题宽度。
+ *
+ * 密度滑杆撤掉之后这里不再按 cardSize 缩放：行的度量只有一套，就是画布上量的这套。
  */
 export default function VideoList({
   videos,
   memoryKey,
   focusedId,
-
   onOpen,
   onPlay,
   onContextMenu,
   onLike,
-  cardSize,
 }: {
   videos: Video[];
   memoryKey: string;
   /** 键盘当前落在的那一行；没有批量选择。 */
   focusedId: number | null;
-
   onOpen: (video: Video) => void;
   onPlay: (video: Video) => void;
   onContextMenu: (e: React.MouseEvent, video: Video) => void;
   onLike: (id: number) => void;
-  cardSize: CardSize;
 }) {
-  // The row has no column width to derive from, so the target card width is
-  // scaled into the row's own metrics. Ratios/bounds are calibrated so the
-  // default size reproduces the old "中" row (96px thumbnail, 14px title).
-  const thumbWidth = Math.min(160, Math.max(72, Math.round(cardSize * 0.38)));
-  const titleSize = scaleBetween(cardSize, DESKTOP_CARD_SIZE, 13, 16);
-  const rowGap = Math.round(scaleBetween(cardSize, DESKTOP_CARD_SIZE, 10, 16));
-  const rowPad = Math.round(scaleBetween(cardSize, DESKTOP_CARD_SIZE, 4, 8));
-
-  // Keyboard navigation can select a row that sits on another page.
-  const selected = focusedId;
-  const revealIndex = selected == null ? null : videos.findIndex((v) => v.id === selected);
+  const revealIndex = focusedId == null ? null : videos.findIndex((v) => v.id === focusedId);
   const listRef = useRef<HTMLDivElement | null>(null);
 
   const paging = usePagedList({
@@ -100,21 +73,18 @@ export default function VideoList({
           const remote = v.sourceId > 0;
           const sourceOffline = remote && v.sourceOffline === true;
           const missing = !offline && v.status === "missing";
-          const isSelected = focusedId === v.id;
+          const isFocused = focusedId === v.id;
           const hasThumb = !missing && v.thumbnailPath !== "";
           const duration = formatDuration(v.durationMs);
-          const meta = [duration, videoResolution(v), formatFileSize(v.fileSize)]
-            .filter(Boolean)
-            .join(" · ");
+          const meta = [videoResolution(v), formatFileSize(v.fileSize)].filter(Boolean).join(" · ");
 
           return (
             <ClickableCard
               className={cn(
-                "group relative rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] transition hover:border-[var(--accent)]",
+                "group relative rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] transition-colors",
                 "scroll-mt-28",
                 missing && "opacity-75",
-                isSelected &&
-                  "border-[var(--accent)] shadow-[0_0_0_1px_var(--accent),0_2px_10px_rgba(124,92,255,0.2)]",
+                isFocused && "shadow-[inset_0_0_0_2px_var(--accent)]",
               )}
               data-video-id={v.id}
               key={v.id}
@@ -125,109 +95,83 @@ export default function VideoList({
               padding={0}
               variant="transparent"
             >
-              <div
-                className="flex min-w-0 items-center px-3"
-                style={{ paddingTop: rowPad, paddingBottom: rowPad, columnGap: rowGap }}
-              >
-                <span
-                  className="flex shrink-0 items-center gap-2"
-                  onMouseDown={(event) => event.stopPropagation()}
-                >
-                  <span
-                    className="relative block shrink-0 overflow-hidden rounded-md bg-[#111114]"
-                    style={{ width: thumbWidth }}
-                  >
-                    <AspectRatio ratio={16 / 9}>
-                      <span className="relative block size-full">
-                        {hasThumb ? (
-                          <CoverImage
-                            className="block size-full"
-                            src={videoCoverURL(v)}
-                            variant="landscape"
-                          />
-                        ) : (
-                          <span className="flex size-full items-center justify-center opacity-60">
-                            {missing ? (
-                              <Icon className="size-5 text-[var(--danger)]" name="alert" />
-                            ) : (
-                              <Spinner shade="subtle" size="md" />
-                            )}
-                          </span>
-                        )}
-                        {(duration || offline) && (
-                          <span className="absolute bottom-1 right-1 flex items-center gap-1">
-                            {duration ? (
-                              <Badge
-                                className={cn(compactBadgeClass, "border-transparent bg-black/75 text-white")}
-                                label={duration}
-                              />
-                            ) : null}
-                            {offline ? <Badge label="磁盘未接入" variant="error" /> : null}
-                          </span>
-                        )}
+              <div className="flex min-w-0 items-center gap-3 px-3 py-2.5">
+                <span className="relative block w-[96px] shrink-0 overflow-hidden rounded-md bg-[var(--media)]">
+                  <span className="relative block aspect-video w-full">
+                    {hasThumb ? (
+                      <CoverImage className="block size-full" src={videoCoverURL(v)} variant="landscape" />
+                    ) : (
+                      <span className="flex size-full items-center justify-center opacity-60">
                         {missing ? (
-                          <Badge className="absolute left-1 top-1" label="文件缺失" variant="error" />
-                        ) : null}
+                          <Icon className="size-5 text-[var(--danger)]" name="alert" />
+                        ) : (
+                          <Spinner shade="subtle" size="md" />
+                        )}
                       </span>
-                    </AspectRatio>
+                    )}
+                    {duration ? (
+                      <span className="absolute bottom-1 right-1">
+                        <Badge
+                          className={cn(compactBadgeClass, "border-transparent bg-black/75 text-white")}
+                          label={duration}
+                        />
+                      </span>
+                    ) : null}
                   </span>
                 </span>
 
-                <span
-                  className="flex min-w-0 flex-1 items-center gap-2"
-                  title={remote ? `${v.sourceName} · ${v.remotePath}` : v.path}
-                >
-                  <span className="min-w-0 font-medium" style={{ fontSize: `${titleSize.toFixed(1)}px` }}>
-                    <Text color="inherit" maxLines={1} type="inherit">{videoDisplayName(v)}</Text>
-                  </span>
-                  {v.mosaicRestored ? (
-                    <Badge className={compactBadgeClass} label="马赛克破解" variant="purple" />
-                  ) : null}
-                  {v.backedUp ? (
-                    <Badge className={compactBadgeClass} label="已备份" variant="success" />
-                  ) : null}
-                  {remote ? (
-                    <Badge
-                      className={compactBadgeClass}
-                      label={sourceOffline ? "网盘离线" : (v.sourceName || "网盘")}
-                      variant={sourceOffline ? "warning" : "neutral"}
-                    />
-                  ) : null}
-                </span>
-
-                <span className="flex shrink-0 items-center gap-2 whitespace-nowrap text-xs text-[var(--muted)]">
-                  {missing ? (
-                    "找不到文件"
-                  ) : (
-                    <>
-                      {meta}
-                      <IconButton
-                        className="h-5 w-5 p-0 text-[var(--muted)] hover:text-[var(--accent)]"
-                        icon={<Icon className="size-3" name="heart" />}
-                        label={`点赞（${v.likeCount || 0}）`}
-                        tooltip="点赞（可多次点赞）"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onLike(v.id);
-                        }}
-                        size="sm"
-                        variant="ghost"
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5" title={remote ? v.remotePath : v.path}>
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="min-w-0 text-[14px] leading-[22px]">
+                      <Text color="inherit" maxLines={1} type="inherit">
+                        {videoDisplayName(v)}
+                      </Text>
+                    </span>
+                    {v.mosaicRestored ? (
+                      <Badge className={compactBadgeClass} label="马赛克破解" variant="purple" />
+                    ) : null}
+                    {v.backedUp ? (
+                      <Badge className={compactBadgeClass} label="已备份" variant="success" />
+                    ) : null}
+                    {offline ? <Badge label="磁盘未接入" variant="error" /> : null}
+                    {remote ? (
+                      <Badge
+                        className={compactBadgeClass}
+                        label={sourceOffline ? "网盘离线" : v.sourceName || "网盘"}
+                        variant={sourceOffline ? "warning" : "neutral"}
                       />
-                      <span className="tabular-nums">{v.likeCount || 0}</span>
-                    </>
-                  )}
+                    ) : null}
+                  </span>
+                  <span className="flex items-center gap-2 text-[11px] leading-4 text-[var(--muted)]">
+                    <span className="truncate">{missing ? "找不到文件" : meta}</span>
+                  </span>
                 </span>
+
+                <Button
+                  aria-label="点赞"
+                  className="h-6 shrink-0 gap-0.5 px-1.5 text-[11px] leading-none text-[var(--muted)] hover:text-[var(--accent-text)]"
+                  icon={<Icon className="size-3" name="heart" />}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onLike(v.id);
+                  }}
+                  size="sm"
+                  tooltip="点赞（可多次点赞）"
+                  variant="ghost"
+                >
+                  <span className="tabular-nums">{v.likeCount || 0}</span>
+                </Button>
               </div>
             </ClickableCard>
           );
         })}
       </div>
       <Pagination
+        onPageChange={turnPage}
         page={paging.page}
         pageCount={paging.pageCount}
         total={videos.length}
         unit="部"
-        onPageChange={turnPage}
       />
     </div>
   );

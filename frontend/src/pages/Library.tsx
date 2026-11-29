@@ -1574,10 +1574,26 @@ export default function Library({
               ) : null}
               {loading ? (
                 <div className="flex h-full min-h-[320px] items-center justify-center">
-                  <Spinner label="加载中…" size="lg" />
+                  <Spinner label="正在读取收藏库…" size="lg" />
                 </div>
+              ) : library.error ? (
+                <EmptyState
+                  actions={
+                    <Button onClick={() => void library.reload()} size="sm">
+                      重试
+                    </Button>
+                  }
+                  className="min-h-[320px]"
+                  description={library.error}
+                  title="读取收藏库失败"
+                />
               ) : filter.kind === "recent" && !keyword.trim() && videos.length === 0 ? (
                 <EmptyState
+                  actions={
+                    <Button onClick={() => selectFilter({ kind: "all" })} size="sm">
+                      去收藏库看看
+                    </Button>
+                  }
                   className="min-h-[320px]"
                   description="播放过的视频会按 1 天、3 天、7 天、14 天分组出现在这里"
                   title="还没有播放记录"
@@ -1585,8 +1601,12 @@ export default function Library({
               ) : videos.length === 0 ? (
                 <EmptyState
                   actions={
-                    keyword.trim() ? undefined : (
-                      <Button variant="primary" size="lg" onClick={() => setAddSourceOpen(true)}>
+                    keyword.trim() ? (
+                      <Button onClick={() => setKeyword("")} size="sm">
+                        清空搜索
+                      </Button>
+                    ) : (
+                      <Button onClick={() => setAddSourceOpen(true)} size="sm" variant="primary">
                         添加视频
                       </Button>
                     )
@@ -1594,23 +1614,27 @@ export default function Library({
                   className="min-h-[320px]"
                   description={
                     keyword.trim()
-                      ? `没有匹配“${keyword.trim()}”的内容`
-                      : "添加你喜欢的视频；也可以将视频文件拖入窗口任意位置"
+                      ? `没有标题、番号或演员匹配“${keyword.trim()}”的视频`
+                      : "把视频文件或文件夹拖进窗口，或者点右上角「添加视频」。收藏只记路径，不会移动文件。"
                   }
-                  title={keyword.trim() ? "无结果" : "暂无收藏视频"}
+                  title={keyword.trim() ? "没有匹配的影片" : "还没有收藏"}
                 />
               ) : shownVideos.length === 0 ? (
                 <EmptyState
                   actions={
-                    filtering ? (
-                      <Button size="sm" onClick={clearViewFilters}>
-                        清除筛选
-                      </Button>
-                    ) : undefined
+                    <Button
+                      onClick={() => {
+                        clearViewFilters();
+                        if (keyword.trim() !== "") setKeyword("");
+                      }}
+                      size="sm"
+                    >
+                      清除筛选与搜索
+                    </Button>
                   }
                   className="min-h-[320px]"
                   description={filterSummary || "没有符合当前筛选条件的视频"}
-                  title="无结果"
+                  title="没有匹配的影片"
                 />
               ) : filter.kind === "recent" ? (
                 <RecentlyPlayedView groups={recentGroups} view={view} {...videoItemProps} />
