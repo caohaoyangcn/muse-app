@@ -742,6 +742,7 @@ function JavBusSection() {
               aria-describedby="javbus-cookie-help"
             />
             <Button
+              className="shrink-0 whitespace-nowrap"
               onClick={() => setShowCookie((visible) => !visible)}
               disabled={!cookie}
               aria-label={showCookie ? "隐藏 Cookie" : "显示 Cookie"}
@@ -1053,7 +1054,7 @@ function FC2Section() {
               autoComplete="off"
               spellCheck={false}
             />
-            <Button onClick={() => setShowCookie((visible) => !visible)} disabled={!cookie} aria-label={showCookie ? "隐藏 Cookie" : "显示 Cookie"} tooltip={showCookie ? "隐藏 Cookie" : "显示 Cookie"}>
+            <Button className="shrink-0 whitespace-nowrap" onClick={() => setShowCookie((visible) => !visible)} disabled={!cookie} aria-label={showCookie ? "隐藏 Cookie" : "显示 Cookie"} tooltip={showCookie ? "隐藏 Cookie" : "显示 Cookie"}>
               {showCookie ? "隐藏" : "显示"}
             </Button>
           </div>
