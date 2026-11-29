@@ -122,36 +122,35 @@ export default function Settings({
 function GuideSection({ onStartTour }: { onStartTour: () => void }) {
   return (
     <section className="max-w-[640px]">
-      <h2 className="mb-1.5 text-base font-semibold">新手引导</h2>
-      <p className="mb-5 max-w-[560px] leading-relaxed text-[var(--muted)]">
+      <h2 className="m-0 text-[17px] font-semibold leading-6">新手引导</h2>
+      <p className="mb-5 mt-1 max-w-[560px] text-[12px] leading-5 text-[var(--muted)]">
         用一两分钟把界面和常用操作过一遍。引导会依次指给你看标签筛选、添加视频、刮削、手机访问，
         以及目录监控和代理这两处新手最容易卡住的地方。
       </p>
 
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="primary" onClick={onStartTour}>
+        <Button className="whitespace-nowrap" variant="primary" onClick={onStartTour}>
           重新播放新手引导
-          <ArrowRight className="h-4 w-4" />
+          <ArrowRight className="h-4 w-4 shrink-0" />
         </Button>
-        <span className="text-[13px] text-[var(--muted)]">随时可以按 Esc 退出</span>
+        <span className="text-[12px] text-[var(--muted)]">随时可以按 Esc 退出</span>
       </div>
 
-      <div className="mt-6 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-4">
-        <h3 className="mb-2.5 flex items-center gap-2 text-sm font-semibold">
+      <div className="mt-6 max-w-[560px] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-5">
+        <h3 className="m-0 mb-2.5 flex items-center gap-2 text-[14px] font-semibold leading-5">
           <Keyboard className="h-4 w-4 text-[var(--accent)]" aria-hidden />
           常用快捷键
         </h3>
-        <dl className="m-0 grid gap-2 text-[13px]">
+        <dl className="m-0 grid gap-2 text-[12px]">
           <Shortcut keys="Ctrl + F" action="把光标放进搜索框" />
-          <Shortcut keys="Ctrl + A" action="全选当前列表里的视频" />
-          <Shortcut keys="Enter" action="打开选中卡片的详情" />
-          <Shortcut keys="空格" action="编辑选中卡片的信息" />
+          <Shortcut keys="Enter" action="打开当前卡片的详情" />
+          <Shortcut keys="空格" action="编辑当前卡片的信息" />
           <Shortcut keys="Alt + ← / →" action="后退 / 前进（在工作区标签之间切换）" />
           <Shortcut keys="Esc" action="关闭弹窗、菜单或新手引导" />
         </dl>
       </div>
 
-      <p className="mt-5 max-w-[560px] text-[13px] leading-relaxed text-[var(--muted)]">
+      <p className="mb-0 mt-5 max-w-[560px] text-[12px] leading-5 text-[var(--muted)]">
         整个引导只在第一次打开应用时自动出现一次；之后想重看，回到这里点上面的按钮就行。
       </p>
     </section>
