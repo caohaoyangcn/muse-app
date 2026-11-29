@@ -59,77 +59,77 @@ export function Pagination({
 
   // A list that fits on one page needs neither the control nor the count.
   if (pageCount <= 1) return null;
-  const totalText = total > 0 ? ` · 共 ${total}${unit ? ` ${unit}` : ""}` : "";
+  const totalText = total > 0 ? `共 ${total}${unit ? ` ${unit}` : ""} · ` : "";
   const items = pageShortcutItems(page, pageCount);
 
   return (
     <nav
       aria-label="分页"
       className={cn(
-        "sticky bottom-0 z-[6] mt-3 flex flex-col gap-1 border-t border-[var(--border)] bg-[var(--bg)]/95 px-2 py-1.5 backdrop-blur",
+        "sticky bottom-0 z-[6] mt-4 flex h-11 items-center gap-2 border-t border-[var(--border)] bg-[var(--bg)] px-1",
         className,
       )}
     >
+      <Button
+        className="shrink-0 px-2 text-[12px]"
+        disabled={page <= 1}
+        onClick={() => onPageChange(page - 1)}
+        size="sm"
+        variant="ghost"
+      >
+        上一页
+      </Button>
+      <div
+        className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        ref={stripRef}
+      >
+        <div className="flex w-max items-center gap-1">
+          {items.map((item, index) => {
+            if (item === "gap") {
+              return (
+                <span
+                  aria-hidden="true"
+                  className="shrink-0 px-0.5 text-[11px] leading-none text-[var(--muted)]"
+                  key={`gap-${index}`}
+                >
+                  …
+                </span>
+              );
+            }
+            const current = item === page;
+            return (
+              <Button
+                aria-current={current ? "page" : undefined}
+                aria-label={`第 ${item} 页`}
+                className={cn("min-w-7 shrink-0 px-1.5 text-[12px] tabular-nums", current && "font-semibold")}
+                key={item}
+                onClick={() => onPageChange(item)}
+                ref={current ? activeRef : undefined}
+                size="sm"
+                title={item === 1 ? "第一页" : item === pageCount ? "最后一页" : undefined}
+                variant={current ? "primary" : "ghost"}
+              >
+                {item}
+              </Button>
+            );
+          })}
+        </div>
+      </div>
+      <Button
+        className="shrink-0 px-2 text-[12px]"
+        disabled={page >= pageCount}
+        onClick={() => onPageChange(page + 1)}
+        size="sm"
+        variant="ghost"
+      >
+        下一页
+      </Button>
       <span
         aria-live="polite"
-        className="text-center text-[11px] leading-none text-[var(--muted)] tabular-nums"
+        className="ml-auto shrink-0 pl-2 text-[11px] leading-none text-[var(--muted)] tabular-nums"
       >
-        第 {page} / {pageCount} 页{totalText}
+        {totalText}第 {page} / {pageCount} 页
       </span>
-      <div className="flex min-w-0 items-center gap-1">
-        <Button
-          disabled={page <= 1}
-          onClick={() => onPageChange(page - 1)}
-          size="sm"
-          variant="ghost"
-        >
-          上一页
-        </Button>
-        <div
-          className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          ref={stripRef}
-        >
-          <div className="mx-auto flex w-max items-center gap-1">
-            {items.map((item, index) => {
-              if (item === "gap") {
-                return (
-                  <span
-                    aria-hidden="true"
-                    className="shrink-0 px-0.5 text-[11px] leading-none text-[var(--muted)]"
-                    key={`gap-${index}`}
-                  >
-                    …
-                  </span>
-                );
-              }
-              const current = item === page;
-              return (
-                <Button
-                  aria-current={current ? "page" : undefined}
-                  aria-label={`第 ${item} 页`}
-                  className={cn("min-w-7 shrink-0 px-1.5 tabular-nums", current && "font-semibold")}
-                  key={item}
-                  onClick={() => onPageChange(item)}
-                  ref={current ? activeRef : undefined}
-                  size="sm"
-                  title={item === 1 ? "第一页" : item === pageCount ? "最后一页" : undefined}
-                  variant={current ? "primary" : "ghost"}
-                >
-                  {item}
-                </Button>
-              );
-            })}
-          </div>
-        </div>
-        <Button
-          disabled={page >= pageCount}
-          onClick={() => onPageChange(page + 1)}
-          size="sm"
-          variant="ghost"
-        >
-          下一页
-        </Button>
-      </div>
     </nav>
   );
 }
