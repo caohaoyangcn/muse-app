@@ -199,3 +199,10 @@
 
 > 另一个坑记一下：在 Penpot 里从 flex 容器 `remove()` 子元素后，剩下的兄弟不会自动重排，位置会停在原地留出一大段空白。
 > 改完必须踢一下布局（把容器的 `rowGap` +1 再改回去，然后 `waitForLayoutUpdate`），否则导出的图看着像"中间空了一块"。
+## 实现记录（2026-11-29，B 批第 1 片，提交 `c7e63f8` `dc3f416`）
+
+- 新增 components/TaskBoard.tsx：顶部四个汇总卡（进行中 / 排队 / 已完成 / 失败），
+  下面两条队列——**后台任务**（按执行器聚合，带进度条与 ETA）与**刮削队列**（按影片、可搜索、可翻页 50）。
+- 侧栏与抽屉里原有的两个入口合并成一个「任务」（A 批已改），桌面的 ScrapeTaskView.tsx 与
+  BackgroundTasksView.tsx 随之删除；iews/manifest.json 的 scrape 视图改为指向 TaskBoard。
+- 手机端的任务页仍是它自己那一版（mobile/components/ScrapeTaskView.tsx），等移动端任务稿定了再对齐。
