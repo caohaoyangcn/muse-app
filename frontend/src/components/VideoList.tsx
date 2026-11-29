@@ -2,6 +2,7 @@ import { useRef } from "react";
 import type { Video } from "../types";
 import { usePagedList } from "../hooks/usePagedList";
 import { useRevealInPage } from "../hooks/useRevealInPage";
+import { formatDateTime } from "../utils/datetime";
 import { formatDuration, formatFileSize, videoCoverURL, videoResolution } from "../utils/format";
 import { videoDisplayName } from "../utils/videoName";
 import { cn } from "../lib/utils";
@@ -31,6 +32,7 @@ export default function VideoList({
   onPlay,
   onContextMenu,
   onLike,
+  showLastPlayed = false,
 }: {
   videos: Video[];
   memoryKey: string;
@@ -40,6 +42,8 @@ export default function VideoList({
   onPlay: (video: Video) => void;
   onContextMenu: (e: React.MouseEvent, video: Video) => void;
   onLike: (id: number) => void;
+  /** 最近播放：副行改成「最近播放于 …」。 */
+  showLastPlayed?: boolean;
 }) {
   const revealIndex = focusedId == null ? null : videos.findIndex((v) => v.id === focusedId);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -76,7 +80,14 @@ export default function VideoList({
           const isFocused = focusedId === v.id;
           const hasThumb = !missing && v.thumbnailPath !== "";
           const duration = formatDuration(v.durationMs);
-          const meta = [videoResolution(v), formatFileSize(v.fileSize)].filter(Boolean).join(" · ");
+          // 最近播放的行先报"什么时候看的"——那才是这一页的排序依据。
+          const meta = [
+            showLastPlayed && v.lastOpenedAt > 0 ? formatDateTime(v.lastOpenedAt) : "",
+            videoResolution(v),
+            formatFileSize(v.fileSize),
+          ]
+            .filter(Boolean)
+            .join(" · ");
 
           return (
             <ClickableCard

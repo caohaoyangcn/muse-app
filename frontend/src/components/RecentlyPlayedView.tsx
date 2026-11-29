@@ -40,6 +40,7 @@ export default function RecentlyPlayedView({
           ) : (
             <VideoList
               {...itemProps}
+              showLastPlayed
               memoryKey={`${memoryKey}:${group.key}`}
               videos={group.videos}
             />
