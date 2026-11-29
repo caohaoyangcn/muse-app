@@ -408,12 +408,14 @@ export default function VideoDetailPanel({
           <div className="contents @min-[1152px]:flex @min-[1152px]:flex-col @min-[1152px]:gap-3">
             <figure className="order-[1] m-0">
               <ClickableCard
-                className="block w-full"
+                className="block w-fit"
                 label="查看封面大图"
                 onClick={() => setCoverPreviewOpen(true)}
                 padding={0}
               >
-                <MediaWell className="h-[220px] w-full p-2" src={videoCoverURL(video)} />
+                {/* `w-fit` 让媒体底跟着封面走：高度固定 220，宽度由图片按原比例决定，
+                    不会在两侧留下一大片 `--media` 黑边（宽屏下曾经有近 600px 的空带）。 */}
+                <MediaWell className="h-[220px] w-fit max-w-full p-2" src={videoCoverURL(video)} />
               </ClickableCard>
               <figcaption className="mt-1.5 text-[11px] text-[var(--faint)]">
                 当前封面：{coverSourceLabel}
