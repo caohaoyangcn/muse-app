@@ -4,6 +4,7 @@ import type { Video } from "../../types";
 import { coverURL } from "../../services/web";
 import { usePagedList } from "../../hooks/usePagedList";
 import { videoName } from "../videoDisplay";
+import { formatDateTime } from "../../utils/datetime";
 import { formatFileSize } from "../../utils/format";
 import { ConfirmSheet } from "../../ui/sheet";
 import { remainingDays, useTrash } from "../../views/trash/useTrash";
@@ -228,13 +229,20 @@ function TrashRow({
           <span>
             {archived
               ? `${reason} · 长期保留${video.sourceName ? ` · ${video.sourceName}` : ""}`
-              : `${reason} · ${remaining > 0 ? `${remaining} 天后清理` : "即将清理"}`}
+              : /* 「手动移入」是默认情况，写出来只会把这一行挤成三行；只有
+                   文件缺失 / 网盘归档 这种"为什么进来的"才值得占字。 */
+                `${
+                  video.deleteReason === "missing" ? "文件缺失自动移入 · " : ""
+                }移入于 ${video.deletedAt > 0 ? formatDateTime(video.deletedAt) : "未知时间"} · ${
+                  remaining > 0 ? `${remaining} 天后清理` : "即将清理"
+                }`}
           </span>
         </>
       }
       endContent={
-        <span className="flex flex-col gap-1">
+        <span className="flex shrink-0 items-center gap-1">
           <Button
+            className="whitespace-nowrap"
             disabled={busy || restoreBlocked}
             onClick={onRestore}
             size="sm"
@@ -243,7 +251,7 @@ function TrashRow({
             恢复
           </Button>
           <Button
-            className="text-[var(--danger)]"
+            className="whitespace-nowrap text-[var(--danger)]"
             disabled={busy}
             onClick={onPurge}
             size="sm"
@@ -255,12 +263,12 @@ function TrashRow({
       }
       label={videoName(video)}
       startContent={
-        <span className="block h-[60px] w-[104px] shrink-0 overflow-hidden rounded-[6px] bg-[#111114]">
+        <span className="block h-[50px] w-[88px] shrink-0 overflow-hidden rounded-[6px] bg-[var(--media)]">
           {video.thumbnailPath ? (
             <CoverImage className="h-full w-full" loading="lazy" src={coverURL(video)} variant="landscape" />
           ) : (
             <span className="flex h-full w-full items-center justify-center text-[var(--muted)]">
-              <Icon name="archive" className="size-5" />
+              <Icon name="archive" className="size-4" />
             </span>
           )}
         </span>
