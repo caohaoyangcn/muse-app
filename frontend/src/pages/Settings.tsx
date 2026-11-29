@@ -1731,8 +1731,8 @@ function CloudSection() {
 
   return (
     <section className="max-w-[720px]">
-      <h2 className="mb-1.5 text-base font-semibold">网盘（可选）</h2>
-      <p className="mb-4 max-w-[620px] leading-relaxed text-[var(--muted)]">
+      <h2 className="m-0 text-[17px] font-semibold leading-6">网盘（可选）</h2>
+      <p className="mb-4 mt-1 max-w-[620px] text-[12px] leading-5 text-[var(--muted)]">
         Muse 只读浏览标准 WebDAV，不改名、不移动、不删除网盘文件。比特球没有公开
         WebDAV，需要先由 OpenList 挂载，再填写 OpenList 的 WebDAV 地址（通常以
         <code className="mx-1">/dav</code> 结尾）。不用网盘的用户可以完全忽略这一页。
@@ -1741,7 +1741,7 @@ function CloudSection() {
       {loading ? (
         <div className="flex min-h-[260px] items-center justify-center text-[var(--muted)]">加载中…</div>
       ) : draft ? (
-        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-4">
+        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-5">
           <div className="mb-3 flex items-center justify-between gap-3">
             <h3 className="m-0 text-sm font-semibold">{draft.id > 0 ? "编辑网盘连接" : "添加网盘连接"}</h3>
             <Button size="sm" variant="ghost" onClick={() => setDraft(null)} disabled={saving || testing}>
@@ -1882,7 +1882,7 @@ function CloudSection() {
                 return (
                   <li
                     key={connection.id}
-                    className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3.5 py-3"
+                    className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3.5 py-3"
                   >
                     <div className="flex flex-wrap items-center gap-2">
                       <span
