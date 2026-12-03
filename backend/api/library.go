@@ -175,6 +175,7 @@ func (l *Library) loadVideoReadModel() videoReadModel {
 // the 马赛克破解 tag, backup state and the cloud source badge.
 func (m videoReadModel) apply(v *video.Video) {
 	v.JavCode = m.codes[v.ID]
+	v.CollectionCode, v.CollectionPart = jav.WorkIdentity(v.FileName, v.JavCode)
 	if scraped, ok := m.titles[v.ID]; ok {
 		v.JavTitle = scraped.Title
 		v.JavTitleZh = scraped.TitleZh

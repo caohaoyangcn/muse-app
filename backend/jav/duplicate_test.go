@@ -74,6 +74,37 @@ func groupCodes(t *testing.T, groups []DuplicateGroup) map[string][]string {
 	return out
 }
 
+// WorkIdentity is what the library grid groups multi-part works by: the scraped
+// code wins when there is one, otherwise the file name's first candidate; the
+// part is always read off the name, and a bare copy has none.
+func TestWorkIdentity(t *testing.T) {
+	tests := []struct {
+		name     string
+		fileName string
+		scraped  string
+		wantCode string
+		wantPart string
+	}{
+		{"scraped numeric part", "abc-123-2.mp4", "ABC-123", "ABC-123", "2"},
+		{"scraped letter part", "abc-123-B.mp4", "ABC-123", "ABC-123", "B"},
+		{"scraped bare copy", "abc-123 1080p.mp4", "ABC-123", "ABC-123", ""},
+		{"scraped code absent from name", "random name.mp4", "ABC-123", "ABC-123", ""},
+		{"unscraped numeric part", "abp-456_3.mp4", "", "ABP-456", "3"},
+		{"unscraped letter part", "abp-456A.mp4", "", "ABP-456", "A"},
+		{"unscraped bare copy", "abp-456.mp4", "", "ABP-456", ""},
+		{"no code at all", "holiday-video-1080p.mp4", "", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, part := WorkIdentity(tt.fileName, tt.scraped)
+			if code != tt.wantCode || part != tt.wantPart {
+				t.Fatalf("WorkIdentity(%q, %q) = (%q, %q), want (%q, %q)",
+					tt.fileName, tt.scraped, code, part, tt.wantCode, tt.wantPart)
+			}
+		})
+	}
+}
+
 // Two copies of one 番号 are one duplicate group, but copies carrying different
 // part markers are separate episodes and must not be reported.
 func TestListDuplicatesGroupsSameCodeOnly(t *testing.T) {

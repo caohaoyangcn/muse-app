@@ -88,6 +88,22 @@ func PartForFile(fileName, code string) string {
 	return ""
 }
 
+// WorkIdentity returns the work code and part marker the library groups a
+// multi-part work by: the scraped 番号 when there is one, otherwise the first
+// code recognized in the file name, plus the part that name attaches to it.
+// The part is read off the file name in both cases, so the grouping follows the
+// name the user sees. A bare copy has an empty part (shown as 全集).
+func WorkIdentity(fileName, scrapedCode string) (code, part string) {
+	code = normalizeCode(scrapedCode)
+	if code != "" {
+		return code, PartForFile(fileName, code)
+	}
+	for _, candidate := range ExtractNameCodes(fileName) {
+		return candidate.Code, candidate.Part
+	}
+	return "", ""
+}
+
 // duplicateSignature renders a group's members as a stable string, so a
 // dismissal can be matched against the set it was made for.
 func duplicateSignature(ids []int64) string {

@@ -60,6 +60,17 @@ type Video struct {
 	// code. Once set, the UI presents the favorite under it instead of the file
 	// name, so a messy file name never stands in for the work's identity.
 	JavCode string `json:"javCode"`
+	// CollectionCode is the work code the library groups a multi-part work by:
+	// the authoritative 番号 when the scraper produced one, otherwise the first
+	// code recognized in the file name. Empty when neither exists. Like JavCode
+	// it is a read-model projection, never a column.
+	CollectionCode string `json:"collectionCode"`
+	// CollectionPart is the 上下集 marker the file name attaches to
+	// CollectionCode: a bare number ("1", "2") or a single letter ("A", "B").
+	// Empty for a bare copy, which the UI presents as 全集. Also a read-model
+	// projection read off the file name, so it can never contradict the name
+	// the user sees.
+	CollectionPart string `json:"collectionPart"`
 	// JavTitle is the provider's original title for this favorite
 	// (video_jav.title). Like JavCode it is a read-model projection, never a
 	// column on videos. The UI uses it as the display-name fallback when no

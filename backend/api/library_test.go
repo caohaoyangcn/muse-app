@@ -657,6 +657,47 @@ func TestListVideosWithoutJavServiceLeavesCodeEmpty(t *testing.T) {
 	}
 }
 
+// The grid groups a multi-part work by the identity the read model carries:
+// the scraped 番号 when there is one, otherwise the code the file name spells,
+// plus the part marker that name attaches to it. A bare copy has an empty part
+// and is what the UI shows as 全集.
+func TestListVideosCarriesCollectionIdentity(t *testing.T) {
+	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
+	vr := &memVideoRepo{all: []video.Video{
+		{ID: 1, Path: filepath.Join(t.TempDir(), "abc-123-1.mp4"), FileName: "abc-123-1.mp4", Status: video.StatusAvailable},
+		{ID: 2, Path: filepath.Join(t.TempDir(), "abc-123-2.mp4"), FileName: "abc-123-2.mp4", Status: video.StatusAvailable},
+		{ID: 3, Path: filepath.Join(t.TempDir(), "abc-123.mp4"), FileName: "abc-123.mp4", Status: video.StatusAvailable},
+		{ID: 4, Path: filepath.Join(t.TempDir(), "abc-123-B.mp4"), FileName: "abc-123-B.mp4", Status: video.StatusAvailable},
+		{ID: 5, Path: filepath.Join(t.TempDir(), "holiday-video-1080p.mp4"), FileName: "holiday-video-1080p.mp4", Status: video.StatusAvailable},
+	}}
+	lib := New(video.NewService(vr, nil, t.TempDir(), discard, nil), discard)
+
+	videos, err := lib.ListVideos()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][2]string{
+		"abc-123-1.mp4":           {"ABC-123", "1"},
+		"abc-123-2.mp4":           {"ABC-123", "2"},
+		"abc-123.mp4":             {"ABC-123", ""},
+		"abc-123-B.mp4":           {"ABC-123", "B"},
+		"holiday-video-1080p.mp4": {"", ""},
+	}
+	if len(videos) != len(want) {
+		t.Fatalf("got %d videos, want %d", len(videos), len(want))
+	}
+	for _, v := range videos {
+		expected, ok := want[v.FileName]
+		if !ok {
+			t.Fatalf("unexpected file %q", v.FileName)
+		}
+		if v.CollectionCode != expected[0] || v.CollectionPart != expected[1] {
+			t.Errorf("%s collection = (%q, %q), want (%q, %q)",
+				v.FileName, v.CollectionCode, v.CollectionPart, expected[0], expected[1])
+		}
+	}
+}
+
 // VideosByActor resolves the actor's video ids back into full favorites in the
 // same newest-first shape as ListVideos.
 func TestVideosByActorResolvesObjects(t *testing.T) {
