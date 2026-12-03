@@ -4,6 +4,8 @@ import ActorFilmsView from "../components/ActorFilmsView";
 import AddSourceDialog from "../components/AddSourceDialog";
 import CloudBrowserDialog from "../components/CloudBrowserDialog";
 import ActorIndexView from "../components/ActorIndexView";
+import CollectionPanel from "../components/CollectionPanel";
+import type { CollectionItem } from "../components/CollectionCard";
 import ConfirmDialog from "../components/ConfirmDialog";
 import ContextMenu, { type MenuAction } from "../components/ContextMenu";
 import DropOverlay from "../components/DropOverlay";
@@ -30,7 +32,6 @@ import { invalidate } from "../services/live";
 import { useLiveQuery } from "../hooks/useLiveQuery";
 import type {
   AddVideoResult,
-  CardSize,
   SortDir,
   SortKey,
   Video,
@@ -39,6 +40,7 @@ import type {
   WorkspaceTab,
 } from "../types";
 import { actorTabID, actorTabName } from "../types";
+import { findItemIndex, groupVideos, itemVideos } from "../utils/collections";
 import { baseName } from "../utils/format";
 import {
   collectDiskOptions,
@@ -168,6 +170,14 @@ export default function Library({
   const [addSourceOpen, setAddSourceOpen] = useState(false);
   const [cloudBrowserOpen, setCloudBrowserOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  // The expanded collection card: its key plus the geometry captured when it
+  // opened (the scrim covers the main column, the panel hangs under the card).
+  // Only one panel is open at a time.
+  const [expandedCollection, setExpandedCollection] = useState<{
+    key: string;
+    anchor: { left: number; top: number; bottom: number };
+    scrim: { left: number; top: number; width: number; height: number };
+  } | null>(null);
   // Grid ordering: field + direction, applied in the frontend over whatever
   // list the active view/search produced. Defaults match the backend order
   // (newest added first).
@@ -664,6 +674,53 @@ export default function Library({
     [videos, filters.disks],
   );
   const shownVideos = useMemo(() => filterVideos(sortedVideos, filters), [sortedVideos, filters]);
+  // The grid renders cards, not files: a work split across several visible
+  // files collapses into one collection card. Folding after filtering is what
+  // makes "a filter narrowed it to one episode" show that episode on its own.
+  const shownItems = useMemo(() => groupVideos(shownVideos), [shownVideos]);
+  const focusedItemIndex = useMemo(() => {
+    if (selectedIds.size !== 1) return -1;
+    return findItemIndex(shownItems, [...selectedIds][0]);
+  }, [selectedIds, shownItems]);
+  const focusedItemKey = focusedItemIndex >= 0 ? shownItems[focusedItemIndex].key : null;
+  const expandedItem = useMemo<CollectionItem | null>(() => {
+    if (!expandedCollection) return null;
+    return (
+      shownItems.find(
+        (item): item is CollectionItem =>
+          item.kind === "collection" && item.key === expandedCollection.key,
+      ) ?? null
+    );
+  }, [expandedCollection, shownItems]);
+
+  const closeCollection = useCallback(() => setExpandedCollection(null), []);
+  const toggleCollection = useCallback((item: CollectionItem, anchor: DOMRect) => {
+    setExpandedCollection((current) => {
+      if (current && current.key === item.key) return null;
+      const main = mainRef.current;
+      const rect = main
+        ? main.getBoundingClientRect()
+        : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+      return {
+        key: item.key,
+        anchor: { left: anchor.left, top: anchor.top, bottom: anchor.bottom },
+        scrim: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+      };
+    });
+  }, []);
+
+  // A filter, a re-read or a tab switch can remove the expanded work from the
+  // visible list; the panel must not outlive its card.
+  useEffect(() => {
+    if (expandedCollection && !expandedItem) setExpandedCollection(null);
+  }, [expandedCollection, expandedItem]);
+
+  useEffect(() => {
+    if (!expandedCollection) return;
+    const onResize = () => setExpandedCollection(null);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [expandedCollection]);
 
   /* 侧栏底部那一行：画布上是「D: 已接入 · 4 部未刮削」，那需要磁盘卷接口；
      先用库里已有的两个事实（条数、缺失数）说同一件事，等卷状态进了取数层再换。
@@ -1097,10 +1154,17 @@ export default function Library({
         }
       }
 
-      // Esc — drop the keyboard cursor.
-      if (e.key === "Escape" && selectedIds.size > 0) {
-        e.preventDefault();
-        setSelectedIds(new Set());
+      // Esc — close the expanded collection first, otherwise drop the cursor.
+      if (e.key === "Escape") {
+        if (expandedCollection) {
+          e.preventDefault();
+          closeCollection();
+          return;
+        }
+        if (selectedIds.size > 0) {
+          e.preventDefault();
+          setSelectedIds(new Set());
+        }
         return;
       }
 
@@ -1109,24 +1173,32 @@ export default function Library({
       if (e.altKey || e.ctrlKey || e.metaKey) return;
 
       if (selectedIds.size !== 1) return;
-      const selectedId = [...selectedIds][0];
-      const idx = shownVideos.findIndex((v) => v.id === selectedId);
+      const idx = focusedItemIndex;
       if (idx < 0) return;
-      const current = shownVideos[idx];
-
+      const current = shownItems[idx];
+      if (!current) return;
+      // Enter on a collection opens its panel; a favorite opens its detail.
       if (e.key === "Enter") {
         e.preventDefault();
-        openDetail(current);
+        if (current.kind === "collection") {
+          const card = document.querySelector<HTMLElement>(`[data-collection-key="${current.key}"]`);
+          toggleCollection(current, card ? card.getBoundingClientRect() : new DOMRect());
+        } else {
+          openDetail(current.video);
+        }
         return;
       }
+      // Delete/Space act on one file. A collection has no single file to
+      // remove or edit, so the keys do nothing while its card is focused.
+      if (current.kind === "collection") return;
       if (e.key === "Delete") {
         e.preventDefault();
-        setRemoveTarget(current);
+        setRemoveTarget(current.video);
         return;
       }
       if (e.key === " ") {
         e.preventDefault();
-        setEditVideo(current);
+        setEditVideo(current.video);
         return;
       }
 
@@ -1148,16 +1220,17 @@ export default function Library({
       else return;
 
       e.preventDefault();
-      if (next < 0 || next >= shownVideos.length) return;
-      // Selecting is enough: the paging hook turns to the selected item's page
-      // and the grid/list scrolls it into view, including when it was on a page
-      // that had never been mounted.
-      setSelectedIds(new Set([shownVideos[next].id]));
+      if (next < 0 || next >= shownItems.length) return;
+      // Selecting the item's first file is enough: the paging hook turns to
+      // that item's page, the grid/list scrolls it into view, and the item key
+      // (collection or video) follows from the selected id.
+      setSelectedIds(new Set([itemVideos(shownItems[next])[0].id]));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [
-    selectedIds, shownVideos, view, filter, handleOpen, openDetail, activeTab,
+    selectedIds, shownItems, focusedItemIndex, expandedCollection, closeCollection,
+    toggleCollection, view, filter, handleOpen, openDetail, activeTab,
     menu, filterOpen, removeTarget, editVideo, tabMenu,
   ]);
 
@@ -1383,12 +1456,12 @@ export default function Library({
   }, [libraryKey]);
 
   // Both views (grid/list) share the exact same data and interaction wiring.
-  // `videos` is passed separately: the 最近播放 view renders one instance per
+  // `items` is passed separately: the 最近播放 view renders one instance per
   // age group. Declared after the handlers it references.
   const videoItemProps = {
     memoryKey: libraryKey,
     /* 多选撤销后只剩一个键盘游标；网格与列表共用这一份契约。 */
-    focusedId: selectedIds.size === 1 ? [...selectedIds][0] : null,
+    focusedKey: focusedItemKey,
     onOpen: openDetail,
     onPlay: handleOpen,
     onContextMenu: (e: React.MouseEvent, v: Video) => {
@@ -1396,9 +1469,11 @@ export default function Library({
       setMenu({ x: e.clientX, y: e.clientY, video: v });
     },
     onLike: handleLike,
-    // Card width in px, applied by both the card and the row renderers.
-    /* 密度滑杆撤掉后，列表用自己的固定度量；这里传一个常量保持类型契约。 */
-    cardSize: 220 as CardSize,
+  };
+  const gridItemProps = {
+    ...videoItemProps,
+    expandedKey: expandedCollection?.key ?? null,
+    onToggleCollection: toggleCollection,
   };
 
   // The list's own heading. It is the one piece of the toolbar that says where
@@ -1646,17 +1721,32 @@ export default function Library({
                   title="没有匹配的影片"
                 />
               ) : filter.kind === "recent" ? (
-                <RecentlyPlayedView groups={recentGroups} view={view} {...videoItemProps} />
+                <RecentlyPlayedView groups={recentGroups} view={view} {...gridItemProps} />
               ) : view === "grid" ? (
-                <VideoGrid videos={shownVideos} {...videoItemProps} />
+                <VideoGrid items={shownItems} {...gridItemProps} />
               ) : (
-                <VideoList videos={shownVideos} {...videoItemProps} />
+                <VideoList items={shownItems} {...videoItemProps} />
               )}
             </>
           )}
           </ErrorBoundary>
         </main>
       </div>
+
+      {expandedItem && expandedCollection ? (
+        <CollectionPanel
+          anchor={expandedCollection.anchor}
+          item={expandedItem}
+          onClose={closeCollection}
+          onContextMenu={(e, v) => {
+            e.preventDefault();
+            setMenu({ x: e.clientX, y: e.clientY, video: v });
+          }}
+          onOpen={openDetail}
+          onPlay={handleOpen}
+          scrim={expandedCollection.scrim}
+        />
+      ) : null}
 
       {dragActive && <DropOverlay />}
 

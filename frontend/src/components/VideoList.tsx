@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import type { Video } from "../types";
+import { collectionTotals, type LibraryItem } from "../utils/collections";
 import { usePagedList } from "../hooks/usePagedList";
 import { useRevealInPage } from "../hooks/useRevealInPage";
 import { formatDateTime } from "../utils/datetime";
@@ -23,21 +24,24 @@ const PAGE_SIZE = 50;
  * 时长仍然压在封面上——时长是"要不要点开"的一部分，不该挤占标题宽度。
  *
  * 密度滑杆撤掉之后这里不再按 cardSize 缩放：行的度量只有一套，就是画布上量的这套。
+ *
+ * 合集在列表里是 v1 的降级形态（评审：列表视图 v1 不做行内展开）：一行显示
+ * 第一段，标题旁挂 `合集 · N 集`；要分段请切回网格。
  */
 export default function VideoList({
-  videos,
+  items,
   memoryKey,
-  focusedId,
+  focusedKey,
   onOpen,
   onPlay,
   onContextMenu,
   onLike,
   showLastPlayed = false,
 }: {
-  videos: Video[];
+  items: LibraryItem[];
   memoryKey: string;
   /** 键盘当前落在的那一行；没有批量选择。 */
-  focusedId: number | null;
+  focusedKey: string | null;
   onOpen: (video: Video) => void;
   onPlay: (video: Video) => void;
   onContextMenu: (e: React.MouseEvent, video: Video) => void;
@@ -45,18 +49,20 @@ export default function VideoList({
   /** 最近播放：副行改成「最近播放于 …」。 */
   showLastPlayed?: boolean;
 }) {
-  const revealIndex = focusedId == null ? null : videos.findIndex((v) => v.id === focusedId);
+  const revealIndex = focusedKey == null ? null : items.findIndex((item) => item.key === focusedKey);
   const listRef = useRef<HTMLDivElement | null>(null);
 
   const paging = usePagedList({
-    total: videos.length,
+    total: items.length,
     listKey: memoryKey,
     pageSize: PAGE_SIZE,
     revealIndex: revealIndex != null && revealIndex >= 0 ? revealIndex : null,
   });
   useRevealInPage({
     listRef,
-    items: videos,
+    items: items.map((item) => ({
+      id: item.kind === "video" ? item.video.id : item.members[0].id,
+    })),
     startIndex: paging.startIndex,
     endIndex: paging.endIndex,
     revealIndex: revealIndex != null && revealIndex >= 0 ? revealIndex : null,
@@ -70,21 +76,26 @@ export default function VideoList({
   return (
     <div className="scroll-mt-28" ref={listRef}>
       <div className="flex flex-col gap-1.5">
-        {videos.slice(paging.startIndex, paging.endIndex).map((v) => {
+        {items.slice(paging.startIndex, paging.endIndex).map((item) => {
+          const v = item.kind === "video" ? item.video : item.members[0];
+          const isCollection = item.kind === "collection";
+          const totals = isCollection ? collectionTotals(item.members) : null;
           // A detached volume is not a missing file: the row stays normal and
           // carries only the warning (see VideoCard).
           const offline = v.volumeOffline === true;
           const remote = v.sourceId > 0;
           const sourceOffline = remote && v.sourceOffline === true;
           const missing = !offline && v.status === "missing";
-          const isFocused = focusedId === v.id;
+          const isFocused = focusedKey === item.key;
           const hasThumb = !missing && v.thumbnailPath !== "";
-          const duration = formatDuration(v.durationMs);
+          const duration = formatDuration(totals ? totals.durationMs : v.durationMs);
           // 最近播放的行先报"什么时候看的"——那才是这一页的排序依据。
           const meta = [
             showLastPlayed && v.lastOpenedAt > 0 ? formatDateTime(v.lastOpenedAt) : "",
-            videoResolution(v),
-            formatFileSize(v.fileSize),
+            totals
+              ? [videoResolution(v), formatFileSize(totals.fileSize)].filter(Boolean).join(" · ")
+              : videoResolution(v),
+            totals ? "" : formatFileSize(v.fileSize),
           ]
             .filter(Boolean)
             .join(" · ");
@@ -98,7 +109,7 @@ export default function VideoList({
                 isFocused && "shadow-[inset_0_0_0_2px_var(--accent)]",
               )}
               data-video-id={v.id}
-              key={v.id}
+              key={item.key}
               label={videoDisplayName(v)}
               onClick={() => onOpen(v)}
               onContextMenu={(event) => onContextMenu(event, v)}
@@ -138,6 +149,12 @@ export default function VideoList({
                         {videoDisplayName(v)}
                       </Text>
                     </span>
+                    {isCollection ? (
+                      <Badge
+                        className={cn(compactBadgeClass, "border-transparent bg-[var(--accent)] text-white")}
+                        label={`合集 · ${item.members.length} 集`}
+                      />
+                    ) : null}
                     {v.mosaicRestored ? (
                       <Badge className={compactBadgeClass} label="马赛克破解" variant="purple" />
                     ) : null}
@@ -181,9 +198,10 @@ export default function VideoList({
         onPageChange={turnPage}
         page={paging.page}
         pageCount={paging.pageCount}
-        total={videos.length}
+        total={items.length}
         unit="部"
       />
     </div>
   );
 }
+

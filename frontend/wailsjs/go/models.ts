@@ -824,6 +824,8 @@ export namespace video {
 	    title: string;
 	    notes: string;
 	    javCode: string;
+	    collectionCode: string;
+	    collectionPart: string;
 	    javTitle: string;
 	    javTitleZh: string;
 	    actors: string[];
@@ -874,6 +876,8 @@ export namespace video {
 	        this.title = source["title"];
 	        this.notes = source["notes"];
 	        this.javCode = source["javCode"];
+	        this.collectionCode = source["collectionCode"];
+	        this.collectionPart = source["collectionPart"];
 	        this.javTitle = source["javTitle"];
 	        this.javTitleZh = source["javTitleZh"];
 	        this.actors = source["actors"];

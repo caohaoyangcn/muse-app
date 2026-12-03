@@ -34,6 +34,8 @@ interface Seed {
   remote?: boolean;
   notes?: string;
   customTitle?: string;
+  /** 分集标记; two seeds sharing a code become one collection card. */
+  part?: string;
 }
 
 const SEEDS: Seed[] = [
@@ -230,6 +232,30 @@ const SEEDS: Seed[] = [
     sizeGb: 6.2,
     hoursAgo: 360,
   },
+  // One multi-part work: the same 番号 across two files. The grid must fold it
+  // into a single stacked card and the panel must list both parts.
+  {
+    code: "MUSE-130",
+    title: "夏色の記憶",
+    titleZh: "夏色的记忆",
+    actors: ["水野あかり"],
+    tags: ["多段作品", "剧情"],
+    minutes: 126,
+    sizeGb: 6.4,
+    hoursAgo: 12,
+    part: "1",
+  },
+  {
+    code: "MUSE-130",
+    title: "夏色の記憶",
+    titleZh: "夏色的记忆",
+    actors: ["水野あかり"],
+    tags: ["多段作品", "剧情"],
+    minutes: 122,
+    sizeGb: 5.9,
+    hoursAgo: 12,
+    part: "2",
+  },
 ];
 
 /** The studio follows the code prefix, so the detail page and the card agree. */
@@ -277,6 +303,8 @@ function makeVideo(seed: Seed, index: number): Video {
     title: seed.customTitle ?? "",
     notes: seed.notes ?? "",
     javCode: seed.code,
+    collectionCode: seed.code,
+    collectionPart: seed.part ?? "",
     javTitle: seed.title,
     javTitleZh: seed.titleZh,
     actors: seed.actors,

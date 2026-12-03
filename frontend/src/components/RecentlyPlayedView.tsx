@@ -1,16 +1,20 @@
 import type { ComponentProps } from "react";
 import type { ViewMode } from "../types";
+import { groupVideos } from "../utils/collections";
 import type { RecentPlayedGroup } from "../utils/recent";
 import VideoGrid from "./VideoGrid";
 import VideoList from "./VideoList";
 
-type VideoItemProps = Omit<ComponentProps<typeof VideoList>, "videos">;
+type VideoItemProps = Omit<ComponentProps<typeof VideoGrid>, "items">;
 
 /**
  * The 最近播放 history, split into age groups. Each group renders the same
  * grid/list the library uses, so opening, playing, selecting, dragging and the
  * context menu behave identically; only the data set differs. Empty groups are
  * dropped by groupRecentlyPlayed, so a heading is never shown with zero rows.
+ *
+ * Groups are folded into cards the same way the library folds them: an episode
+ * set watched together stays one collection inside its age group.
  */
 export default function RecentlyPlayedView({
   groups,
@@ -34,15 +38,15 @@ export default function RecentlyPlayedView({
           {view === "grid" ? (
             <VideoGrid
               {...itemProps}
+              items={groupVideos(group.videos)}
               memoryKey={`${memoryKey}:${group.key}`}
-              videos={group.videos}
             />
           ) : (
             <VideoList
               {...itemProps}
+              items={groupVideos(group.videos)}
               showLastPlayed
               memoryKey={`${memoryKey}:${group.key}`}
-              videos={group.videos}
             />
           )}
         </section>

@@ -4,12 +4,15 @@ import { invalidate } from "../services/live";
 import type { ActorProfile, SortDir, SortKey, Video, ViewMode } from "../types";
 import { actorAvatarURL, actorProfileMeta as profileMeta } from "../utils/format";
 import { compareLastOpened } from "../utils/sortVideos";
+import { groupVideos } from "../utils/collections";
 import { readViewMode, writeViewMode } from "../utils/viewPrefs";
 import SearchBar from "./SearchBar";
 import { SortAndView } from "./LibraryToolbar";
 import { Avatar, EmptyState, Spinner, Toolbar } from "../ui/astryx";
 import { Button } from "../ui/button";
 import { Icon } from "../ui/icon";
+import CollectionPanel from "./CollectionPanel";
+import type { CollectionItem } from "./CollectionCard";
 import VideoGrid from "./VideoGrid";
 import VideoList from "./VideoList";
 import { useActorFilms } from "../views/actors/useActorFilms";
@@ -84,15 +87,52 @@ export default function ActorFilmsView({
 
   // A different actor, keyword or sort is a different paged list.
   const listKey = `desktop:actor:${name}:${keyword.trim()}:${sortBy}:${sortDir}`;
+  const items = useMemo(() => groupVideos(sortedVideos), [sortedVideos]);
+  const [expanded, setExpanded] = useState<{
+    key: string;
+    anchor: { left: number; top: number; bottom: number };
+    scrim: { left: number; top: number; width: number; height: number };
+  } | null>(null);
+  const expandedItem = useMemo<CollectionItem | null>(() => {
+    if (!expanded) return null;
+    return (
+      items.find(
+        (item): item is CollectionItem => item.kind === "collection" && item.key === expanded.key,
+      ) ?? null
+    );
+  }, [expanded, items]);
+  const closeCollection = useCallback(() => setExpanded(null), []);
+  const toggleCollection = useCallback((item: CollectionItem, anchor: DOMRect) => {
+    setExpanded((current) => {
+      if (current && current.key === item.key) return null;
+      const main = document.querySelector("main");
+      const rect = main
+        ? main.getBoundingClientRect()
+        : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+      return {
+        key: item.key,
+        anchor: { left: anchor.left, top: anchor.top, bottom: anchor.bottom },
+        scrim: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+      };
+    });
+  }, []);
+  useEffect(() => {
+    if (expanded && !expandedItem) setExpanded(null);
+  }, [expanded, expandedItem]);
   const videoListProps = {
-    videos: sortedVideos,
+    items,
     memoryKey: listKey,
     /* 这一页没有键盘游标，也不需要批量选择。 */
-    focusedId: null,
+    focusedKey: null,
     onOpen,
     onPlay,
     onContextMenu,
     onLike: handleLike,
+  };
+  const gridItemProps = {
+    ...videoListProps,
+    expandedKey: expanded?.key ?? null,
+    onToggleCollection: toggleCollection,
   };
 
   // A new filter or sort starts at the top of the list instead of at the
@@ -166,9 +206,21 @@ export default function ActorFilmsView({
               view={view}
             />
           </div>
-          {view === "grid" ? <VideoGrid {...videoListProps} /> : <VideoList {...videoListProps} />}
+          {view === "grid" ? <VideoGrid {...gridItemProps} /> : <VideoList {...videoListProps} />}
         </>
       )}
+
+      {expandedItem && expanded ? (
+        <CollectionPanel
+          anchor={expanded.anchor}
+          item={expandedItem}
+          onClose={closeCollection}
+          onContextMenu={onContextMenu}
+          onOpen={onOpen}
+          onPlay={onPlay}
+          scrim={expanded.scrim}
+        />
+      ) : null}
     </div>
   );
 }
