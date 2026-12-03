@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SortDir, SortKey, Video, ViewMode } from "../../types";
 import { collectDiskOptions } from "../../utils/diskFilter";
 import { compareLastOpened } from "../../utils/sortVideos";
+import { groupVideos, type LibraryItem } from "../../utils/collections";
 import { client } from "../../services/web";
 import { useLiveQuery } from "../../hooks/useLiveQuery";
 import { cn } from "../../lib/utils";
@@ -34,6 +35,7 @@ import {
 } from "../prefs";
 import { FilterSheet } from "./FilterSheet";
 import { SortSheet } from "./SortSheet";
+import { CollectionSheet } from "./CollectionSheet";
 import { SORT_LABELS, defaultSortDir } from "../../utils/sortOptions";
 import { VideoGrid, VideoList } from "./VideoGrid";
 import type { VideoMenuActions } from "../videoMenu";
@@ -149,6 +151,20 @@ export function LibraryView({
     [baseVideos, filters.disks],
   );
   const shown = useMemo(() => filterVideos(sorted, filters), [sorted, filters]);
+  // The phone wall renders cards too: a work split across several visible
+  // files is one collection, and a filter that narrowed it to one episode
+  // leaves that episode on its own.
+  const shownItems = useMemo(() => groupVideos(shown), [shown]);
+  const [openCollection, setOpenCollection] = useState<
+    Extract<LibraryItem, { kind: "collection" }> | null
+  >(null);
+  // A refresh or a filter change can take the work off screen; the sheet must
+  // not outlive its card.
+  useEffect(() => {
+    if (openCollection && !shownItems.some((item) => item.key === openCollection.key)) {
+      setOpenCollection(null);
+    }
+  }, [openCollection, shownItems]);
   const count = filterCount(filters);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   // A new filter, sort or keyword is a different list and starts at its top.
@@ -296,23 +312,31 @@ export function LibraryView({
         ) : viewMode === "grid" ? (
           <VideoGrid
             actions={actions}
+            items={shownItems}
             memoryKey={listKey}
             onMenuOpenChange={onMenuOpenChange}
             onOpen={onOpenVideo}
+            onOpenCollection={setOpenCollection}
             openMenuId={openMenuId}
-            videos={shown}
           />
         ) : (
           <VideoList
             actions={actions}
+            items={shownItems}
             memoryKey={listKey}
             onMenuOpenChange={onMenuOpenChange}
             onOpen={onOpenVideo}
+            onOpenCollection={setOpenCollection}
             openMenuId={openMenuId}
-            videos={shown}
           />
         )}
       </div>
+
+      <CollectionSheet
+        item={openCollection}
+        onClose={() => setOpenCollection(null)}
+        onOpen={onOpenVideo}
+      />
 
       <FilterSheet
         actors={actorOptions}

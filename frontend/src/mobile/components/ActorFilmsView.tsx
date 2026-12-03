@@ -1,8 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { Video } from "../../types";
 import { actorAvatarURL, actorProfileMeta } from "../../utils/format";
+import { groupVideos, type LibraryItem } from "../../utils/collections";
 import { Icon } from "../../ui/icon";
+import { CollectionSheet } from "./CollectionSheet";
 import { VideoGrid } from "./VideoGrid";
 import type { VideoMenuActions } from "../videoMenu";
 import { useActorFilms } from "../../views/actors/useActorFilms";
@@ -39,6 +41,15 @@ export function ActorFilmsView({
     error,
     reload,
   } = useActorFilms(name);
+  const items = useMemo(() => groupVideos(shown), [shown]);
+  const [openCollection, setOpenCollection] = useState<
+    Extract<LibraryItem, { kind: "collection" }> | null
+  >(null);
+  useEffect(() => {
+    if (openCollection && !items.some((item) => item.key === openCollection.key)) {
+      setOpenCollection(null);
+    }
+  }, [openCollection, items]);
 
   // A new keyword is a new paged list and starts at the top; the first render
   // is skipped so a history restore is not overridden.
@@ -105,14 +116,21 @@ export function ActorFilmsView({
         ) : (
           <VideoGrid
             actions={actions}
+            items={items}
             memoryKey={`actor:${name}:${filter}`}
             onMenuOpenChange={onMenuOpenChange}
             onOpen={onOpenVideo}
+            onOpenCollection={setOpenCollection}
             openMenuId={openMenuId}
-            videos={shown}
           />
         )}
       </div>
+
+      <CollectionSheet
+        item={openCollection}
+        onClose={() => setOpenCollection(null)}
+        onOpen={onOpenVideo}
+      />
     </div>
   );
 }

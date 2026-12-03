@@ -1,6 +1,8 @@
 import { useRef } from "react";
 
 import type { Video } from "../../types";
+import type { LibraryItem } from "../../utils/collections";
+import { collectionTotals } from "../../utils/collections";
 import {
   AspectRatio,
   Badge,
@@ -14,6 +16,7 @@ import { CoverImage } from "../../ui/cover";
 import { Icon } from "../../ui/icon";
 import { Pagination } from "../../ui/pagination";
 import { coverURL } from "../../services/web";
+import { cn } from "../../lib/utils";
 import { usePagedList } from "../../hooks/usePagedList";
 import { formatDuration, formatFileSize } from "../../utils/format";
 import { videoMeta, videoName } from "../videoDisplay";
@@ -103,21 +106,23 @@ function OverlayMeta({ v }: { v: Video }) {
  * the current list so a return from a detail screen keeps the page.
  */
 export function VideoGrid({
-  videos,
+  items,
   memoryKey,
   onOpen,
+  onOpenCollection,
   actions,
   openMenuId,
   onMenuOpenChange,
 }: {
-  videos: Video[];
+  items: LibraryItem[];
   memoryKey: string;
   onOpen: (v: Video) => void;
+  onOpenCollection: (item: Extract<LibraryItem, { kind: "collection" }>) => void;
   actions: VideoMenuActions;
   openMenuId: number | null;
   onMenuOpenChange: (video: Video, open: boolean) => void;
 }) {
-  const paging = usePagedList({ total: videos.length, listKey: memoryKey, pageSize: PAGE_SIZE });
+  const paging = usePagedList({ total: items.length, listKey: memoryKey, pageSize: PAGE_SIZE });
   const listRef = useRef<HTMLDivElement | null>(null);
   const turnPage = (next: number) => {
     paging.goToPage(next);
@@ -127,47 +132,51 @@ export function VideoGrid({
   return (
     <div ref={listRef}>
       <Grid columns={{ minWidth: MIN_POSTER_PX, max: MAX_COLUMNS }} gap={2}>
-        {videos.slice(paging.startIndex, paging.endIndex).map((v) => (
-          <ClickableCard
-            // `isolate` keeps the card's own stacking context: the z-20 menu
-            // trigger must stay above the artwork, yet must not paint over the
-            // sticky pager of the next row's cards (the pager is z-6 in the
-            // same scroll pane).
-            className="relative isolate overflow-hidden border border-white/[0.07] bg-[#101013]"
-            key={v.id}
-            label={videoName(v)}
-            onClick={() => onOpen(v)}
-            padding={0}
-            variant="transparent"
-          >
-            <AspectRatio ratio={POSTER_RATIO}>
-              <div className="relative size-full">
-                <Thumb v={v} />
-                <StatusBadges v={v} />
-                <OverlayMeta v={v} />
-              </div>
-            </AspectRatio>
-            <div
-              className="absolute right-2 top-2 z-20 rounded-full bg-black/55"
-              onClick={(event) => event.stopPropagation()}
+        {items.slice(paging.startIndex, paging.endIndex).map((item) =>
+          item.kind === "collection" ? (
+            <CollectionPoster item={item} key={item.key} onOpen={onOpenCollection} />
+          ) : (
+            <ClickableCard
+              // `isolate` keeps the card's own stacking context: the z-20 menu
+              // trigger must stay above the artwork, yet must not paint over the
+              // sticky pager of the next row's cards (the pager is z-6 in the
+              // same scroll pane).
+              className="relative isolate overflow-hidden border border-white/[0.07] bg-[#101013]"
+              key={item.key}
+              label={videoName(item.video)}
+              onClick={() => onOpen(item.video)}
+              padding={0}
+              variant="transparent"
             >
-              <MoreMenu
-                icon={<Icon className="size-4 text-white" name="more-horizontal" />}
-                isMenuOpen={openMenuId === v.id}
-                items={videoMenuItems(v, actions)}
-                label="更多操作"
-                onOpenChange={(open) => onMenuOpenChange(v, open)}
-                presentation="bottom-sheet"
-                size="sm"
-              />
-            </div>
-          </ClickableCard>
-        ))}
+              <AspectRatio ratio={POSTER_RATIO}>
+                <div className="relative size-full">
+                  <Thumb v={item.video} />
+                  <StatusBadges v={item.video} />
+                  <OverlayMeta v={item.video} />
+                </div>
+              </AspectRatio>
+              <div
+                className="absolute right-2 top-2 z-20 rounded-full bg-black/55"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <MoreMenu
+                  icon={<Icon className="size-4 text-white" name="more-horizontal" />}
+                  isMenuOpen={openMenuId === item.video.id}
+                  items={videoMenuItems(item.video, actions)}
+                  label="更多操作"
+                  onOpenChange={(open) => onMenuOpenChange(item.video, open)}
+                  presentation="bottom-sheet"
+                  size="sm"
+                />
+              </div>
+            </ClickableCard>
+          ),
+        )}
       </Grid>
       <Pagination
         page={paging.page}
         pageCount={paging.pageCount}
-        total={videos.length}
+        total={items.length}
         unit="部"
         onPageChange={turnPage}
       />
@@ -175,24 +184,80 @@ export function VideoGrid({
   );
 }
 
+/**
+ * A multi-part work on the phone wall (canvas `合集 · 05 · 移动 · 默认（叠层卡）`).
+ *
+ * Same pile as the desktop card, scaled to a 173px poster: two edges behind a
+ * cover inset by 20px, the count badge over the artwork, and work-level totals
+ * in the caption. Tapping opens the bottom sheet instead of a favorite.
+ */
+function CollectionPoster({
+  item,
+  onOpen,
+}: {
+  item: Extract<LibraryItem, { kind: "collection" }>;
+  onOpen: (item: Extract<LibraryItem, { kind: "collection" }>) => void;
+}) {
+  const first = item.members[0];
+  const totals = collectionTotals(item.members);
+  const meta = [`${item.members.length} 集`, formatDuration(totals.durationMs)]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <ClickableCard
+      className="relative isolate overflow-hidden border border-white/[0.07] bg-[#101013]"
+      label={`合集 ${item.code}，${item.members.length} 集`}
+      onClick={() => onOpen(item)}
+      padding={0}
+      variant="transparent"
+    >
+      <div className="relative w-full" style={{ aspectRatio: String(POSTER_RATIO) }}>
+        <span aria-hidden="true" className="absolute right-0 top-0 h-[calc(100%-10px)] w-[calc(100%-20px)] rounded-[8px] bg-[#55555F]" />
+        <span aria-hidden="true" className="absolute right-[10px] top-[10px] h-[calc(100%-10px)] w-[calc(100%-20px)] rounded-[8px] bg-[#3F3F49]" />
+        <span className="absolute bottom-0 left-0 top-[20px] w-[calc(100%-20px)] overflow-hidden rounded-[6px]">
+          <CoverImage className="size-full" src={coverURL(first)} variant="landscape" />
+          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/70 to-transparent px-2.5 pb-2.5 pt-10">
+            <div className="text-[13px] font-semibold leading-[1.25] text-white [text-shadow:0_1px_8px_rgba(0,0,0,0.55)]">
+              <Text color="inherit" maxLines={2} type="inherit">
+                {videoName(first)}
+              </Text>
+            </div>
+            <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[10.5px] leading-none text-white/65">
+              <span className="truncate">{meta}</span>
+            </div>
+          </div>
+        </span>
+        <span className="absolute left-2 top-2 z-10">
+          <Badge
+            className="border-transparent bg-[var(--accent)] text-white"
+            label={`合集 · ${item.members.length} 集`}
+          />
+        </span>
+      </div>
+    </ClickableCard>
+  );
+}
+
 /** The compact list, paged the same way as the wall. One line of title per row
  *  keeps the rows scannable when a page is mostly long translated names. */
 export function VideoList({
-  videos,
+  items,
   memoryKey,
   onOpen,
+  onOpenCollection,
   actions,
   openMenuId,
   onMenuOpenChange,
 }: {
-  videos: Video[];
+  items: LibraryItem[];
   memoryKey: string;
   onOpen: (v: Video) => void;
+  onOpenCollection: (item: Extract<LibraryItem, { kind: "collection" }>) => void;
   actions: VideoMenuActions;
   openMenuId: number | null;
   onMenuOpenChange: (video: Video, open: boolean) => void;
 }) {
-  const paging = usePagedList({ total: videos.length, listKey: memoryKey, pageSize: PAGE_SIZE });
+  const paging = usePagedList({ total: items.length, listKey: memoryKey, pageSize: PAGE_SIZE });
   const listRef = useRef<HTMLDivElement | null>(null);
   const turnPage = (next: number) => {
     paging.goToPage(next);
@@ -202,14 +267,27 @@ export function VideoList({
   return (
     <div ref={listRef}>
       <div className="flex flex-col gap-2">
-        {videos.slice(paging.startIndex, paging.endIndex).map((v) => {
-          const meta = v.status === "missing" && !v.volumeOffline ? "找不到文件" : videoMeta(v);
+        {items.slice(paging.startIndex, paging.endIndex).map((item) => {
+          const collection = item.kind === "collection" ? item : null;
+          const v = item.kind === "collection" ? item.members[0] : item.video;
+          const totals = collection ? collectionTotals(collection.members) : null;
+          const meta = totals
+            ? [
+                `${item.kind === "collection" ? item.members.length : 0} 集`,
+                formatDuration(totals.durationMs),
+                formatFileSize(totals.fileSize),
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : v.status === "missing" && !v.volumeOffline
+              ? "找不到文件"
+              : videoMeta(v);
           return (
             <ClickableCard
               className="rounded-[var(--radius)] border border-white/[0.07] bg-[var(--card)]/55"
-              key={v.id}
+              key={item.key}
               label={videoName(v)}
-              onClick={() => onOpen(v)}
+              onClick={() => (collection ? onOpenCollection(collection) : onOpen(v))}
               padding={0}
               variant="transparent"
             >
@@ -219,8 +297,16 @@ export function VideoList({
                   <StatusBadges v={v} />
                 </span>
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="min-w-0 text-sm font-medium">
-                    <Text color="inherit" maxLines={1} type="inherit">{videoName(v)}</Text>
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="min-w-0 text-sm font-medium">
+                      <Text color="inherit" maxLines={1} type="inherit">{videoName(v)}</Text>
+                    </span>
+                    {collection ? (
+                      <Badge
+                        className={cn(compactBadgeClass, "border-transparent bg-[var(--accent)] text-white")}
+                        label={`合集 · ${collection.members.length} 集`}
+                      />
+                    ) : null}
                   </span>
                   <span className="mt-1 flex h-4 min-w-0 items-center gap-1 text-[11px] text-[var(--muted)]">
                     <span className="truncate">{meta}</span>
@@ -235,20 +321,22 @@ export function VideoList({
                       {v.likeCount}
                     </span>
                   ) : null}
-                  <div
-                    className="inline-flex shrink-0"
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    <MoreMenu
-                      icon={<Icon className="size-4 text-[var(--muted)]" name="more-horizontal" />}
-                      isMenuOpen={openMenuId === v.id}
-                      items={videoMenuItems(v, actions)}
-                      label="更多操作"
-                      onOpenChange={(open) => onMenuOpenChange(v, open)}
-                      presentation="bottom-sheet"
-                      size="sm"
-                    />
-                  </div>
+                  {collection ? null : (
+                    <div
+                      className="inline-flex shrink-0"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <MoreMenu
+                        icon={<Icon className="size-4 text-[var(--muted)]" name="more-horizontal" />}
+                        isMenuOpen={openMenuId === v.id}
+                        items={videoMenuItems(v, actions)}
+                        label="更多操作"
+                        onOpenChange={(open) => onMenuOpenChange(v, open)}
+                        presentation="bottom-sheet"
+                        size="sm"
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
             </ClickableCard>
@@ -258,7 +346,7 @@ export function VideoList({
       <Pagination
         page={paging.page}
         pageCount={paging.pageCount}
-        total={videos.length}
+        total={items.length}
         unit="部"
         onPageChange={turnPage}
       />
