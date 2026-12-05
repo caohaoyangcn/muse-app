@@ -69,6 +69,10 @@
 「`createBoard()` 建在活动页」这个坑写在 [`penpot-boards.md`](penpot-boards.md)。
 页上 `23 + 8 = 31` 块板，重叠自检返回空数组。
 
+> 2026-12-05 修正：这批板第一次落成时**全部渲染成一片纯色矩形**——子元素写的是板内偏移，
+> 而 `shape.x/y` 是页面绝对坐标，于是全被 `clipContent` 裁掉。已按 `penpot-boards.md` §5.1
+> 修正，8 块板几何 `outsideBoard === 0`，导出 PNG 像素统计通过。此前"核对通过"的结论作废。
+
 **设计预览**：`npm run dev:design` + 真实 Chrome（桌面 1440×900 / 移动 390×844）：
 
 | 检查 | 结果 |

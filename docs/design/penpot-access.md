@@ -93,6 +93,22 @@
   作用于 `penpot.currentPage`。脚本里先 `await penpot.openPage(page)`，再校验
   `penpot.currentPage.name`。踩过一次：8 块板被建到了收藏库页，正确页上永远读不到，
   看起来像"写入被回滚"（实际是写到了别处）。
+- **`shape.x/y` 是页面绝对坐标，不是相对父板的坐标**：把 `appendChild()` 进板里的元素按"板内偏移"
+  写 `x/y`（0…1440 这种），元素会落到板外几十万像素处，被 `clipContent` 裁掉——**整块板渲染成一片
+  纯色矩形**，但元素计数、填充、字体全都"正常"，只有导出 PNG 才看得出来（2026-12 精彩时刻 8 块板
+  全中，见 [`changes/highlight-gallery/penpot-boards.md`](changes/highlight-gallery/penpot-boards.md) §5）。
+  建板时若用的是 `b.x = ox; b.y = oy`（绝对摆位），子元素必须同样加偏移：
+
+  ```js
+  for (const child of b.children) {
+    if (child.x >= bx - 1 && child.y >= by - 1) continue; // 已是绝对坐标，别重复加
+    child.x = bx + child.x;
+    child.y = by + child.y;
+  }
+  ```
+
+  验收不能只数元素：`children.every(inBoardBounds)` 必须全真，并单板导出 PNG 看像素（纯色板的
+  `distinctColors` 只有 1）。
 - **字体用 `font.applyToText(t, variant)`**：`t.font = …` 会报 "object is not extensible"；
   `fontSize` / `lineHeight` 都是字符串。
 - `fills` 只接受 `#RRGGBB`，透明度用独立字段 `fillOpacity`；`rgba(...)` 与 8 位 hex 都会被拒。
