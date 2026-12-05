@@ -63,7 +63,25 @@
 2. 是否要在聚合视图里直接新增/删除精彩时刻（现在只有详情页有写入口）？
 3. 演员/标签分段的顺序与收藏库一致（演员在前），落入画布时需确认。
 
-## 7. 实现记录（2026-12-05）
+## 7. 渲染验证（2026-12-05）
+
+用 `npm run dev:design` 起设计预览，在真实 Chrome 中跑了一遍（桌面 1440×900 / 移动 390×844）：
+
+| 检查 | 结果 |
+|---|---|
+| 侧栏 / 抽屉入口 | 都有，位置在「全部收藏」之后 |
+| 默认渲染 | 4 张卡片、4 个角落徽标（循环 N 秒 / 截图）、4 个「打开正片」 |
+| 类型分段 | 「截图」把 4 条筛到 3 条 |
+| 关键字搜索 | `AURA` 筛到 1 条 |
+| 预览弹窗 | 打开正常，含「查看详情」与「打开正片」 |
+| 筛选面板 | 只有「演员」「标签」两段，无「硬盘」 |
+| 裂图 | 无 |
+
+> 一个不明显的坑：Astryx `ClickableCard` 在卡片 div 里放的是一个 **1×1 的隐藏按钮**，
+> 圆心落在圆角外侧；自动化点那个按钮会被外层 grid 拦住。拍图/脚本要点击卡片本体
+> （`.astryx-clickable-card`），不要点它的可访问名按钮。
+
+## 8. 实现记录（2026-12-05）
 
 - 后端：`video.VideoRepository.ListReadyHighlights`（JOIN videos 过滤 `deleted_at`、跳过
   `media_path` 为空的行）、`video.Service.ListReadyHighlights`、`api.Library.ListHighlights`
@@ -77,3 +95,5 @@
   避免 `<video>` 拿到 GIF 字节后黑屏；`highlightTime.test.ts` 钉住该规则。
 - 校验：`go test ./...`、`go test -tags integration ./backend/server`、`golangci-lint run ./...`、
   `npm run lint`、`npm test`（158 条全绿）、`npm run build:all`（重建 `backend/server/webui/`）。
+- 设计预览：mock 数据新增一条 `.gif` 命名的循环片段（预览服务器现在也响应 `/highlights/*`），
+  `capture-design.mjs` 增加 `27-highlights` 与 `28-mobile-highlights` 两张截图的步骤。
