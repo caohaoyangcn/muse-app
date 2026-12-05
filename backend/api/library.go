@@ -1546,27 +1546,23 @@ func (l *Library) ListHighlights() ([]HighlightItem, error) {
 	if len(highlights) == 0 {
 		return []HighlightItem{}, nil
 	}
-	videos, err := l.videos.List()
-	if err != nil {
-		return nil, err
-	}
-	byID := make(map[int64]video.Video, len(videos))
-	for _, v := range videos {
-		byID[v.ID] = v
-	}
+	// Read only the favorites that actually own a highlight: the gallery is a
+	// view of a few rows, not of the whole library, and the library read model
+	// gets expensive on a large collection.
 	model := l.loadVideoReadModel()
-	enriched := make(map[int64]video.Video)
+	videos := make(map[int64]video.Video, 8)
 	out := make([]HighlightItem, 0, len(highlights))
 	for _, h := range highlights {
-		v, ok := enriched[h.VideoID]
+		v, ok := videos[h.VideoID]
 		if !ok {
-			raw, exists := byID[h.VideoID]
-			if !exists {
+			owner, err := l.videos.Get(h.VideoID)
+			if err != nil {
+				// The favorite was trashed or removed between the two reads.
 				continue
 			}
-			model.apply(&raw)
-			enriched[h.VideoID] = raw
-			v = raw
+			v = *owner
+			model.apply(&v)
+			videos[h.VideoID] = v
 		}
 		out = append(out, HighlightItem{Highlight: h, Video: v})
 	}

@@ -364,7 +364,11 @@ export function HighlightsGalleryView({
                   className="shrink-0 gap-1"
                   disabled={openedUnavailable !== undefined}
                   icon={<Icon className="size-3.5" name="play" />}
-                  onClick={() => onPlay(opened.video)}
+                  onClick={() => {
+                    const target = opened.video;
+                    setPreview(null);
+                    onPlay(target);
+                  }}
                   size="sm"
                   variant="primary"
                 >

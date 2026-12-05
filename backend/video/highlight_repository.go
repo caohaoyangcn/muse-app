@@ -76,14 +76,15 @@ func (r *sqliteRepository) ListHighlights(videoID int64) ([]Highlight, error) {
 // ListReadyHighlights returns every finished 精彩时刻 belonging to an active
 // (non-trashed) favorite, newest first. Trashed/archived favorites keep their
 // highlight rows on disk so restoring brings them back, so the gallery filter
-// excludes them here.
+// excludes them here. A row without a media path has nothing to show and is
+// left out too.
 func (r *sqliteRepository) ListReadyHighlights() ([]Highlight, error) {
 	return r.queryHighlightList(`
 		SELECT h.id, h.video_id, h.kind, h.start_ms, h.end_ms, h.media_path,
 		       h.status, h.error, h.interruptions, h.created_at, h.updated_at, h.finished_at
 		FROM video_highlights h
 		INNER JOIN videos v ON v.id = h.video_id
-		WHERE h.status = ? AND v.deleted_at IS NULL
+		WHERE h.status = ? AND h.media_path <> '' AND v.deleted_at IS NULL
 		ORDER BY COALESCE(NULLIF(h.finished_at, 0), NULLIF(h.updated_at, 0), h.created_at) DESC, h.id DESC`,
 		HighlightStatusReady)
 }

@@ -383,7 +383,11 @@ export default function HighlightsGalleryView({
                 <Button
                   disabled={openedUnavailable !== undefined}
                   icon={<Icon className="size-3.5" name="play" />}
-                  onClick={() => onPlay(opened.video)}
+                  onClick={() => {
+                    const target = opened.video;
+                    setPreview(null);
+                    onPlay(target);
+                  }}
                   size="sm"
                   title={openedUnavailable ? `${openedUnavailable}，无法播放正片` : "立即打开正片"}
                   variant="primary"
