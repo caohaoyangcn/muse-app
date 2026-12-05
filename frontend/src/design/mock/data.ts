@@ -552,9 +552,9 @@ export const BACKGROUND: BackgroundTasks = {
 } as BackgroundTasks;
 
 /**
- * 详情页「精彩时刻」。预览里给两部片各配两行已完成的结果，这样截图/循环视频
- * 两种卡片、时间戳和「重新生成」都能渲染出来；媒体路径走预览服务器的
- * /covers/* 兜底图，不依赖任何真实文件。
+ * 详情页「精彩时刻」，也是侧栏 / 移动端「精彩时刻」聚合视图的预览数据源。预览里给两部片
+ * 各配几行已完成的结果，这样截图/循环片段两种卡片、时间戳和「重新生成」都能渲染出来；
+ * 媒体路径走预览服务器的兜底图，不依赖任何真实文件。
  */
 export const HIGHLIGHTS: Record<number, Highlight[]> = {
   1: [
@@ -585,6 +585,21 @@ export const HIGHLIGHTS: Record<number, Highlight[]> = {
       createdAt: NOW - 2 * HOUR,
       updatedAt: NOW - 2 * HOUR + 9_000,
       finishedAt: NOW - 2 * HOUR + 9_000,
+    },
+    {
+      id: 9104,
+      videoId: 1,
+      kind: "range",
+      startMs: 1_200_000,
+      endMs: 1_208_000,
+      // MP4 之前遗留的片段命名：聚合视图据此走 <img> 分支，预览里不需要真视频。
+      mediaPath: "highlights/h-muse-101-3.gif",
+      status: "ready",
+      error: "",
+      interruptions: 0,
+      createdAt: NOW - 90 * 60_000,
+      updatedAt: NOW - 90 * 60_000 + 6_000,
+      finishedAt: NOW - 90 * 60_000 + 6_000,
     },
   ],
   2: [

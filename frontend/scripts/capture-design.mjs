@@ -133,6 +133,7 @@ async function captureMobile(browser) {
   }
 
   await nav("", "22-mobile-navigation");
+  await nav("精彩时刻", "28-mobile-highlights");
   await nav("演员", "24-mobile-actors");
   await nav("归档与回收站", "25-mobile-trash");
 }
@@ -225,6 +226,7 @@ async function main() {
   {
     const page = await fresh(browser);
     const steps = [
+      ["精彩时刻", "27-highlights"],
       ["最近播放", "08-recently-played"],
       ["演员", "09-actors"],
       ["刮削任务", "10-scrape-tasks"],

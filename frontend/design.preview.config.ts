@@ -94,7 +94,7 @@ function mockArtwork(): Plugin {
       server.middlewares.use((req, res, next) => {
         const url = req.url ?? "";
         const match = url.match(
-          /^\/(thumbnails|covers|avatars)\/([^/?]+)\.(?:jpg|jpeg|png|webp)(?:\?.*)?$/i,
+          /^\/(thumbnails|covers|highlights|avatars)\/([^/?]+)\.(?:jpg|jpeg|png|webp|gif)(?:\?.*)?$/i,
         );
         if (!match) {
           next();
