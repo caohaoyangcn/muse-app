@@ -6,6 +6,8 @@ export type Video = video.Video;
 export type AddVideoResult = video.AddVideoResult;
 /** 一条精彩时刻：时刻截图或时间段循环 GIF，含排队/生成中/完成/失败状态。 */
 export type Highlight = video.Highlight;
+/** 聚合精彩时刻视图的一条记录：已生成的截图/循环片段及其所属影片。 */
+export type HighlightItem = Omit<api.HighlightItem, "convertValues">;
 /**
  * 尚未保存的预览：弹窗据此展示真实生成的图，用户确认后才落库。
  * 带着生成时的请求（startMs / endMs），所以「这张图是不是当前输入的那一张」是可判定的。
@@ -74,6 +76,7 @@ export const STATUS_MISSING: VideoStatus = "missing";
 // is not a filter — it opens as its own workspace tab.
 export type ViewFilter =
   | { kind: "all" }
+  | { kind: "highlights" }
   | { kind: "recent" }
   | { kind: "scrapeTasks"; status: "queued" | "succeeded" | "failed" }
   | { kind: "tasks" }

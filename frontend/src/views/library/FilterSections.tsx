@@ -12,13 +12,15 @@ import {
   type ValueOption,
 } from "../../utils/libraryFilter";
 
-type Segment = "tags" | "actors" | "disks";
+export type FilterSegment = "tags" | "actors" | "disks";
 
-const SEGMENTS: { key: Segment; label: string }[] = [
-  { key: "tags", label: "标签" },
-  { key: "actors", label: "演员" },
-  { key: "disks", label: "硬盘" },
-];
+const SEGMENT_LABELS: Record<FilterSegment, string> = {
+  tags: "标签",
+  actors: "演员",
+  disks: "硬盘",
+};
+
+const DEFAULT_SEGMENTS: readonly FilterSegment[] = ["tags", "actors", "disks"];
 
 /**
  * 筛选的三个分段（标签 / 演员 / 硬盘），桌面弹窗与手机底部抽屉共用。
@@ -36,6 +38,7 @@ export function FilterSections({
   actors,
   disks,
   filters,
+  segments = DEFAULT_SEGMENTS,
   hiddenTags = [],
   onChange,
   onUnhideTag,
@@ -47,6 +50,8 @@ export function FilterSections({
   actors: ValueOption[];
   disks: DiskOption[];
   filters: LibraryFilters;
+  /** 要展示的条件分段，默认包含全部（标签 / 演员 / 硬盘）。 */
+  segments?: readonly FilterSegment[];
   /** 从快捷入口隐藏的标签；仍可在这里恢复。 */
   hiddenTags?: readonly string[];
   onChange: (next: LibraryFilters) => void;
@@ -54,16 +59,21 @@ export function FilterSections({
   onUnhideTag?: (tag: string) => void;
   onClearHiddenTags?: () => void;
 }) {
-  const [segment, setSegment] = useState<Segment>("tags");
+  const visibleSegments = useMemo(
+    () => segments.map((key) => ({ key, label: SEGMENT_LABELS[key] })),
+    [segments],
+  );
+  const firstSegment = visibleSegments[0]?.key ?? "tags";
+  const [segment, setSegment] = useState<FilterSegment>(firstSegment);
   const [keyword, setKeyword] = useState("");
   const [limit, setLimit] = useState(OPTION_PAGE_SIZE);
 
   useEffect(() => {
     if (!open) return;
-    setSegment("tags");
+    setSegment(firstSegment);
     setKeyword("");
     setLimit(OPTION_PAGE_SIZE);
-  }, [open]);
+  }, [open, firstSegment]);
 
   const options = useMemo<ValueOption[]>(
     () => (segment === "tags" ? tags : segment === "actors" ? actors : []),
@@ -96,9 +106,9 @@ export function FilterSections({
     setSelected(selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value]);
   };
 
-  const countOf = (key: Segment) =>
+  const countOf = (key: FilterSegment) =>
     key === "tags" ? filters.tags.length : key === "actors" ? filters.actors.length : filters.disks.length;
-  const totalOf = (key: Segment) =>
+  const totalOf = (key: FilterSegment) =>
     key === "tags" ? tags.length : key === "actors" ? actors.length : disks.length;
 
   const matched = isDisks ? diskPage.length : (page?.matched ?? 0);
@@ -108,7 +118,7 @@ export function FilterSections({
     <div className="flex flex-col gap-3">
       {/* 分段：每段带已选数量，右侧是这一段的匹配计数 */}
       <div className="flex items-center gap-1">
-        {SEGMENTS.map(({ key, label }) => {
+        {visibleSegments.map(({ key, label }) => {
           const on = segment === key;
           const n = countOf(key);
           return (
@@ -137,12 +147,12 @@ export function FilterSections({
       </div>
 
       <Input
-        aria-label={`搜索${SEGMENTS.find((s) => s.key === segment)?.label ?? ""}`}
+        aria-label={`搜索${SEGMENT_LABELS[segment] ?? ""}`}
         onChange={(event) => {
           setKeyword(event.target.value);
           setLimit(OPTION_PAGE_SIZE);
         }}
-        placeholder={`搜索${SEGMENTS.find((s) => s.key === segment)?.label ?? ""}`}
+        placeholder={`搜索${SEGMENT_LABELS[segment] ?? ""}`}
         type="search"
         value={keyword}
       />
@@ -204,7 +214,7 @@ export function FilterSections({
         {(isDisks ? disks.length : (page?.visible.length ?? 0)) === 0 ? (
           <p className="px-1 py-2 text-[12px] text-[var(--muted)]">
             {keyword.trim() !== ""
-              ? `没有匹配「${keyword.trim()}」的${SEGMENTS.find((s) => s.key === segment)?.label}`
+              ? `没有匹配「${keyword.trim()}」的${SEGMENT_LABELS[segment]}`
               : segment === "tags"
                 ? "还没有标签——刮削成功后会出现在这里"
                 : segment === "actors"

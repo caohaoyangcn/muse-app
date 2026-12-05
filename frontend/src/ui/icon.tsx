@@ -16,7 +16,9 @@ import {
   ListChecksIcon,
   ListIcon,
   PencilIcon,
+  PlayIcon,
   PlusIcon,
+  SparklesIcon,
   StarIcon,
   TagIcon,
   UsersIcon,
@@ -45,7 +47,9 @@ registerIcons({
   "muse:list": <ListIcon />,
   "muse:list-checks": <ListChecksIcon />,
   "muse:pencil": <PencilIcon />,
+  "muse:play": <PlayIcon />,
   "muse:plus": <PlusIcon />,
+  "muse:sparkles": <SparklesIcon />,
   "muse:star": <StarIcon />,
   "muse:tag": <TagIcon />,
   "muse:users": <UsersIcon />,
@@ -81,7 +85,9 @@ export type MuseIconName =
   | "list"
   | "list-checks"
   | "pencil"
+  | "play"
   | "plus"
+  | "sparkles"
   | "star"
   | "tag"
   | "users";

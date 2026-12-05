@@ -190,6 +190,10 @@ export function ListContentDuplicates(arg1) {
   return window['go']['main']['App']['ListContentDuplicates'](arg1);
 }
 
+export function ListHighlights() {
+  return window['go']['main']['App']['ListHighlights']();
+}
+
 export function ListJavDuplicates(arg1) {
   return window['go']['main']['App']['ListJavDuplicates'](arg1);
 }

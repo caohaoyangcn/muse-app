@@ -205,6 +205,14 @@ export function isHighlightRange(h: Highlight): boolean {
 }
 
 /**
+ * 能否用 `<video>`（LoopingClip）播放：排除 MP4 之前遗留的 `.gif` 文件，旧 GIF
+ * 仍交给 `<img>` 展示以免 `<video>` 黑屏。
+ */
+export function isHighlightVideo(h: Highlight): boolean {
+  return isHighlightRange(h) && !h.mediaPath.toLowerCase().endsWith(".gif");
+}
+
+/**
  * 手机端可见的条目：隐藏失败行。
  *
  * 移动端不提供重试与删除，一张点不动的失败卡只会让人以为手机上能处理；失败计数

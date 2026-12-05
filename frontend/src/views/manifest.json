@@ -9,6 +9,13 @@
       "model": null
     },
     {
+      "id": "highlights",
+      "title": "精彩时刻",
+      "desktop": "src/components/HighlightsGalleryView.tsx",
+      "mobile": "src/mobile/components/HighlightsGalleryView.tsx",
+      "model": "src/views/highlights/useHighlightGallery.ts"
+    },
+    {
       "id": "trash",
       "title": "回收站与归档",
       "desktop": "src/components/TrashView.tsx",

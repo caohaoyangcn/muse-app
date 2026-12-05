@@ -6,7 +6,7 @@ import {
 } from "../utils/libraryFilter";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from "../ui/dialog";
-import { FilterSections } from "../views/library/FilterSections";
+import { FilterSections, type FilterSegment } from "../views/library/FilterSections";
 
 /**
  * The desktop app's filter surface. It mirrors the phone's FilterSheet: tags,
@@ -20,7 +20,8 @@ export default function FilterDialog({
   actors,
   disks,
   filters,
-  hiddenTags,
+  segments,
+  hiddenTags = [],
   onChange,
   onUnhideTag,
   onClearHiddenTags,
@@ -32,11 +33,12 @@ export default function FilterDialog({
   actors: ValueOption[];
   disks: DiskOption[];
   filters: LibraryFilters;
+  segments?: readonly FilterSegment[];
   /** Quick tags hidden from the sidebar; restorable from this dialog. */
-  hiddenTags: string[];
+  hiddenTags?: string[];
   onChange: (next: LibraryFilters) => void;
-  onUnhideTag: (tag: string) => void;
-  onClearHiddenTags: () => void;
+  onUnhideTag?: (tag: string) => void;
+  onClearHiddenTags?: () => void;
   onReset: () => void;
 }) {
   const count = filterCount(filters);
@@ -61,6 +63,7 @@ export default function FilterDialog({
             onClearHiddenTags={onClearHiddenTags}
             onUnhideTag={onUnhideTag}
             open={open}
+            segments={segments}
             tags={tags}
           />
         </div>

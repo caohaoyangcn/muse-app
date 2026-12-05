@@ -105,6 +105,8 @@ export function ListCloudConnections():Promise<Array<cloud.ConnectionView>>;
 
 export function ListContentDuplicates(arg1:boolean):Promise<Array<video.ContentDuplicateGroup>>;
 
+export function ListHighlights():Promise<Array<api.HighlightItem>>;
+
 export function ListJavDuplicates(arg1:boolean):Promise<Array<jav.DuplicateGroup>>;
 
 export function ListJavTaskOverviews():Promise<Array<jav.TaskOverview>>;

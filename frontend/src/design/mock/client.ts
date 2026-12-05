@@ -57,6 +57,16 @@ export const mockClient: MuseClient = {
     );
   },
   listActors: () => Promise.resolve(ACTORS),
+  listHighlights: () =>
+    Promise.resolve(
+      Object.entries(HIGHLIGHTS).flatMap(([id, list]) => {
+        const video = videos.find((v) => v.id === Number(id) && v.deletedAt === 0);
+        if (!video) return [];
+        return list
+          .filter((h) => h.status === "ready")
+          .map((highlight) => ({ highlight, video }));
+      }),
+    ),
   listVideoHighlights: (videoId) => Promise.resolve(HIGHLIGHTS[videoId] ?? []),
   videosByActor: (name) =>
     Promise.resolve(videos.filter((video) => video.actors.includes(name))),

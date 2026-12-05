@@ -20,6 +20,7 @@ import type {
   ContentDuplicateGroup,
   ContentScanStatus,
   Highlight,
+  HighlightItem,
   JavDetail,
   JavDuplicateGroup,
   JavTask,
@@ -39,6 +40,8 @@ export interface MuseClient {
   similarVideos(videoId: number, limit?: number): Promise<SimilarVideo[]>;
   /** 某位演员的档案（头像 / 生日 / 身高三围）；还没补全时为 null。 */
   actorProfile(name: string): Promise<ActorProfile | null>;
+  /** 全库已生成的精彩时刻（按完成时间倒序），附带所属影片读模型。 */
+  listHighlights(): Promise<HighlightItem[]>;
   /**
    * 一部影片的全部精彩时刻，**每个状态都返回**（排队 / 生成中 / 完成 / 失败）。
    *
@@ -111,6 +114,7 @@ export const client: MuseClient = {
   videosByActor: (name) => bound().videosByActor(name),
   similarVideos: (videoId, limit) => bound().similarVideos(videoId, limit),
   actorProfile: (name) => bound().actorProfile(name),
+  listHighlights: () => bound().listHighlights(),
   listVideoHighlights: (videoId) => bound().listVideoHighlights(videoId),
 
   videoJav: (id) => bound().videoJav(id),

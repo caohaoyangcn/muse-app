@@ -8,7 +8,7 @@ import {
   type LibraryFilters,
   type ValueOption,
 } from "../../utils/libraryFilter";
-import { FilterSections } from "../../views/library/FilterSections";
+import { FilterSections, type FilterSegment } from "../../views/library/FilterSections";
 
 /**
  * The library's filter sheet — conditions only. Ordering lives in SortSheet:
@@ -32,6 +32,8 @@ export function FilterSheet({
   actors,
   disks,
   filters,
+  segments,
+  emptyHint = "未选择条件，显示全部收藏。同一栏内可多选。",
   onChange,
   onReset,
 }: {
@@ -41,6 +43,8 @@ export function FilterSheet({
   actors: ValueOption[];
   disks: DiskOption[];
   filters: LibraryFilters;
+  segments?: readonly FilterSegment[];
+  emptyHint?: string;
   onChange: (next: LibraryFilters) => void;
   onReset: () => void;
 }) {
@@ -67,7 +71,7 @@ export function FilterSheet({
       <div className="px-1">
         <p className="px-2 pb-1 pt-0.5 text-[11px] leading-relaxed text-[var(--muted)]">
           {count === 0
-            ? "未选择条件，显示全部收藏。同一栏内可多选。"
+            ? emptyHint
             : `已选 ${count} 个条件；同一栏内取并集，不同栏之间取交集。`}
         </p>
 
@@ -77,6 +81,7 @@ export function FilterSheet({
           filters={filters}
           onChange={onChange}
           open={open}
+          segments={segments}
           tags={tags}
         />
 

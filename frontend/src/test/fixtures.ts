@@ -1,4 +1,4 @@
-import type { Highlight, HighlightPreview, Video } from "../types";
+import type { Highlight, HighlightItem, HighlightPreview, Video } from "../types";
 
 /**
  * Test fixtures for the view-model layer.
@@ -95,5 +95,17 @@ export function makeHighlightPreview(overrides: Partial<HighlightPreview> = {}):
     bytes: 1_200_000,
     fps: 50,
     ...overrides,
+  };
+}
+
+/** One entry returned by the library-wide 精彩时刻 gallery endpoint. */
+export function makeHighlightItem(
+  highlightOverrides: Partial<Highlight> = {},
+  videoOverrides: Partial<Video> = {},
+): HighlightItem {
+  const video = makeVideo(videoOverrides);
+  return {
+    highlight: makeHighlight({ videoId: video.id, ...highlightOverrides }),
+    video,
   };
 }

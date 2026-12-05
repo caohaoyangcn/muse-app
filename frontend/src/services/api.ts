@@ -28,6 +28,7 @@ import {
   SaveCloudConnection,
   TestCloudConnection,
   ListVideos,
+  ListHighlights,
   ListVideoHighlights,
   PreviewVideoHighlight,
   ListWatchDirs,
@@ -129,6 +130,7 @@ import type {
   TrashSnapshot,
   JavCodeCheck,
   Highlight,
+  HighlightItem,
   HighlightPreview,
 } from "../types";
 
@@ -203,6 +205,11 @@ export const setVideoScrapedCoverAllowed = (id: number, allowed: boolean): Promi
   SetVideoScrapedCoverAllowed(id, allowed);
 
 // ---- 精彩时刻 (highlight moments) ----
+
+/**
+ * 全库已生成的精彩时刻（按完成时间倒序），每条附带所属影片的读模型。
+ */
+export const listHighlights = (): Promise<HighlightItem[]> => ListHighlights();
 
 /**
  * 一部影片的全部精彩时刻，**每个状态都返回**：排队、生成中、完成、失败。

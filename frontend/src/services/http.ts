@@ -15,6 +15,7 @@ import type {
   ContentDuplicateGroup,
   ContentScanStatus,
   Highlight,
+  HighlightItem,
   JavDetail,
   JavDuplicateGroup,
   JavTask,
@@ -193,6 +194,11 @@ export function videosByActor(name: string): Promise<Video[]> {
 export function similarVideos(id: number, limit = 0): Promise<SimilarVideo[]> {
   const query = limit > 0 ? `?limit=${limit}` : "";
   return request<SimilarVideo[]>(`${API}/videos/${id}/similar${query}`);
+}
+
+/** 全库已生成的精彩时刻（按完成时间倒序），附带所属影片信息。 */
+export function listHighlights(): Promise<HighlightItem[]> {
+  return request<HighlightItem[]>(`${API}/highlights`);
 }
 
 /**
