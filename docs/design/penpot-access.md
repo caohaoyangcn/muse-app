@@ -109,6 +109,12 @@
 
   验收不能只数元素：`children.every(inBoardBounds)` 必须全真，并单板导出 PNG 看像素（纯色板的
   `distinctColors` 只有 1）。
+- **媒体区不要用与底色接近的纯色**：卡片封面 / 视频画面那块如果画成 `#111114`，而板底是
+  `#141418`，两者亮度几乎相同，缩略图位置会读成一个"洞"，整屏看起来就是黑的。
+  用 `penpot.uploadMediaData(name, bytes, mime)` + `shape.fills = [{ fillImage: img }]`
+  填真实图像（尺寸控制在 192×108、8 级色阶，base64 只有 2–3KB）。
+  **`fillImage` 必须传 `uploadMediaData()` 返回的对象**，手写字面量会被拒为
+  `Value not valid … Code: :fills`。
 - **字体用 `font.applyToText(t, variant)`**：`t.font = …` 会报 "object is not extensible"；
   `fontSize` / `lineHeight` 都是字符串。
 - `fills` 只接受 `#RRGGBB`，透明度用独立字段 `fillOpacity`；`rgba(...)` 与 8 位 hex 都会被拒。
