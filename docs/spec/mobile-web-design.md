@@ -104,6 +104,7 @@ npm run build:mobile      # frontend/ 下
 | `GET /api/actors` | `ListActors` | 含合并别名 |
 | `GET /api/actors/videos?name=` | `VideosByActor` | 演员名走 query，见下 |
 | `GET /api/trash` | `ListTrash` | `{videos, retentionDays}`；回收站 |
+| `GET /api/highlights` | `ListHighlights` | 全库已生成的精彩时刻列表（含所属影片），按完成时间倒序 |
 | `GET /api/videos/{id}/highlights` | `ListVideoHighlights` | 精彩时刻，返回全部状态；失败的条目由移动端自己隐藏 |
 
 **写**
@@ -163,7 +164,7 @@ npm run build:mobile      # frontend/ 下
 | 发起刮削 / 覆盖番号 | ✅ | ❌ 桌面专属 |
 | 演员合并 | ✅ | ❌ 桌面专属 |
 | 封面选帧 | ✅ 输入时间后由 ffmpeg 抽帧，无内嵌视频预览 | ❌ 桌面专属 |
-| 精彩时刻（查看截图 / 循环视频） | ✅ | ✅ 只读；失败的条目隐藏 |
+| 精彩时刻（查看截图 / 循环视频 / 全库聚合按演员标签筛选并播放正片） | ✅ | ✅ 只读；失败的条目隐藏 |
 | 新增 / 重试 / 删除精彩时刻 | ✅ | ❌ 桌面专属（不提供 HTTP 写端点） |
 | 打开系统播放器 / 定位文件 / 复制路径 | ✅ | ❌ 作用于服务器文件系统，对手机无意义 |
 | 添加收藏 / 目录监控 / 设置 | ✅ | ❌ 移动端不渲染入口（写端点仍可达） |

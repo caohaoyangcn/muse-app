@@ -100,6 +100,13 @@ export default function Sidebar({ filter, totalCount, actorCount, footNote, onSe
           title="全部收藏"
         />
         <NavRow
+          icon="sparkles"
+          label="精彩时刻"
+          active={filter.kind === "highlights"}
+          onClick={() => onSelect({ kind: "highlights" })}
+          title="汇总全库已生成的截图与 1–20 秒循环片段"
+        />
+        <NavRow
           icon="history"
           label="最近播放"
           active={filter.kind === "recent"}

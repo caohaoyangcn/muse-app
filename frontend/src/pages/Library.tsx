@@ -14,6 +14,7 @@ import EditVideoDialog from "../components/EditVideoDialog";
 import { EmptyState, Spinner } from "../ui/astryx";
 import ErrorBoundary from "../ui/error-boundary";
 import FilterDialog from "../components/FilterDialog";
+import HighlightsGalleryView from "../components/HighlightsGalleryView";
 import LibraryToolbar from "../components/LibraryToolbar";
 import Sidebar from "../components/Sidebar";
 import TabContextMenu, { type TabMenuAction } from "../components/TabContextMenu";
@@ -39,6 +40,7 @@ import type {
   ViewMode,
   WorkspaceTab,
 } from "../types";
+import type { HighlightKindFilter } from "../views/highlights/useHighlightGallery";
 import { actorTabID, actorTabName } from "../types";
 import { findItemIndex, groupVideos, itemVideos } from "../utils/collections";
 import { baseName } from "../utils/format";
@@ -112,6 +114,9 @@ export default function Library({
   // localStorage) because they describe the current view, not a display
   // preference; a user switching views starts from the unfiltered list.
   const [filters, setFilters] = useState<LibraryFilters>(NO_FILTERS);
+  const [highlightFilters, setHighlightFilters] = useState<LibraryFilters>(NO_FILTERS);
+  const [highlightKind, setHighlightKind] = useState<HighlightKindFilter>("all");
+  const [highlightKeyword, setHighlightKeyword] = useState("");
   // Tags removed from the sidebar shortcut. A display preference persisted in
   // the app database; the full filter dialog still offers every tag.
   const [filterOpen, setFilterOpen] = useState(false);
@@ -235,6 +240,7 @@ export default function Library({
   }, []);
 
   const panelView =
+    filter.kind === "highlights" ||
     filter.kind === "scrapeTasks" ||
     filter.kind === "tasks" ||
     filter.kind === "actors" ||
@@ -1138,8 +1144,9 @@ export default function Library({
       // The panel views (scrape board, actor index, 查重) show no video cards, so
       // card navigation and Ctrl+A must not act on the stale grid list behind
       // them.
-      const panelView = filter.kind === "scrapeTasks" || filter.kind === "tasks" ||
-        filter.kind === "actors" || filter.kind === "duplicates";
+      const panelView = filter.kind === "highlights" || filter.kind === "scrapeTasks" ||
+        filter.kind === "tasks" || filter.kind === "actors" ||
+        filter.kind === "duplicates" || filter.kind === "trash";
       if (
         activeTab !== "library" || panelView || menu || filterOpen ||
         removeTarget || editVideo || tabMenu
@@ -1606,6 +1613,17 @@ export default function Library({
                 onAction={(action) => handleDetailAction(action, activeVideoTab)}
               />
             ) : null
+          ) : filter.kind === "highlights" ? (
+            <HighlightsGalleryView
+              filters={highlightFilters}
+              keyword={highlightKeyword}
+              kind={highlightKind}
+              onFiltersChange={setHighlightFilters}
+              onKeywordChange={setHighlightKeyword}
+              onKindChange={setHighlightKind}
+              onOpenDetail={openDetail}
+              onPlay={handleOpen}
+            />
           ) : filter.kind === "tasks" || filter.kind === "scrapeTasks" ? (
             <TaskBoard onOpen={openDetail} />
           ) : filter.kind === "actors" ? (

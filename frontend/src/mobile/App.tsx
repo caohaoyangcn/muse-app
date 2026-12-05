@@ -14,6 +14,7 @@ import { ActorIndexView } from "./components/ActorIndexView";
 import { DuplicateView } from "./components/DuplicateView";
 import { EditInfoSheet } from "./components/EditInfoSheet";
 import { ExternalPlayerSheet } from "./components/ExternalPlayerSheet";
+import { HighlightsGalleryView } from "./components/HighlightsGalleryView";
 import { LibraryView } from "./components/LibraryView";
 import { ScrapeTaskView } from "./components/ScrapeTaskView";
 import { TrashView } from "./components/TrashView";
@@ -33,6 +34,7 @@ import {
 import { parseRoute, routeHref, type Route, type Tab } from "./router";
 import { newScrollKey, rememberScroll, restoreScroll } from "./scrollMemory";
 import { videoName } from "./videoDisplay";
+import type { HighlightKindFilter } from "../views/highlights/useHighlightGallery";
 
 /** The browser-history payload each entry carries. */
 type NavState = { museDepth: number; museModal?: boolean; museKey?: string };
@@ -66,6 +68,7 @@ const NAV_ITEMS: {
   section: "browse" | "tools";
 }[] = [
   { tab: "library", label: "全部收藏", icon: "star", section: "browse" },
+  { tab: "highlights", label: "精彩时刻", icon: "sparkles", section: "browse" },
   { tab: "actors", label: "演员", icon: "users", section: "browse" },
   { tab: "scrape", label: "任务", icon: "list-checks", section: "tools" },
   { tab: "duplicates", label: "查重", icon: "duplicate", section: "tools" },
@@ -103,6 +106,9 @@ export default function App() {
   // the back gesture closes it instead of leaving the screen.
   const [filters, setFilters] = useState<LibraryFilters>(NO_FILTERS);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [highlightFilters, setHighlightFilters] = useState<LibraryFilters>(NO_FILTERS);
+  const [highlightFilterOpen, setHighlightFilterOpen] = useState(false);
+  const [highlightKind, setHighlightKind] = useState<HighlightKindFilter>("all");
   // The slide-out drawer is an overlay like the sheets: open while the user is
   // choosing a section, closed by a tap outside, Escape, or the back gesture.
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -141,7 +147,7 @@ export default function App() {
   // library list is on screen. The actor views carry their own keyword box, and
   // leaving the library search visible there would present a second, inert
   // field right above it.
-  const showSearch = route.kind === "tab" && route.tab === "library";
+  const showSearch = route.kind === "tab" && (route.tab === "library" || route.tab === "highlights");
 
   /** Writes a route to the address bar and the UI in one step. */
   const navigate = useCallback((next: Route, options?: { replace?: boolean }) => {
@@ -247,6 +253,7 @@ export default function App() {
       setPlayerNotice(undefined);
       setDrawerOpen(false);
       setFilterOpen(false);
+      setHighlightFilterOpen(false);
 
       if (state?.museModal) {
         // Forward can land on a sheet entry, but the sheet's data is gone.
@@ -272,7 +279,8 @@ export default function App() {
     menuVideo !== null ||
     removeTarget !== null ||
     drawerOpen ||
-    filterOpen;
+    filterOpen ||
+    highlightFilterOpen;
   useEffect(() => {
     const state = navState();
     if (overlayOpen && !state.museModal) {
@@ -502,6 +510,7 @@ export default function App() {
     (next: Tab) => {
       setDrawerOpen(false);
       setFilterOpen(false);
+      setHighlightFilterOpen(false);
       setKeyword("");
       setSearch("");
       navigate({ kind: "tab", tab: next });
@@ -539,7 +548,7 @@ export default function App() {
             <Input
               aria-label="搜索"
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索"
+              placeholder={activeTab === "highlights" ? "搜索精彩时刻" : "搜索"}
               type="search"
               value={search}
             />
@@ -585,6 +594,18 @@ export default function App() {
           onMenuOpenChange={handleMenuOpenChange}
           onOpenVideo={openVideo}
           openMenuId={menuVideo?.id ?? null}
+        />
+      ) : activeTab === "highlights" ? (
+        <HighlightsGalleryView
+          filterOpen={highlightFilterOpen}
+          filters={highlightFilters}
+          keyword={keyword}
+          kind={highlightKind}
+          onFilterOpenChange={setHighlightFilterOpen}
+          onFiltersChange={setHighlightFilters}
+          onKindChange={setHighlightKind}
+          onOpenVideo={openVideo}
+          onPlay={requestPlay}
         />
       ) : activeTab === "actors" ? (
         <ActorIndexView onSelect={openActor} />

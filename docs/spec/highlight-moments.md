@@ -18,7 +18,7 @@
 | 识别 | 结束三个框全空 = 时刻截图；任一格有值 = 时间段循环视频 |
 | 精度 | 整数秒；分/秒 0–59，小时不限 |
 | 校验 | 实时提示 + 禁用保存，不自动改写输入；范围 1–20 秒、结束晚于开始、不超视频时长 |
-| 展示 | 只在详情页，网格卡片不出现 |
+| 展示 | 影片详情页 + 侧栏/移动端「精彩时刻」聚合视图（仅展示已生成条目，支持按演员、标签、类型筛选并一键打开正片）；收藏库网格卡片不出现 |
 | 生成 | 后台单 worker，保存后立即关闭弹窗 |
 | 快速时长 | 填好开始时间后可用 +5 / +10 / +15 / +20 秒一键设结束时间（不可用则置灰，不夹取） |
 | 预览 | 保存前可用同一条 ffmpeg 指令生成一次真实预览；确认后保存直接采纳该文件，不再重复编码 |
@@ -437,6 +437,7 @@ DeleteVideoHighlight(videoID, highlightID int64) error
 
 ### 8.2 局域网 HTTP（只读）
 
+- `GET /api/highlights` → 返回全库有效收藏中已生成（`ready`）的精彩时刻列表（按完成时间倒序），每条附带所属影片读模型（`HighlightItem`），用于侧栏与移动端「精彩时刻」聚合视图。
 - `GET /api/videos/{id}/highlights` → 返回全部状态（移动端自行过滤 failed）。
 - `GET /highlights/{file}` → 严格匹配 `^h-\d+-\d+-\d+\.(jpg|gif|mp4)$` 后 `http.ServeFile`，`Cache-Control: no-cache`。
 - 两个端点都自动受 `backend/server/auth.go` 的 `withLANAuth` 保护，不申请公开豁免；移动端沿用现有局域网访问口令。
@@ -449,7 +450,7 @@ DeleteVideoHighlight(videoID, highlightID int64) error
 ### 8.4 前端契约与共享工具
 
 - `types.ts`：`export type Highlight = video.Highlight;`
-- `services/client.ts`：`listVideoHighlights(videoId): Promise<Highlight[]>`，两端共用。
+- `services/client.ts`：`listHighlights(): Promise<HighlightItem[]>`、`listVideoHighlights(videoId): Promise<Highlight[]>`，两端共用。
 - `client.wails.ts` / `client.http.ts` 分别实现；`services/http.ts` 增加 GET。
 - `services/api.ts` / `services/desktop.ts`：`addVideoHighlight`、`retryVideoHighlight`、`deleteVideoHighlight`（仅桌面）。
 - `utils/highlightTime.ts`：
@@ -464,7 +465,8 @@ DeleteVideoHighlight(videoID, highlightID int64) error
   - `useLiveQuery`，key `highlights:${videoId}`。
   - 可选 `pollWhilePending`：存在 `queued`/`running` 时每 3 秒 `reload()`，否则不建定时器。
   - 桌面传 `false`（事件刷新），移动端传 `true`。
-- `views/manifest.json` 增加 `video-detail` 视图条目，并在 gaps 记录：移动端不支持新增/重试/删除，失败条目隐藏。
+- 新增 `views/highlights/useHighlightGallery.ts`：全库聚合视图的共享视图模型（按类型、演员、标签与关键字筛选，统计各演员/标签覆盖条数）。
+- `views/manifest.json` 增加 `highlights`（聚合精彩时刻）与 `video-detail` 视图条目，并在 gaps 记录：移动端不支持新增/重试/删除，失败条目隐藏。
 
 ### 8.5 桌面新增弹窗
 
