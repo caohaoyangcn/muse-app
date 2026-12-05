@@ -4,8 +4,8 @@ import type { Highlight } from "../../types";
 import { highlightURL } from "../../utils/format";
 import {
   highlightLabel,
-  isHighlightRange,
   isHighlightReady,
+  isHighlightVideo,
   mobileVisibleHighlights,
 } from "../../utils/highlightTime";
 import { useVideoHighlights } from "../../views/highlights/useVideoHighlights";
@@ -63,7 +63,7 @@ export function HighlightMoments({ videoId }: { videoId: number }) {
                 onClick={() => setPreview(h)}
                 padding={0}
               >
-                {isHighlightRange(h) ? (
+                {isHighlightVideo(h) ? (
                   <LoopingClip label={highlightLabel(h)} src={highlightURL(h)} />
                 ) : (
                   <img
@@ -99,7 +99,7 @@ export function HighlightMoments({ videoId }: { videoId: number }) {
           <div className="relative flex h-[100dvh] w-full items-center justify-center bg-black">
             <DialogCloseButton />
             {opened &&
-              (isHighlightRange(opened) ? (
+              (isHighlightVideo(opened) ? (
                 <LoopingClip
                   aspect={null}
                   className="h-full w-full"

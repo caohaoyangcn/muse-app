@@ -4,7 +4,7 @@ import { deleteVideoHighlight, retryVideoHighlight } from "../services/desktop";
 import { invalidate } from "../services/live";
 import type { Highlight, Video } from "../types";
 import { highlightURL } from "../utils/format";
-import { highlightLabel, isHighlightPending, isHighlightRange, isHighlightReady } from "../utils/highlightTime";
+import { highlightLabel, isHighlightPending, isHighlightRange, isHighlightReady, isHighlightVideo } from "../utils/highlightTime";
 import { useVideoHighlights } from "../views/highlights/useVideoHighlights";
 import { Banner, ClickableCard, MoreMenu, Spinner } from "../ui/astryx";
 import type { DropdownMenuOption } from "../ui/astryx";
@@ -172,7 +172,7 @@ export default function HighlightMomentsSection({ video }: { video: Video }) {
                     onClick={() => setPreview(h)}
                     padding={0}
                   >
-                    {isHighlightRange(h) ? (
+                    {isHighlightVideo(h) ? (
                       <LoopingClip
                         aspect={null}
                         className="size-full"
@@ -240,7 +240,7 @@ export default function HighlightMomentsSection({ video }: { video: Video }) {
           <DialogCloseButton />
           <div className="flex max-h-[calc(100vh-96px)] min-h-[240px] items-center justify-center overflow-auto rounded-[var(--radius)] bg-black/30 p-2">
             {preview &&
-              (isHighlightRange(preview) ? (
+              (isHighlightVideo(preview) ? (
                 <LoopingClip
                   aspect={null}
                   className="h-[min(70vh,calc(100vh-160px))] rounded-[var(--radius)]"
