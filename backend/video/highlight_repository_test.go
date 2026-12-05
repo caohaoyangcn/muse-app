@@ -240,3 +240,58 @@ func TestHighlightRepositoryDeleteCascadesWithVideo(t *testing.T) {
 		t.Errorf("other favorite's highlight was deleted: %v", err)
 	}
 }
+
+func TestHighlightRepositoryListReady(t *testing.T) {
+	repo := newTestRepo(t)
+	active := sampleVideo(`D:\Videos\active.mp4`)
+	trashed := sampleVideo(`D:\Videos\trashed.mp4`)
+	if err := repo.Create(active); err != nil {
+		t.Fatalf("create active video: %v", err)
+	}
+	if err := repo.Create(trashed); err != nil {
+		t.Fatalf("create trashed video: %v", err)
+	}
+
+	older := createHighlight(t, repo, active.ID, HighlightKindMoment, 10_000, 0)
+	if ok, err := repo.FinishHighlight(older.ID, HighlightStatusReady, "", 100); err != nil || !ok {
+		t.Fatalf("finish older: %v, %v", ok, err)
+	}
+	newer := createHighlight(t, repo, active.ID, HighlightKindRange, 20_000, 25_000)
+	if ok, err := repo.FinishHighlight(newer.ID, HighlightStatusReady, "", 200); err != nil || !ok {
+		t.Fatalf("finish newer: %v, %v", ok, err)
+	}
+	// Queued and failed rows must not leak into the ready gallery.
+	_ = createHighlight(t, repo, active.ID, HighlightKindMoment, 30_000, 0)
+	failed := createHighlight(t, repo, active.ID, HighlightKindMoment, 40_000, 0)
+	if ok, err := repo.FinishHighlight(failed.ID, HighlightStatusFailed, "boom", 300); err != nil || !ok {
+		t.Fatalf("finish failed: %v, %v", ok, err)
+	}
+	// A trashed favorite keeps its highlights on disk, but the gallery hides them until restored.
+	trashedReady := createHighlight(t, repo, trashed.ID, HighlightKindMoment, 50_000, 0)
+	if ok, err := repo.FinishHighlight(trashedReady.ID, HighlightStatusReady, "", 400); err != nil || !ok {
+		t.Fatalf("finish trashedReady: %v, %v", ok, err)
+	}
+	if err := repo.Trash(trashed.ID, TrashReasonUser, 500); err != nil {
+		t.Fatalf("trash video: %v", err)
+	}
+
+	list, err := repo.ListReadyHighlights()
+	if err != nil {
+		t.Fatalf("list ready highlights: %v", err)
+	}
+	if len(list) != 2 || list[0].ID != newer.ID || list[1].ID != older.ID {
+		t.Fatalf("ready highlights = %+v, want [newer, older]", list)
+	}
+
+	// Restoring the favorite brings its ready highlight back to the gallery.
+	if err := repo.Restore(trashed.ID, 600); err != nil {
+		t.Fatalf("restore video: %v", err)
+	}
+	list, err = repo.ListReadyHighlights()
+	if err != nil {
+		t.Fatalf("list ready after restore: %v", err)
+	}
+	if len(list) != 3 || list[0].ID != trashedReady.ID {
+		t.Fatalf("ready highlights after restore = %+v, want trashedReady first", list)
+	}
+}

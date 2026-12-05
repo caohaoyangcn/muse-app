@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"testing"
 
 	"muse-app/backend/api"
@@ -54,6 +55,42 @@ func (r *stubVideoRepo) ListHighlights(videoID int64) ([]video.Highlight, error)
 			out = append(out, h)
 		}
 	}
+	return out, nil
+}
+
+func (r *stubVideoRepo) ListReadyHighlights() ([]video.Highlight, error) {
+	active := make(map[int64]bool, len(r.all))
+	for _, v := range r.all {
+		if v.DeletedAt == 0 {
+			active[v.ID] = true
+		}
+	}
+	out := make([]video.Highlight, 0)
+	for _, h := range r.highlights {
+		if h.Status == video.HighlightStatusReady && active[h.VideoID] {
+			out = append(out, h)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		ti := out[i].FinishedAt
+		if ti == 0 {
+			ti = out[i].UpdatedAt
+		}
+		if ti == 0 {
+			ti = out[i].CreatedAt
+		}
+		tj := out[j].FinishedAt
+		if tj == 0 {
+			tj = out[j].UpdatedAt
+		}
+		if tj == 0 {
+			tj = out[j].CreatedAt
+		}
+		if ti != tj {
+			return ti > tj
+		}
+		return out[i].ID > out[j].ID
+	})
 	return out, nil
 }
 
@@ -246,5 +283,33 @@ func TestHighlightMediaRoute(t *testing.T) {
 		if res.StatusCode == http.StatusOK && bytes.Equal(body, want) {
 			t.Errorf("%q was served, want it refused", bad)
 		}
+	}
+}
+
+func TestHighlightsGalleryEndpoint(t *testing.T) {
+	_, _, base, _ := newHighlightServer(t,
+		video.Highlight{ID: 1, VideoID: 1, Kind: video.HighlightKindMoment, StartMs: 1000, Status: video.HighlightStatusReady, MediaPath: "highlights/h-1-1-1.jpg", FinishedAt: 10},
+		video.Highlight{ID: 2, VideoID: 1, Kind: video.HighlightKindRange, StartMs: 2000, EndMs: 7000, Status: video.HighlightStatusFailed, Error: "boom", FinishedAt: 20},
+		video.Highlight{ID: 3, VideoID: 1, Kind: video.HighlightKindRange, StartMs: 3000, EndMs: 8000, Status: video.HighlightStatusReady, MediaPath: "highlights/h-1-2-2.mp4", FinishedAt: 30},
+		video.Highlight{ID: 4, VideoID: 999, Kind: video.HighlightKindMoment, StartMs: 0, Status: video.HighlightStatusReady, FinishedAt: 40},
+	)
+
+	res, err := http.Get(base + "/api/highlights")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", res.StatusCode)
+	}
+	var items []api.HighlightItem
+	if err := json.NewDecoder(res.Body).Decode(&items); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(items) != 2 || items[0].Highlight.ID != 3 || items[1].Highlight.ID != 1 {
+		t.Fatalf("items = %+v, want ready highlights for active video [3, 1]", items)
+	}
+	if items[0].Video.FileName != "sample.mp4" {
+		t.Errorf("video = %+v, want owning video attached", items[0].Video)
 	}
 }

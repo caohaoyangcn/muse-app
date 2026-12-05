@@ -6,10 +6,12 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"testing"
 	"time"
 
 	"muse-app/backend/database"
+	"muse-app/backend/jav"
 	"muse-app/backend/tasks"
 	"muse-app/backend/video"
 )
@@ -53,6 +55,40 @@ func (r *memVideoRepo) ListHighlights(videoID int64) ([]video.Highlight, error) 
 		}
 	}
 	return out, nil
+}
+
+func (r *memVideoRepo) ListReadyHighlights() ([]video.Highlight, error) {
+	active := make(map[int64]bool, len(r.all))
+	for _, v := range r.all {
+		if v.DeletedAt == 0 {
+			active[v.ID] = true
+		}
+	}
+	out := make([]video.Highlight, 0)
+	for _, h := range r.highlights {
+		if h.Status == video.HighlightStatusReady && active[h.VideoID] {
+			out = append(out, h)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		ti := highlightSortTime(out[i])
+		tj := highlightSortTime(out[j])
+		if ti != tj {
+			return ti > tj
+		}
+		return out[i].ID > out[j].ID
+	})
+	return out, nil
+}
+
+func highlightSortTime(h video.Highlight) int64 {
+	if h.FinishedAt > 0 {
+		return h.FinishedAt
+	}
+	if h.UpdatedAt > 0 {
+		return h.UpdatedAt
+	}
+	return h.CreatedAt
 }
 
 func (r *memVideoRepo) ListQueuedHighlightIDs() ([]int64, error) {
@@ -306,4 +342,109 @@ func findTaskRow(t *testing.T, lib *Library, id string) tasks.Task {
 	}
 	t.Fatalf("后台任务看板缺少 %q 行: %+v", id, lib.BackgroundTasks().Tasks)
 	return tasks.Task{}
+}
+
+// TestListHighlightsGallery verifies that ListHighlights pairs ready highlights
+// with their owning favorite's read model (title, actors, tags) and excludes
+// non-ready or trashed entries.
+func TestListHighlightsGallery(t *testing.T) {
+	dataDir := t.TempDir()
+	db, err := sql.Open(database.DriverName, "file:"+filepath.Join(dataDir, "app.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := database.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+
+	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
+	vr := video.NewSQLiteRepository(db)
+	jr := jav.NewSQLiteRepository(db)
+	processor := video.NewProcessor(vr, "", "", filepath.Join(dataDir, "thumbnails"), nil, discard, 1)
+	svc := video.NewService(vr, processor, dataDir, discard, nil)
+	t.Cleanup(svc.CloseHighlights)
+	jSvc := jav.NewService(jr, vr, nil, dataDir, nil, discard, 1)
+	lib := New(svc, discard)
+	lib.SetJavService(jSvc)
+
+	p := filepath.Join(dataDir, "SSIS-001.mp4")
+	if err := os.WriteFile(p, []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	v := &video.Video{
+		Path: p, FileName: "SSIS-001.mp4", FileSize: 5, DurationMs: 60_000,
+		Status: video.StatusAvailable, CreatedAt: 1, UpdatedAt: 1,
+	}
+	if err := vr.Create(v); err != nil {
+		t.Fatal(err)
+	}
+	if err := jr.PrepareTask(v.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := jr.SaveSuccess(v.ID, jav.Metadata{
+		Code:   "SSIS-001",
+		Title:  "Original Title",
+		Actors: []string{"演员甲"},
+		Tags:   []string{"单体作品"},
+	}, "filename", 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := jr.SetTitleTranslation(v.ID, "中文译名", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	h1 := &video.Highlight{
+		VideoID: v.ID, Kind: video.HighlightKindMoment, StartMs: 1000,
+		MediaPath: "highlights/h-1-1-1.jpg", Status: video.HighlightStatusReady,
+		CreatedAt: 10, UpdatedAt: 10, FinishedAt: 100,
+	}
+	h2 := &video.Highlight{
+		VideoID: v.ID, Kind: video.HighlightKindRange, StartMs: 2000, EndMs: 7000,
+		MediaPath: "highlights/h-1-2-2.mp4", Status: video.HighlightStatusReady,
+		CreatedAt: 20, UpdatedAt: 20, FinishedAt: 200,
+	}
+	queued := &video.Highlight{
+		VideoID: v.ID, Kind: video.HighlightKindMoment, StartMs: 3000,
+		MediaPath: "highlights/h-1-3-3.jpg", Status: video.HighlightStatusQueued,
+		CreatedAt: 30, UpdatedAt: 30,
+	}
+	for _, h := range []*video.Highlight{h1, h2, queued} {
+		if err := vr.CreateHighlight(h); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	items, err := lib.ListHighlights()
+	if err != nil {
+		t.Fatalf("list highlights: %v", err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("len(items) = %d, want 2 ready highlights", len(items))
+	}
+	if items[0].Highlight.ID != h2.ID || items[1].Highlight.ID != h1.ID {
+		t.Errorf("order = [%d, %d], want newest first [%d, %d]",
+			items[0].Highlight.ID, items[1].Highlight.ID, h2.ID, h1.ID)
+	}
+	if items[0].Video.JavCode != "SSIS-001" || items[0].Video.JavTitleZh != "中文译名" {
+		t.Errorf("video read model not attached: %+v", items[0].Video)
+	}
+	if len(items[0].Video.Actors) != 1 || items[0].Video.Actors[0] != "演员甲" {
+		t.Errorf("actors = %v, want [演员甲]", items[0].Video.Actors)
+	}
+	if len(items[0].Video.Tags) != 1 || items[0].Video.Tags[0] != "单体作品" {
+		t.Errorf("tags = %v, want [单体作品]", items[0].Video.Tags)
+	}
+
+	if err := lib.RemoveVideo(v.ID); err != nil {
+		t.Fatalf("remove video: %v", err)
+	}
+	items, err = lib.ListHighlights()
+	if err != nil {
+		t.Fatalf("list after trash: %v", err)
+	}
+	if len(items) != 0 {
+		t.Errorf("trashed favorite's highlights still appeared: %+v", items)
+	}
 }

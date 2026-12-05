@@ -513,6 +513,12 @@ func (a *App) VideoJavTask(videoID int64) (*jav.Task, error) { return a.lib.Vide
 // Desktop only. The phone reads the same rows over HTTP but cannot add, retry or
 // delete them (docs/spec/highlight-moments.md §1).
 
+// ListHighlights returns every finished 精彩时刻 across active favorites,
+// newest first, paired with its owning favorite's read model.
+func (a *App) ListHighlights() ([]api.HighlightItem, error) {
+	return a.lib.ListHighlights()
+}
+
 // ListVideoHighlights returns a favorite's saved moments and ranges.
 func (a *App) ListVideoHighlights(videoID int64) ([]video.Highlight, error) {
 	return a.lib.ListVideoHighlights(videoID)

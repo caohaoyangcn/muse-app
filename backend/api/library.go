@@ -1525,6 +1525,54 @@ func (l *Library) SetVideoScrapedCoverAllowed(id int64, allowed bool) (*video.Vi
 
 // ---- 精彩时刻 (highlight moments) ----
 
+// HighlightItem pairs one finished 精彩时刻 with the active favorite it belongs
+// to, so the library-wide 精彩时刻 view can render clips and screenshots
+// alongside the film's title, actors, tags and availability state.
+type HighlightItem struct {
+	Highlight video.Highlight `json:"highlight"`
+	Video     video.Video     `json:"video"`
+}
+
+// ListHighlights returns every finished 精彩时刻 across active favorites,
+// newest first, each paired with its owning favorite's read model.
+func (l *Library) ListHighlights() ([]HighlightItem, error) {
+	if l.videos == nil {
+		return []HighlightItem{}, nil
+	}
+	highlights, err := l.videos.ListReadyHighlights()
+	if err != nil {
+		return nil, err
+	}
+	if len(highlights) == 0 {
+		return []HighlightItem{}, nil
+	}
+	videos, err := l.videos.List()
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[int64]video.Video, len(videos))
+	for _, v := range videos {
+		byID[v.ID] = v
+	}
+	model := l.loadVideoReadModel()
+	enriched := make(map[int64]video.Video)
+	out := make([]HighlightItem, 0, len(highlights))
+	for _, h := range highlights {
+		v, ok := enriched[h.VideoID]
+		if !ok {
+			raw, exists := byID[h.VideoID]
+			if !exists {
+				continue
+			}
+			model.apply(&raw)
+			enriched[h.VideoID] = raw
+			v = raw
+		}
+		out = append(out, HighlightItem{Highlight: h, Video: v})
+	}
+	return out, nil
+}
+
 // ListVideoHighlights returns a favorite's saved moments and ranges in timeline
 // order. Every status is included: the desktop shows a pending or failed card,
 // the phone hides the failed ones. It is a read, so the LAN client may call it.

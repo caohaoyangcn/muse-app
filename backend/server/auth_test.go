@@ -105,6 +105,7 @@ func TestLANAuthRejectsMissingKey(t *testing.T) {
 	_, base := newAuthTestServer(t, testAccessKey)
 	paths := []string{
 		"/api/videos",
+		"/api/highlights",
 		"/api/trash",
 		"/stream/video/1",
 		"/thumbnails/1.jpg",

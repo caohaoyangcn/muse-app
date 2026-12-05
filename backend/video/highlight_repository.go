@@ -69,8 +69,27 @@ func (r *sqliteRepository) queryHighlight(query string, args ...any) (*Highlight
 // ListHighlights returns a favorite's moments in the order they appear in the
 // video, which is the only order the detail page can make sense of.
 func (r *sqliteRepository) ListHighlights(videoID int64) ([]Highlight, error) {
-	rows, err := r.db.Query(
+	return r.queryHighlightList(
 		`SELECT `+highlightColumns+` FROM video_highlights WHERE video_id = ? ORDER BY start_ms, id`, videoID)
+}
+
+// ListReadyHighlights returns every finished 精彩时刻 belonging to an active
+// (non-trashed) favorite, newest first. Trashed/archived favorites keep their
+// highlight rows on disk so restoring brings them back, so the gallery filter
+// excludes them here.
+func (r *sqliteRepository) ListReadyHighlights() ([]Highlight, error) {
+	return r.queryHighlightList(`
+		SELECT h.id, h.video_id, h.kind, h.start_ms, h.end_ms, h.media_path,
+		       h.status, h.error, h.interruptions, h.created_at, h.updated_at, h.finished_at
+		FROM video_highlights h
+		INNER JOIN videos v ON v.id = h.video_id
+		WHERE h.status = ? AND v.deleted_at IS NULL
+		ORDER BY COALESCE(NULLIF(h.finished_at, 0), NULLIF(h.updated_at, 0), h.created_at) DESC, h.id DESC`,
+		HighlightStatusReady)
+}
+
+func (r *sqliteRepository) queryHighlightList(query string, args ...any) ([]Highlight, error) {
+	rows, err := r.db.Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list highlights: %w", err)
 	}

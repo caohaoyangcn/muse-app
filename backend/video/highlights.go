@@ -277,6 +277,12 @@ func (s *Service) ListHighlights(videoID int64) ([]Highlight, error) {
 	return s.repo.ListHighlights(videoID)
 }
 
+// ListReadyHighlights returns every finished 精彩时刻 across active favorites,
+// newest first, for the library-wide 精彩时刻 gallery.
+func (s *Service) ListReadyHighlights() ([]Highlight, error) {
+	return s.repo.ListReadyHighlights()
+}
+
 // AddHighlight queues a new 精彩时刻. The row is written with the path its file
 // will have and returned immediately, so the dialog can close: the image itself
 // arrives later through the update event.

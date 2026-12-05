@@ -238,6 +238,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/videos/{id}/similar", s.handleSimilarVideos)
 	// 精彩时刻: read-only for the phone. Adding, retrying and deleting stay on the
 	// desktop, so there is deliberately no write endpoint here.
+	mux.HandleFunc("GET /api/highlights", s.handleListHighlights)
 	mux.HandleFunc("GET /api/videos/{id}/highlights", s.handleVideoHighlights)
 	mux.HandleFunc("GET /api/jav/tasks", s.handleJavTasks)
 	// 后台任务 dashboard: read-only aggregation of the tasks that own progress
@@ -874,6 +875,20 @@ func validActorAvatarName(name string) bool {
 		}
 	}
 	return true
+}
+
+// handleListHighlights returns every finished 精彩时刻 across active favorites,
+// newest first, paired with its owning favorite's read model.
+func (s *Server) handleListHighlights(w http.ResponseWriter, r *http.Request) {
+	items, err := s.lib.ListHighlights()
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, "精彩时刻不可用")
+		return
+	}
+	if items == nil {
+		items = []api.HighlightItem{}
+	}
+	writeJSON(w, items)
 }
 
 // handleVideoHighlights returns a favorite's 精彩时刻 in every state.

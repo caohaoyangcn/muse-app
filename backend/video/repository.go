@@ -132,6 +132,9 @@ type VideoRepository interface {
 	GetVideoHighlight(videoID, id int64) (*Highlight, error)
 	// ListHighlights returns a favorite's highlights in timeline order.
 	ListHighlights(videoID int64) ([]Highlight, error)
+	// ListReadyHighlights returns every finished highlight across active
+	// (non-trashed) favorites, newest first, for the library-wide gallery.
+	ListReadyHighlights() ([]Highlight, error)
 	// ListQueuedHighlightIDs returns the ids to (re)queue at startup.
 	ListQueuedHighlightIDs() ([]int64, error)
 	// ListHighlightMediaPaths returns every recorded media path, pending rows
