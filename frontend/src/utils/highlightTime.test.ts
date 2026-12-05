@@ -8,6 +8,7 @@ import {
   isHighlightPending,
   isHighlightRange,
   isHighlightReady,
+  isHighlightVideo,
   mobileVisibleHighlights,
   msToTimeParts,
   previewMatchesRequest,
@@ -239,6 +240,24 @@ describe("canUseHighlightPreset", () => {
 
   it("超过 20 秒上限的时长不可用", () => {
     expect(canUseHighlightPreset(0, 25, 120_000)).toBe(false);
+  });
+});
+
+describe("isHighlightVideo", () => {
+  it("MP4 时间段可以用 <video> 循环播放", () => {
+    expect(
+      isHighlightVideo(makeHighlight({ kind: "range", startMs: 0, endMs: 5_000, mediaPath: "highlights/h-1-1-1.mp4" })),
+    ).toBe(true);
+  });
+
+  it("MP4 之前生成的 .gif 片段按图片展示，不交给 <video>", () => {
+    expect(
+      isHighlightVideo(makeHighlight({ kind: "range", startMs: 0, endMs: 5_000, mediaPath: "highlights/h-1-1-1.gif" })),
+    ).toBe(false);
+  });
+
+  it("时刻截图永远不是视频", () => {
+    expect(isHighlightVideo(makeHighlight({ kind: "moment", endMs: 0 }))).toBe(false);
   });
 });
 
