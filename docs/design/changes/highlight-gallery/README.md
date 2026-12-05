@@ -65,12 +65,15 @@
 
 ## 7. 实现记录（2026-12-05）
 
-- 后端：`video.VideoRepository.ListReadyHighlights`（JOIN videos 过滤 `deleted_at`）、
-  `video.Service.ListReadyHighlights`、`api.Library.ListHighlights`（附加读模型）、
-  `app.go` Wails 方法、`GET /api/highlights` 路由（默认受 `withLANAuth` 保护，
-  `auth_test.go` 已把该路径加入拒绝清单）。
+- 后端：`video.VideoRepository.ListReadyHighlights`（JOIN videos 过滤 `deleted_at`、跳过
+  `media_path` 为空的行）、`video.Service.ListReadyHighlights`、`api.Library.ListHighlights`
+  （按需只读持有精彩时刻的那几部影片并附加读模型，不扫全库）、`app.go` Wails 方法、
+  `GET /api/highlights` 路由（默认受 `withLANAuth` 保护，`auth_test.go` 已把该路径加入拒绝清单）。
 - 前端：`client.listHighlights`（Wails + HTTP 两个 adapter）、`useHighlightGallery`
   （筛选 + 计数，带 Vitest 用例）、两个 `HighlightsGalleryView`、侧栏与抽屉入口、
-  路由 `/highlights`、`views/manifest.json` 新条目。
-- 校验：`go test ./...`、`golangci-lint run ./...`、`npm run lint`、`npm test`
-  （155 条全绿）、`npm run build:all`（重建 `backend/server/webui/`）。
+  路由 `/highlights`、`views/manifest.json` 新条目；`FilterSections` / `FilterSheet` /
+  `FilterDialog` 增加可选的 `segments`，聚合视图只开放演员与标签两段。
+- 顺带修正：MP4 之前留下的 `.gif` 片段在三处播放位都按 `<img>` 展示（`isHighlightVideo`），
+  避免 `<video>` 拿到 GIF 字节后黑屏；`highlightTime.test.ts` 钉住该规则。
+- 校验：`go test ./...`、`go test -tags integration ./backend/server`、`golangci-lint run ./...`、
+  `npm run lint`、`npm test`（158 条全绿）、`npm run build:all`（重建 `backend/server/webui/`）。
