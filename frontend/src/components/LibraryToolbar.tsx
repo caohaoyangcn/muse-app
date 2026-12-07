@@ -1,5 +1,5 @@
 
-import { Grid2x2, List, Search, SlidersHorizontal } from "lucide-react";
+import { Grid2x2, List, Search, Shuffle, SlidersHorizontal } from "lucide-react";
 
 import type { SortDir, SortKey, ViewMode } from "../types";
 import { cn } from "../lib/utils";
@@ -40,6 +40,8 @@ export default function LibraryToolbar({
   sortBy,
   sortDir,
   onSortChange,
+  canDraw,
+  onDraw,
   view,
   onViewChange,
   onReload,
@@ -55,6 +57,9 @@ export default function LibraryToolbar({
   sortBy: SortKey;
   sortDir: SortDir;
   onSortChange: (key: SortKey, dir: SortDir) => void;
+  /** 当前筛选里有没有能播放的影片；空池时入口保留但禁用。 */
+  canDraw: boolean;
+  onDraw: () => void;
   view: ViewMode;
   onViewChange: (view: ViewMode) => void;
   onReload: () => void;
@@ -106,6 +111,19 @@ export default function LibraryToolbar({
         view={view}
         withView={false}
       />
+
+      <Button
+        aria-label={canDraw ? "抽一部" : "抽一部，当前筛选没有可播放的影片"}
+        className={cn(
+          "h-8 w-20 shrink-0 gap-1.5 whitespace-nowrap border-[rgba(124,92,255,0.55)] px-0 text-[12px]",
+          !canDraw && "opacity-[.45]",
+        )}
+        disabled={!canDraw}
+        icon={<Shuffle className="size-3.5" />}
+        onClick={onDraw}
+      >
+        <span className="whitespace-nowrap">抽一部</span>
+      </Button>
 
       <div className="ml-auto flex items-center gap-1.5">
         <ViewToggle onViewChange={onViewChange} view={view} />

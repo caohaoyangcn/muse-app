@@ -58,6 +58,13 @@
       "model": "src/views/similar/useSimilarVideos.ts"
     },
     {
+      "id": "random-pick",
+      "title": "随机抽片",
+      "desktop": "src/components/RandomPickDialog.tsx",
+      "mobile": "src/mobile/components/RandomPickSheet.tsx",
+      "model": "src/views/random/useRandomPick.ts"
+    },
+    {
       "id": "video-detail",
       "title": "视频详情",
       "desktop": "src/components/VideoDetailPanel.tsx",

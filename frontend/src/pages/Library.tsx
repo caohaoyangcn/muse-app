@@ -16,6 +16,7 @@ import ErrorBoundary from "../ui/error-boundary";
 import FilterDialog from "../components/FilterDialog";
 import HighlightsGalleryView from "../components/HighlightsGalleryView";
 import LibraryToolbar from "../components/LibraryToolbar";
+import RandomPickDialog from "../components/RandomPickDialog";
 import Sidebar from "../components/Sidebar";
 import TabContextMenu, { type TabMenuAction } from "../components/TabContextMenu";
 import TopBar from "../components/TopBar";
@@ -67,6 +68,7 @@ import { compareLastOpened } from "../utils/sortVideos";
 import { planVideoTabGroups } from "../utils/tabGroups";
 import { videoDisplayName } from "../utils/videoName";
 import { FilterChips } from "../views/library/FilterChips";
+import { useRandomPick } from "../views/random/useRandomPick";
 import {
   readSortDir,
   readSortKey,
@@ -680,6 +682,13 @@ export default function Library({
     [videos, filters.disks],
   );
   const shownVideos = useMemo(() => filterVideos(sortedVideos, filters), [sortedVideos, filters]);
+  // 抽一部只从当前筛选里挑，并跳过肯定打不开的影片；网盘离线仍可由播放路径
+  // 给出提示，所以不在这里剔除（与交互稿一致）。
+  const drawPool = useMemo(
+    () => shownVideos.filter((video) => video.status !== "missing" && video.volumeOffline !== true),
+    [shownVideos],
+  );
+  const randomPick = useRandomPick(drawPool);
   // The grid renders cards, not files: a work split across several visible
   // files collapses into one collection card. Folding after filtering is what
   // makes "a filter narrowed it to one episode" show that episode on its own.
@@ -1650,10 +1659,12 @@ export default function Library({
           ) : (
             <>
               <LibraryToolbar
+                canDraw={drawPool.length > 0}
                 countText={viewCountText}
                 filterCount={filterCount(filters)}
                 keyword={keyword}
                 onClearFilters={clearViewFilters}
+                onDraw={() => randomPick.draw()}
                 onKeyword={setKeyword}
                 onOpenFilters={() => setFilterOpen(true)}
                 onReload={() => invalidate()}
@@ -1863,6 +1874,21 @@ export default function Library({
           }}
         />
       )}
+
+      <RandomPickDialog
+        onClose={randomPick.close}
+        onDrawNext={randomPick.drawNext}
+        onOpenDetail={(video) => {
+          randomPick.close();
+          openDetail(video);
+        }}
+        onPlay={(video) => {
+          randomPick.close();
+          void handleOpen(video);
+        }}
+        poolSize={drawPool.length}
+        video={randomPick.current}
+      />
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>

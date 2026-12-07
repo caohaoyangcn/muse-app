@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader } from "./dialog";
 export function BottomSheet({
   open,
   title,
+  subtitle,
   onClose,
   children,
   height = "capped",
@@ -20,6 +21,8 @@ export function BottomSheet({
 }: {
   open: boolean;
   title?: string;
+  /** 第二行说明（例如「从当前筛选的 37 部里抽到」）。 */
+  subtitle?: ReactNode;
   onClose: () => void;
   children: ReactNode;
   /** Astryx's starting-height token: `hug` for short content, `capped` for
@@ -38,8 +41,13 @@ export function BottomSheet({
       padding={0}
       height={height}
     >
-      <div className="flex items-center justify-between px-4 pb-2 pt-3">
-        <div className="text-base font-semibold">{title}</div>
+      <div className="flex items-center justify-between gap-3 px-4 pb-2 pt-3">
+        <div className="min-w-0">
+          <div className="text-base font-semibold">{title}</div>
+          {subtitle ? (
+            <div className="mt-0.5 text-[11px] leading-4 text-[var(--muted)]">{subtitle}</div>
+          ) : null}
+        </div>
         {headerEnd ?? (
           <Button
             className="text-[13px] text-[var(--muted)]"

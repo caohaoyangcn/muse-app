@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Shuffle } from "lucide-react";
 
 import type { SortDir, SortKey, Video, ViewMode } from "../../types";
 import { collectDiskOptions } from "../../utils/diskFilter";
@@ -36,11 +37,13 @@ import {
 import { FilterSheet } from "./FilterSheet";
 import { SortSheet } from "./SortSheet";
 import { CollectionSheet } from "./CollectionSheet";
+import { RandomPickSheet } from "./RandomPickSheet";
 import { SORT_LABELS, defaultSortDir } from "../../utils/sortOptions";
 import { VideoGrid, VideoList } from "./VideoGrid";
 import type { VideoMenuActions } from "../videoMenu";
 import { EmptyState, Spinner } from "../../ui/astryx";
 import { FilterChips } from "../../views/library/FilterChips";
+import { useRandomPick } from "../../views/random/useRandomPick";
 
 const collator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
 
@@ -151,6 +154,11 @@ export function LibraryView({
     [baseVideos, filters.disks],
   );
   const shown = useMemo(() => filterVideos(sorted, filters), [sorted, filters]);
+  const drawPool = useMemo(
+    () => shown.filter((video) => video.status !== "missing" && video.volumeOffline !== true),
+    [shown],
+  );
+  const randomPick = useRandomPick(drawPool);
   // The phone wall renders cards too: a work split across several visible
   // files is one collection, and a filter that narrowed it to one episode
   // leaves that episode on its own.
@@ -269,6 +277,22 @@ export function LibraryView({
                   name="chevron-down"
                 />
               </Button>
+
+              <Button
+                aria-label={
+                  drawPool.length === 0 ? "抽一部，当前筛选没有可播放的影片" : "抽一部"
+                }
+                className={cn(
+                  "h-9 shrink-0 gap-1 rounded-full border border-[rgba(124,92,255,0.55)] bg-[rgba(124,92,255,0.16)] px-3 text-xs text-[var(--text)]",
+                  drawPool.length === 0 && "opacity-[.45]",
+                )}
+                disabled={drawPool.length === 0}
+                icon={<Shuffle className="size-3.5" />}
+                onClick={() => randomPick.draw()}
+                variant="ghost"
+              >
+                抽一部
+              </Button>
             </div>
           }
           variant="transparent"
@@ -336,6 +360,21 @@ export function LibraryView({
         item={openCollection}
         onClose={() => setOpenCollection(null)}
         onOpen={onOpenVideo}
+      />
+
+      <RandomPickSheet
+        onClose={randomPick.close}
+        onDrawNext={randomPick.drawNext}
+        onOpenDetail={(video) => {
+          randomPick.close();
+          onOpenVideo(video);
+        }}
+        onPlay={(video) => {
+          randomPick.close();
+          actions.onPlay(video);
+        }}
+        poolSize={drawPool.length}
+        video={randomPick.current}
       />
 
       <FilterSheet
