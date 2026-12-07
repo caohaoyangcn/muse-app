@@ -109,3 +109,42 @@ func TestStartDoesNotFallBackWhenConfiguredPortCannotBeBound(t *testing.T) {
 		t.Fatalf("listen calls = %d, want one configured-port attempt", calls)
 	}
 }
+
+func TestStartExplainsReservedPortAndKeepsItInStatus(t *testing.T) {
+	s := New(nil, t.TempDir(), slog.New(slog.DiscardHandler))
+	s.listen = func(string, string) (net.Listener, error) {
+		return nil, errors.New(
+			"listen tcp 0.0.0.0:10086: bind: An attempt was made to access a socket " +
+				"in a way forbidden by its access permissions.",
+		)
+	}
+
+	_, err := s.Start(10086)
+	if err == nil {
+		t.Fatal("Start should report the bind error")
+	}
+	for _, want := range []string{"系统保留", "设置 → 服务器", "8090"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error = %v, want %q", err, want)
+		}
+	}
+	status := s.Status()
+	if status.Running || !strings.Contains(status.Error, "系统保留") {
+		t.Fatalf("status = %+v, want the last start error while stopped", status)
+	}
+
+	// A later successful start must clear the stale failure so the header goes
+	// back to showing the address instead of the red hint.
+	s.listen = func(string, string) (net.Listener, error) {
+		return net.Listen("tcp", "127.0.0.1:0")
+	}
+	s.firewall = func(context.Context, int) error { return nil }
+	info, err := s.Start(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Stop() })
+	if !info.Running || info.Error != "" {
+		t.Fatalf("start info = %+v, want a running server with no stale error", info)
+	}
+}

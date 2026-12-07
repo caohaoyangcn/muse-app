@@ -9,9 +9,11 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"muse-app/backend/api"
@@ -37,6 +39,11 @@ type Server struct {
 	addr     string // bound host:port, e.g. 0.0.0.0:8090
 	listen   func(network, address string) (net.Listener, error)
 	firewall func(context.Context, int) error
+
+	// lastError is the last Start failure. Status keeps returning it until a
+	// later Start succeeds, so the settings page and the header can explain why
+	// the toggle is red instead of only saying "not running".
+	lastError string
 
 	// The LAN access key every data request must prove. Empty disables the
 	// check (tests/embedding); the desktop app always configures one before
@@ -89,11 +96,14 @@ func (s *Server) Start(port int) (StartInfo, error) {
 	}
 	ln, err := listen("tcp", fmt.Sprintf("0.0.0.0:%d", port))
 	if err != nil {
-		return StartInfo{}, fmt.Errorf("无法监听端口 %d: %w", port, err)
+		startErr := describeBindError(port, err)
+		s.lastError = startErr.Error()
+		return StartInfo{}, startErr
 	}
 
 	s.listener = ln
 	s.addr = ln.Addr().String()
+	s.lastError = ""
 	s.httpSrv = &http.Server{
 		Handler:           s.routes(),
 		ReadHeaderTimeout: 15 * time.Second,
@@ -150,6 +160,7 @@ func (s *Server) Stop() error {
 	ln := s.listener
 	s.httpSrv = nil
 	s.listener = nil
+	s.lastError = ""
 	s.mu.Unlock()
 
 	if srv == nil {
@@ -178,7 +189,10 @@ func (s *Server) Status() StartInfo {
 func (s *Server) infoLocked() StartInfo {
 	info := StartInfo{}
 	if s.httpSrv == nil {
-		info.Error = "not running"
+		info.Error = s.lastError
+		if info.Error == "" {
+			info.Error = "not running"
+		}
 		return info
 	}
 	_, portStr, err := net.SplitHostPort(s.addr)
@@ -201,6 +215,43 @@ func (s *Server) infoLocked() StartInfo {
 	info.Port = port
 	info.Key = s.AccessKey()
 	return info
+}
+
+// describeBindError turns the OS bind failure into an actionable message.
+//
+// Windows reserves port ranges for Hyper-V/WinNAT; binding one of those ports
+// fails with WSAEACCES ("access permissions"), not the usual EADDRINUSE. The
+// fix is the same either way: choose another port in Settings. Keep the raw
+// OS error in the message so the log and the tooltip still carry the exact
+// reason.
+func describeBindError(port int, err error) error {
+	if !isPortUnavailable(err) {
+		return fmt.Errorf("无法监听端口 %d: %w", port, err)
+	}
+	return fmt.Errorf(
+		"无法监听端口 %d：该端口被系统保留或已被其他程序占用。请在「设置 → 服务器」换一个端口（如 8090）后重试（%v）",
+		port,
+		err,
+	)
+}
+
+func isPortUnavailable(err error) bool {
+	if errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EADDRINUSE) || os.IsPermission(err) {
+		return true
+	}
+	message := strings.ToLower(err.Error())
+	for _, hint := range []string{
+		"access permissions",
+		"access is denied",
+		"forbidden",
+		"address already in use",
+		"only one usage of each socket address",
+	} {
+		if strings.Contains(message, hint) {
+			return true
+		}
+	}
+	return false
 }
 
 // routes wires all HTTP endpoints. The SPA lives under "/" and the mobile app

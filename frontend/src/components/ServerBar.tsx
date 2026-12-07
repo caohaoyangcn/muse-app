@@ -131,7 +131,7 @@ export default function ServerBar() {
               className="max-w-[220px] truncate text-[11px] text-[var(--danger)]"
               title={startError}
             >
-              ⚠ 启动失败
+              ⚠ {startError}
             </span>
           )}
         </>

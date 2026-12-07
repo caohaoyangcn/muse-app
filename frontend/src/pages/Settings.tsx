@@ -177,6 +177,7 @@ function ServerSection() {
   const [saved, setSaved] = useState(false);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState("");
 
   const [accessKey, setAccessKey] = useState("");
   const [revealKey, setRevealKey] = useState(false);
@@ -195,6 +196,7 @@ function ServerSection() {
       ]);
       setPort(String(current));
       setRunning(status?.running ?? false);
+      setStatusError(status?.error && status.error !== "not running" ? status.error : "");
       setAccessKey(key ?? "");
     } catch (e) {
       setError(String(e));
@@ -311,6 +313,9 @@ function ServerSection() {
           )}
           {saved && <p className="mt-2.5 text-[13px] text-[#7ad9a2]">已保存 ✓</p>}
           {error && <p className="mt-2.5 text-[13px] text-[var(--danger)]">{error}</p>}
+          {statusError && (
+            <p className="mt-2.5 text-[13px] leading-5 text-[var(--danger)]">{statusError}</p>
+          )}
 
           <div className="border-t border-[var(--border)] pt-5">
             <h3 className="m-0 mb-1.5 text-[14px] font-semibold leading-5">访问口令</h3>
