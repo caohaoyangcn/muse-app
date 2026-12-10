@@ -20,6 +20,35 @@ export type RecentPlayedGroup = {
   videos: Video[];
 };
 
+export type RecentPlayedItemGroup<T> = {
+  key: RecentPlayedGroupKey;
+  label: string;
+  videoCount: number;
+  items: T[];
+};
+
+/**
+ * Cuts one loaded window across the date groups, newest group first.
+ *
+ * The history is one scrolling list visually split by age headings, not a
+ * stack of independently paginated lists; a window boundary may therefore
+ * land inside a group.
+ */
+export function takeRecentWindow<T>(
+  groups: RecentPlayedItemGroup<T>[],
+  loadedCount: number,
+): RecentPlayedItemGroup<T>[] {
+  let remaining = Math.max(0, loadedCount);
+  const visible: RecentPlayedItemGroup<T>[] = [];
+  for (const group of groups) {
+    if (remaining <= 0) break;
+    const take = Math.min(remaining, group.items.length);
+    if (take > 0) visible.push({ ...group, items: group.items.slice(0, take) });
+    remaining -= group.items.length;
+  }
+  return visible;
+}
+
 /**
  * Splits a playlist into the 最近播放 age buckets. The input is expected
  * newest-played first (the view sorts that way); each bucket keeps that order.
