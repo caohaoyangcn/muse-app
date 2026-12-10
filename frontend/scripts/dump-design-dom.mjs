@@ -339,18 +339,18 @@ async function main() {
   await mkdir(OUT, { recursive: true });
   const browser = await chromium.launch();
 
-  // 01 grid, 02 list, 04 context menu, 03 detail, 05 multi-select.
+  // 01 grid, 02 list, 04 context menu, 03 detail.
   {
     const page = await fresh(browser);
     await dump(page, "01-library-grid");
     try {
-      await page.getByRole("radio", { name: "列表" }).click({ timeout: 5000 });
+      await page.getByRole("button", { name: "列表" }).click({ timeout: 5000 });
       await dump(page, "02-library-list");
     } catch (error) {
       FAILED.push(`02-library-list: ${error.message}`);
     }
     try {
-      await page.getByRole("radio", { name: "网格" }).click({ timeout: 5000 });
+      await page.getByRole("button", { name: "网格" }).click({ timeout: 5000 });
       await settle(page);
       await page.locator("[data-video-id]").nth(2).click({ button: "right" });
       await dump(page, "04-card-context-menu");
@@ -364,18 +364,6 @@ async function main() {
       await dump(page, "03-library-detail");
     } catch (error) {
       FAILED.push(`03-library-detail: ${error.message}`);
-    }
-    try {
-      await page.goto(BASE, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector("[data-video-id]");
-      await settle(page);
-      const boxes = page.locator('[data-video-id] input[type="checkbox"]');
-      await boxes.nth(0).click({ force: true });
-      await boxes.nth(1).click({ force: true });
-      await boxes.nth(1).hover();
-      await dump(page, "05-library-multi-select");
-    } catch (error) {
-      FAILED.push(`05-library-multi-select: ${error.message}`);
     }
     await page.close();
   }
@@ -412,14 +400,13 @@ async function main() {
   {
     const page = await fresh(browser);
     const steps = [
+      ["精彩时刻", "27-highlights"],
       ["最近播放", "08-recently-played"],
       ["演员", "09-actors"],
-      ["刮削任务", "10-scrape-tasks"],
-      ["后台任务", "11-background-tasks"],
+      ["任务", "10-tasks"],
       ["查重", "12-duplicates"],
       ["归档与回收站", "13-trash"],
       ["全部收藏", null],
-      ["剧情", "26-library-tag"],
     ];
     for (const [label, name] of steps) {
       try {
@@ -487,6 +474,7 @@ async function main() {
 
     for (const [label, name] of [
       ["", "22-mobile-navigation"],
+      ["精彩时刻", "28-mobile-highlights"],
       ["演员", "24-mobile-actors"],
       ["归档与回收站", "25-mobile-trash"],
     ]) {

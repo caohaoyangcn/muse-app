@@ -149,7 +149,7 @@ async function main() {
 
     // 2. Library, list rows.
     try {
-      await page.getByRole("radio", { name: "列表" }).click({ timeout: 3000 });
+      await page.getByRole("button", { name: "列表" }).click({ timeout: 3000 });
       await settle(page);
       await shot(page, "02-library-list");
     } catch (error) {
@@ -158,7 +158,7 @@ async function main() {
 
     // 3. Context menu on a card (the grid is still on screen here).
     try {
-      await page.getByRole("radio", { name: "网格" }).click({ timeout: 3000 });
+      await page.getByRole("button", { name: "网格" }).click({ timeout: 3000 });
       await page.locator("[data-video-id]").nth(2).click({ button: "right" });
       await settle(page);
       await shot(page, "04-card-context-menu");
@@ -175,20 +175,6 @@ async function main() {
       await shot(page, "03-library-detail");
     } catch (error) {
       FAILED.push(`03-library-detail: ${error.message}`);
-    }
-
-    // 5. Multi-select state.
-    try {
-      await page.goto(BASE, { waitUntil: "networkidle" });
-      await page.waitForSelector("[data-video-id]");
-      const boxes = page.locator('[data-video-id] input[type="checkbox"]');
-      await boxes.nth(0).click({ force: true });
-      await boxes.nth(1).click({ force: true });
-      await boxes.nth(1).hover();
-      await settle(page);
-      await shot(page, "05-library-multi-select");
-    } catch (error) {
-      FAILED.push(`05-library-multi-select: ${error.message}`);
     }
 
     await page.close();
@@ -229,12 +215,10 @@ async function main() {
       ["精彩时刻", "27-highlights"],
       ["最近播放", "08-recently-played"],
       ["演员", "09-actors"],
-      ["刮削任务", "10-scrape-tasks"],
-      ["后台任务", "11-background-tasks"],
+      ["任务", "10-tasks"],
       ["查重", "12-duplicates"],
       ["归档与回收站", "13-trash"],
       ["全部收藏", null],
-      ["剧情", "26-library-tag"],
     ];
     for (const [label, name] of steps) {
       try {
