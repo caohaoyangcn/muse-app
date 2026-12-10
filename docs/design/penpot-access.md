@@ -128,7 +128,7 @@
 
 ## 6. 画完之后
 
-- 板 = 规格，**截图不入库**（`docs/design/changes/**/*.png` 已 gitignore）；
-- 仓库里只写 `docs/design/changes/<slug>/README.md`：目标 / 受影响视图 / 板清单（页名 + 每块板名）/ 待决问题 / 评审结论；
-- 评审通过后把「评审：通过（日期）」写进那份 README，它就是"可以开始写 `frontend/src/`"的凭据；
+- 板 = 规格，**截图不入库**（`docs/design/screenshots/` 已 gitignore）；
+- 变更说明写 Obsidian `work/muse-app/<YYYY>/<MM>/<Www>/<slug>.md`：目标 / 受影响视图 / 板清单（页名 + 每块板名）/ 待决问题 / 评审结论；
+- 评审通过后把「评审：通过（日期）」写进那份笔记，它就是"可以开始写 `frontend/src/`"的凭据；
 - 新页/新板要回写 §1 的两张表，别让下一个人再靠猜。

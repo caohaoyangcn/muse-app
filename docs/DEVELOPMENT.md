@@ -83,7 +83,7 @@ api.Library ──► video.Service / jav.Service / cloud.Service ──► SQLi
 - 平台专属能力保留在各自分层（`backend/platform/`、`backend/server/`）。
 - 跨平台基元放在 `frontend/src/ui/`，桌面 `components/` 与移动 `mobile/` 都从这里取；`ui/` 只依赖 React、`lib/utils`、静态资源（图标等）与 `@astryxdesign/*`。
 - 壳取数只经门面：`components/`、`pages/`、`App.tsx` 用 `services/desktop.ts`，`mobile/` 用 `services/web.ts`；两端都有的能力走 `client.*`，平台专属能力由门面直出。
-- `frontend/src/mobile/` 不得 import `frontend/src/components/`；需要复用的实现下沉到 `ui/`（展示）或 `views/`（取数与状态）。阶段与进度见 `docs/spec/cross-platform-ui-plan.md`。
+- `frontend/src/mobile/` 不得 import `frontend/src/components/`；需要复用的实现下沉到 `ui/`（展示）或 `views/`（取数与状态）。分层规则见 `AGENTS.md`。
 - 移除收藏只把记录移入回收站；彻底清理只删除数据库记录与生成的图片，绝不触碰底层视频文件。
 - 前端取数一律走 `useLiveQuery`（`frontend/src/hooks/useLiveQuery.ts`）；写操作成功后调用一次 `invalidate()`（`frontend/src/services/live.ts`），所有已挂载视图会自行静默重读。
 - 桌面端数据类后端事件只在 `services/events.ts` 统一订阅，视图不要直接 `EventsOn`。
@@ -139,7 +139,7 @@ macOS:   ~/Library/Application Support/Muse/
 - 数据根由 `backend/platform.ResolveDataDir` 在启动时决定，优先级：exe 旁的 `muse.config.json`（`dataDir` 字段，支持环境变量，相对路径按 exe 目录解析）→ exe 旁的 `muse.portable` 标记（`<exe>/data`）→ 平台默认目录。配置不能存在它所指向的数据库里，所以这一步必须早于 `setupLogging` 与 `database.Open`；`app.log` 里的 `data directory resolved` 会记录实际路径与来源。搬迁时整个数据根一起走（含 `app.db-wal` / `app.db-shm`）。
 - 旧版本生成的 `web/` 重封装缓存已不再使用，可安全手动删除。
 - 图片清理逻辑只删除孤立的生成图片，不会触碰源视频。`highlights/` 的归属由 `video_highlights.media_path` 声明，排队中/生成中的文件也因此不会被误删；`preview/` 不参与清扫（那里的文件天生没有记录），由弹窗关闭时显式删除、启动时清空残留。
-- 「精彩时刻」在 `main.go` 里随启动一起开始（`videoSvc.StartHighlights()`），关闭顺序排在缩略图处理器之前；正在生成的条目会保持 `running`，下次启动自动重排（`docs/spec/highlight-moments.md` §5）。
+- 「精彩时刻」在 `main.go` 里随启动一起开始（`videoSvc.StartHighlights()`），关闭顺序排在缩略图处理器之前；正在生成的条目会保持 `running`，下次启动自动重排。
 
 ## 移动端 Web UI
 
@@ -218,21 +218,14 @@ SmartScreen、杀软误报、防火墙、`shared` / `static` 两种 FFmpeg 打�
 
 ## 设计文档
 
-- [`spec-v1.md`](../spec-v1.md)：V1 完整技术设计（**历史基线**：V1 已交付，代码注释仍按 §编号引用它，不再逐条维护）
+- [`spec-v1.md`](../spec-v1.md)：V1 产品契约（已冻结：代码注释仍按 §编号引用，不再新增章节）
 - [`spec-v1.1.md`](../spec-v1.1.md)：Drag & Drop 批量添加增量（同上）
-- [`mobile-web-design.md`](spec/mobile-web-design.md)：移动端 Web UI
-- [`duplicate-detection.md`](spec/duplicate-detection.md)：查重（同番号多版本）
-- [`content-hash-dedup.md`](spec/content-hash-dedup.md)：内容指纹与重复检测
-- [`file-relocation.md`](spec/file-relocation.md)：文件移动重连
-- [`actor-profiles.md`](spec/actor-profiles.md)：演员档案
-- [`guided-tour.md`](spec/guided-tour.md)：新手引导
-- [`volume-offline.md`](spec/volume-offline.md)：卷离线与缺失文件
-- [`generated-images.md`](spec/generated-images.md)：生成图片的生命周期
-- [`highlight-moments.md`](spec/highlight-moments.md)：精彩时刻（时刻截图 / 时间段循环视频，后台生成）
+- [`lan-auth.md`](spec/lan-auth.md)、[`astryx-design-system.md`](spec/astryx-design-system.md)、[`javdb-browser-extension.md`](spec/javdb-browser-extension.md)：仍被代码、脚本或扩展引用的契约
+- 其它历史设计、实施记录与评审：Obsidian `work/muse-app/`，按年/月/周归档，不再进仓库
 
 UI 的改法与设计稿位置另有一套，动手前先读 [`design/penpot-access.md`](design/penpot-access.md) →
 [`design/ui-change-process.md`](design/ui-change-process.md) → [`design/penpot-baseline.md`](design/penpot-baseline.md)；
-变更记录在 `docs/design/changes/<slug>/README.md`。
+变更记录写 Obsidian `work/muse-app/<YYYY>/<MM>/<Www>/`。
 
 ## 提交约定
 

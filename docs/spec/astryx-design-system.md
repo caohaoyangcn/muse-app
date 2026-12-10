@@ -102,6 +102,14 @@ token 也不在 TS 里重复定义：`defineTheme()` 会把颜色搬进 TypeScri
 - 其它已替换的 `NavIcon`、业务徽标、StickyBar、移动端 States、旧 `menu`/`flyout-shell`、`MetadataPopup` 自绘定位、`SheetAction` 不再保留。
 - Phase 1–9 已完成；业务层裸 `<button>` 只剩 `GuidedTour` 的 2 个聚光灯控制，裸 `<input>`/`<select>`/`<textarea>` 为 0（`ui/input.tsx` 除外）。
 
+### 复核后仍保留的取舍（2026-11-16）
+
+- **工作区标签没有可见关闭按钮**：`Tab` 的 `endContent` 只接受非交互内容，关闭入口留在右键菜单与中键；演员分组随 `TabList` 扁平化，组色保留为前置圆点。
+- **移动卡片菜单没有动态标题与 footer**：`MoreMenu` 的 sheet 标题来自触发按钮的可访问名，点赞次数并入菜单项文字；需要视频名上下文时改用 `DropdownMenu`。
+- **时长、版本数、内容哈希仍用 `Badge`**：它们与「文件缺失 / 磁盘未接入 / 网盘离线」排在同一行，改成普通文本会失去状态分层；真正的状态 Badge 不用于分类。
+- **导航行仍是 `Button`**：侧栏与移动抽屉的行带拖拽、嵌套和键盘状态机，不是纯链接；Settings 分类导航没有这些约束，可优先换 `SideNav`。
+- **桌面网格仍用固定宽度轨道**：卡片尺寸滑块要求每张卡固定宽，`columns={{minWidth,max}}` 的 `1fr` 轨道会把卡片拉满；移动端继续用响应式 `Grid`。
+
 ## 复验方法
 
 `scripts/ui-check.mjs` + 一个 spike 页面是一次性验证工具，未进版本库：起 dev server 后在 1× / 1.5× 下打开对话框、底部抽屉、侧边抽屉、toast，并断言 `dialog:modal`、`aria-labelledby` 指向标题、`label[for]` 关联、受控输入回写、Escape 关闭。要复验时照本文件第一二节的 layer 顺序起页面即可。
