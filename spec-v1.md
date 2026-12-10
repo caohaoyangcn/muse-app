@@ -1,8 +1,8 @@
 # Video Favorites — V1 技术设计 Spec
 
-> **状态：已交付的历史基线。** V1 的功能早已实现，本文不再逐条维护——留下来是因为代码注释按
-> `§编号` 引用它的章节（数据模型、文件引用模型、错误分级、缩略图策略这些理由仍有效）。
-> §11 数据目录、§14 打开视频、§17 首页、§24 目录结构、§38 DoD、§40 路线图已过时，
+> **状态：已冻结的 V1 契约。** V1 功能早已实现，本文只保留代码注释按 `§编号` 引用的章节
+> （数据模型、文件引用模型、错误分级、缩略图策略等理由仍有效）。不再新增章节，也不再逐条维护；
+> 新决策写进代码注释或 Obsidian。被引用但描述已过时的章节（§11、§14、§17、§38）保留编号，
 > 现状以 `README.md` 与 `docs/DEVELOPMENT.md` 为准。
 
 ## 1. 背景
@@ -489,7 +489,7 @@ UPDATE videos SET deleted_at = ?, delete_reason = 'user', updated_at = ? WHERE i
 
 生成的缩略图与刮削封面（`<dataDir>/thumbnails/<id>.jpg`、`<dataDir>/covers/jav/<id>.jpg`）不靠
 "删记录时顺手删文件"保证不残留，而是定期与 `videos` 表对账：启动后台一次、每次移除后台一次。
-详见 `docs/spec/generated-images.md`。
+对账只删除记录拥有的生成文件，绝不触碰源视频。
 
 ---
 
@@ -832,54 +832,6 @@ await OpenVideo(id);
 ```
 
 这样 UI 与平台能力完全解耦。
-
----
-
-# 24. 推荐目录结构
-
-```text
-video-favorites/
-│
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── VideoCard.tsx
-│   │   │   ├── VideoGrid.tsx
-│   │   │   ├── SearchBar.tsx
-│   │   │   └── ContextMenu.tsx
-│   │   │
-│   │   ├── pages/
-│   │   │   └── Library.tsx
-│   │   │
-│   │   ├── hooks/
-│   │   ├── services/
-│   │   ├── types/
-│   │   └── App.tsx
-│   │
-│   └── package.json
-│
-├── backend/
-│   ├── video/
-│   │   ├── service.go
-│   │   ├── repository.go
-│   │   ├── model.go
-│   │   └── metadata.go
-│   │
-│   ├── thumbnail/
-│   │   └── service.go
-│   │
-│   ├── database/
-│   │   ├── db.go
-│   │   └── migration.go
-│   │
-│   └── platform/
-│       └── windows.go
-│
-├── build/
-├── app.go
-├── wails.json
-└── README.md
-```
 
 ---
 
@@ -1384,58 +1336,6 @@ Remove from Favorites
 V1 的定位应该一直是：
 
 > **Favorite Manager for Local Videos**
-
----
-
-# 40. 后续版本路线
-
-## V1.1
-
-```text
-Recently Played
-Sort
-Grid/List View
-Keyboard shortcuts
-```
-
-## V1.2
-
-```text
-Tags
-Collections
-Multiple categories
-```
-
-## V1.3
-
-```text
-Folder Watch
-Automatic import
-```
-
-## V1.4
-
-```text
-Explorer right-click
-"Add to Favorites"
-```
-
-## V2
-
-```text
-File relocation detection
-Hash based identity
-Smart collections
-Advanced search
-```
-
-## V3
-
-```text
-NAS
-Cloud sync
-Multi-device
-```
 
 ---
 
