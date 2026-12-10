@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { cn } from "../../lib/utils";
 import type { HighlightItem, Video } from "../../types";
-import { usePagedList } from "../../hooks/usePagedList";
+import { MOBILE_BATCH_SIZE, useInfiniteList } from "../../hooks/useInfiniteList";
 import { highlightURL } from "../../utils/format";
 import { highlightLabel, isHighlightRange, isHighlightVideo } from "../../utils/highlightTime";
 import { filterCount, NO_FILTERS, type LibraryFilters } from "../../utils/libraryFilter";
@@ -20,7 +20,8 @@ import { Button } from "../../ui/button";
 import { LoopingClip } from "../../ui/clip";
 import { Dialog, DialogCloseButton, DialogContent } from "../../ui/dialog";
 import { Icon } from "../../ui/icon";
-import { Pagination } from "../../ui/pagination";
+import { InfiniteListFooter } from "../../ui/infinite-list-footer";
+import { scrollToTop } from "../../utils/scroll";
 import {
   useHighlightGallery,
   videoUnavailableReason,
@@ -30,7 +31,6 @@ import { FilterChips } from "../../views/library/FilterChips";
 import { videoName } from "../videoDisplay";
 import { FilterSheet } from "./FilterSheet";
 
-const PAGE_SIZE = 20;
 const EMPTY_DISKS = [] as const;
 
 /**
@@ -79,13 +79,14 @@ export function HighlightsGalleryView({
     [kind, keyword, filters.actors, filters.tags],
   );
 
-  const paging = usePagedList({
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const list = useInfiniteList({
     total: filtered.length,
     listKey,
-    pageSize: PAGE_SIZE,
+    batchSize: MOBILE_BATCH_SIZE,
+    sentinelRef,
   });
-
-  const scrollRef = useRef<HTMLDivElement | null>(null);
   const firstListKey = useRef(true);
   useEffect(() => {
     if (firstListKey.current) {
@@ -95,11 +96,7 @@ export function HighlightsGalleryView({
     scrollRef.current?.scrollTo({ top: 0 });
   }, [listKey]);
 
-  const pageItems = filtered.slice(paging.startIndex, paging.endIndex);
-  const turnPage = (next: number) => {
-    paging.goToPage(next);
-    scrollRef.current?.scrollTo({ top: 0 });
-  };
+  const visibleItems = filtered.slice(0, list.loadedCount);
 
   const clearAll = () => {
     onFiltersChange(NO_FILTERS);
@@ -203,7 +200,7 @@ export function HighlightsGalleryView({
         ) : (
           <>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {pageItems.map((item) => {
+              {visibleItems.map((item) => {
                 const { highlight: h, video: v } = item;
                 const title = videoName(v);
                 const unavailable = videoUnavailableReason(v);
@@ -287,12 +284,15 @@ export function HighlightsGalleryView({
               })}
             </div>
 
-            <Pagination
-              onPageChange={turnPage}
-              page={paging.page}
-              pageCount={paging.pageCount}
+            <div aria-hidden="true" className="h-px w-full" ref={sentinelRef} />
+            <InfiniteListFooter
+              hasMore={list.hasMore}
+              loaded={list.loadedCount}
+              loading={list.isLoading}
+              onBackToTop={() => scrollToTop(scrollRef.current)}
               total={filtered.length}
               unit="条"
+              variant="mobile"
             />
           </>
         )}

@@ -3,7 +3,7 @@ import { Search, SlidersHorizontal } from "lucide-react";
 
 import { cn } from "../lib/utils";
 import type { HighlightItem, Video } from "../types";
-import { usePagedList } from "../hooks/usePagedList";
+import { DESKTOP_BATCH_SIZE, useInfiniteList } from "../hooks/useInfiniteList";
 import { highlightURL } from "../utils/format";
 import { highlightLabel, isHighlightRange, isHighlightVideo } from "../utils/highlightTime";
 import { filterCount, NO_FILTERS, type LibraryFilters } from "../utils/libraryFilter";
@@ -23,7 +23,8 @@ import { LoopingClip } from "../ui/clip";
 import { Dialog, DialogCloseButton, DialogContent } from "../ui/dialog";
 import { Icon } from "../ui/icon";
 import { Input } from "../ui/input";
-import { Pagination } from "../ui/pagination";
+import { InfiniteListFooter } from "../ui/infinite-list-footer";
+import { scrollToTop } from "../utils/scroll";
 import {
   useHighlightGallery,
   videoUnavailableReason,
@@ -32,7 +33,6 @@ import {
 import { FilterChips } from "../views/library/FilterChips";
 import FilterDialog from "./FilterDialog";
 
-const PAGE_SIZE = 36;
 const EMPTY_DISKS = [] as const;
 
 /**
@@ -79,13 +79,14 @@ export default function HighlightsGalleryView({
     [kind, keyword, filters.actors, filters.tags],
   );
 
-  const paging = usePagedList({
+  const listTopRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const list = useInfiniteList({
     total: filtered.length,
     listKey,
-    pageSize: PAGE_SIZE,
+    batchSize: DESKTOP_BATCH_SIZE,
+    sentinelRef,
   });
-
-  const listTopRef = useRef<HTMLDivElement | null>(null);
   const firstListKey = useRef(true);
   useEffect(() => {
     if (firstListKey.current) {
@@ -95,11 +96,7 @@ export default function HighlightsGalleryView({
     listTopRef.current?.scrollIntoView({ block: "start" });
   }, [listKey]);
 
-  const pageItems = filtered.slice(paging.startIndex, paging.endIndex);
-  const turnPage = (next: number) => {
-    paging.goToPage(next);
-    listTopRef.current?.scrollIntoView({ block: "start", inline: "nearest" });
-  };
+  const visibleItems = filtered.slice(0, list.loadedCount);
 
   const clearAll = () => {
     onFiltersChange(NO_FILTERS);
@@ -225,7 +222,7 @@ export default function HighlightsGalleryView({
             className="grid gap-4"
             style={{ gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))" }}
           >
-            {pageItems.map((item) => {
+            {visibleItems.map((item) => {
               const { highlight: h, video: v } = item;
               const title = videoDisplayName(v);
               const unavailable = videoUnavailableReason(v);
@@ -310,10 +307,12 @@ export default function HighlightsGalleryView({
             })}
           </div>
 
-          <Pagination
-            onPageChange={turnPage}
-            page={paging.page}
-            pageCount={paging.pageCount}
+          <div aria-hidden="true" className="h-px w-full" ref={sentinelRef} />
+          <InfiniteListFooter
+            hasMore={list.hasMore}
+            loaded={list.loadedCount}
+            loading={list.isLoading}
+            onBackToTop={() => scrollToTop(listTopRef.current)}
             total={filtered.length}
             unit="条"
           />

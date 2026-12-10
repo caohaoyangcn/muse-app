@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EventsOn } from "../../wailsjs/runtime";
 import type { ContentDuplicateGroup, ContentDuplicateMember, ContentScanStatus, Video } from "../types";
-import { usePagedList } from "../hooks/usePagedList";
+import { DESKTOP_BATCH_SIZE, useInfiniteList } from "../hooks/useInfiniteList";
 import { formatFileSize, videoCoverURL, videoResolution } from "../utils/format";
 import { videoDisplayName } from "../utils/videoName";
 import {
@@ -17,7 +17,8 @@ import {
 import { Button } from "../ui/button";
 import { CoverImage } from "../ui/cover";
 import { Icon } from "../ui/icon";
-import { Pagination } from "../ui/pagination";
+import { InfiniteListFooter } from "../ui/infinite-list-footer";
+import { scrollToTop } from "../utils/scroll";
 import {
   Dialog,
   DialogContent,
@@ -32,9 +33,6 @@ import {
   useContentDuplicates,
   type ConfirmProgress,
 } from "../views/duplicates/useContentDuplicates";
-
-/** One page of duplicate content groups; each group can carry several copies. */
-const GROUP_PAGE_SIZE = 20;
 
 /**
  * 内容重复 panel: the favorites that hold byte-identical files, grouped by the
@@ -113,9 +111,15 @@ export default function ContentDuplicatePanel({
 
   const filtered = useMemo(() => filterContentGroups(groups, keyword), [groups, keyword]);
   const listKey = `desktop:dups:content:${includeIgnored}:${keyword}`;
-  const paging = usePagedList({ total: filtered.length, listKey, pageSize: GROUP_PAGE_SIZE });
-  const pageGroups = filtered.slice(paging.startIndex, paging.endIndex);
   const listTopRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const list = useInfiniteList({
+    total: filtered.length,
+    listKey,
+    batchSize: DESKTOP_BATCH_SIZE,
+    sentinelRef,
+  });
+  const visibleGroups = filtered.slice(0, list.loadedCount);
   const firstListKey = useRef(true);
   useEffect(() => {
     if (firstListKey.current) {
@@ -124,11 +128,6 @@ export default function ContentDuplicatePanel({
     }
     listTopRef.current?.scrollIntoView({ block: "start" });
   }, [listKey]);
-  const turnPage = (next: number) => {
-    paging.goToPage(next);
-    listTopRef.current?.scrollIntoView({ block: "start" });
-  };
-
   const confirmKeep = async () => {
     if (!pendingKeep) return;
     const { group, keep } = pendingKeep;
@@ -186,7 +185,7 @@ export default function ContentDuplicatePanel({
         <EmptyState description={`没有匹配“${keyword.trim()}”的重复内容`} title="无结果" />
       ) : (
         <div className="flex flex-col gap-4 pb-8">
-          {pageGroups.map((group) => (
+          {visibleGroups.map((group) => (
             <section
               key={group.hash}
               className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)]"
@@ -241,12 +240,14 @@ export default function ContentDuplicatePanel({
         </div>
       )}
 
-      <Pagination
-        page={paging.page}
-        pageCount={paging.pageCount}
+      <div aria-hidden="true" className="h-px w-full" ref={sentinelRef} />
+      <InfiniteListFooter
+        hasMore={list.hasMore}
+        loaded={list.loadedCount}
+        loading={list.isLoading}
+        onBackToTop={() => scrollToTop(listTopRef.current)}
         total={filtered.length}
         unit="组"
-        onPageChange={turnPage}
       />
 
       {pendingKeep && (

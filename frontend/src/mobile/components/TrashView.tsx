@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { Video } from "../../types";
 import { coverURL } from "../../services/web";
-import { usePagedList } from "../../hooks/usePagedList";
+import { MOBILE_BATCH_SIZE, useInfiniteList } from "../../hooks/useInfiniteList";
 import { videoName } from "../videoDisplay";
 import { formatDateTime } from "../../utils/datetime";
 import { formatFileSize } from "../../utils/format";
@@ -19,10 +19,8 @@ import {
 import { Button } from "../../ui/button";
 import { CoverImage } from "../../ui/cover";
 import { Icon } from "../../ui/icon";
-import { Pagination } from "../../ui/pagination";
-
-/** One page of recycle-bin rows. */
-const PAGE_SIZE = 50;
+import { InfiniteListFooter } from "../../ui/infinite-list-footer";
+import { scrollToTop } from "../../utils/scroll";
 
 /**
  * The phone's recycle bin. Removing a favorite anywhere (desktop or phone) only
@@ -69,9 +67,15 @@ export function TrashView({
   const busy = busyId !== null || emptying || clearingArchive;
 
   const listKey = `mobile:trash:${mode}`;
-  const paging = usePagedList({ total: videos.length, listKey, pageSize: PAGE_SIZE });
-  const pageVideos = videos.slice(paging.startIndex, paging.endIndex);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const list = useInfiniteList({
+    total: videos.length,
+    listKey,
+    batchSize: MOBILE_BATCH_SIZE,
+    sentinelRef,
+  });
+  const visibleVideos = videos.slice(0, list.loadedCount);
   const firstListKey = useRef(true);
   useEffect(() => {
     if (firstListKey.current) {
@@ -80,11 +84,6 @@ export function TrashView({
     }
     scrollRef.current?.scrollTo({ top: 0 });
   }, [listKey]);
-  const turnPage = (next: number) => {
-    paging.goToPage(next);
-    scrollRef.current?.scrollTo({ top: 0 });
-  };
-
   if (loading) return <div className="flex items-center justify-center py-20"><Spinner label={mode === "archive" ? "加载归档…" : "加载回收站…"} size="lg" /></div>;
   if (error && videos.length === 0) {
     return <EmptyState actions={<Button onClick={reload} variant="primary">重试</Button>} description={error} title="加载失败" />;
@@ -125,7 +124,7 @@ export function TrashView({
         />
       ) : (
         <List className="flex flex-col">
-          {pageVideos.map((video) => (
+          {visibleVideos.map((video) => (
             <TrashRow
               archived={mode === "archive"}
               busy={busy}
@@ -144,12 +143,15 @@ export function TrashView({
         归档长期保留，直到你清空归档或单条彻底删除。
       </p>
 
-      <Pagination
-        page={paging.page}
-        pageCount={paging.pageCount}
+      <div aria-hidden="true" className="h-px w-full" ref={sentinelRef} />
+      <InfiniteListFooter
+        hasMore={list.hasMore}
+        loaded={list.loadedCount}
+        loading={list.isLoading}
+        onBackToTop={() => scrollToTop(scrollRef.current)}
         total={videos.length}
         unit="项"
-        onPageChange={turnPage}
+        variant="mobile"
       />
 
       <ConfirmSheet

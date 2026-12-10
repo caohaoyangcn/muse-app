@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { JavDuplicateGroup, Video } from "../../types";
 import { coverURL } from "../../services/web";
-import { usePagedList } from "../../hooks/usePagedList";
+import { MOBILE_BATCH_SIZE, useInfiniteList } from "../../hooks/useInfiniteList";
 import { useJavDuplicates } from "../../views/duplicates/useJavDuplicates";
 import { videoMeta, videoName } from "../videoDisplay";
 import { ContentDuplicateView } from "./ContentDuplicateView";
@@ -19,11 +19,9 @@ import {
 } from "../../ui/astryx";
 import { Button } from "../../ui/button";
 import { CoverImage } from "../../ui/cover";
-import { Pagination } from "../../ui/pagination";
+import { InfiniteListFooter } from "../../ui/infinite-list-footer";
+import { scrollToTop } from "../../utils/scroll";
 import { cn } from "../../lib/utils";
-
-/** One page of duplicate works; each work can hold several versions. */
-const GROUP_PAGE_SIZE = 20;
 
 /**
  * 查重 (duplicates) on the phone holds two worklists that answer different
@@ -99,9 +97,15 @@ function JavDuplicatePanel({
   });
 
   const listKey = `mobile:dups:jav:${includeIgnored}`;
-  const paging = usePagedList({ total: groups.length, listKey, pageSize: GROUP_PAGE_SIZE });
-  const pageGroups = groups.slice(paging.startIndex, paging.endIndex);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const list = useInfiniteList({
+    total: groups.length,
+    listKey,
+    batchSize: MOBILE_BATCH_SIZE,
+    sentinelRef,
+  });
+  const visibleGroups = groups.slice(0, list.loadedCount);
   const firstListKey = useRef(true);
   useEffect(() => {
     if (firstListKey.current) {
@@ -110,11 +114,6 @@ function JavDuplicatePanel({
     }
     scrollRef.current?.scrollTo({ top: 0 });
   }, [listKey]);
-  const turnPage = (next: number) => {
-    paging.goToPage(next);
-    scrollRef.current?.scrollTo({ top: 0 });
-  };
-
   const confirmKeep = async () => {
     if (!pendingKeep) return;
     const { group, keep } = pendingKeep;
@@ -150,11 +149,11 @@ function JavDuplicatePanel({
         ) : (
           <>
             <div className="flex flex-col gap-3">
-              {pageGroups.map((group) => (
-              <section
-                className="overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)]"
-                key={group.key}
-              >
+              {visibleGroups.map((group) => (
+                <section
+                  className="overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)]"
+                  key={group.key}
+                >
                 <header className="flex items-center gap-2 border-b border-[var(--border)] px-3 py-2">
                   <span className="text-sm font-semibold">{group.code}</span>
                   {group.part ? (
@@ -212,15 +211,18 @@ function JavDuplicatePanel({
                     />
                   ))}
                 </List>
-              </section>
+                </section>
               ))}
             </div>
-            <Pagination
-              page={paging.page}
-              pageCount={paging.pageCount}
+            <div aria-hidden="true" className="h-px w-full" ref={sentinelRef} />
+            <InfiniteListFooter
+              hasMore={list.hasMore}
+              loaded={list.loadedCount}
+              loading={list.isLoading}
+              onBackToTop={() => scrollToTop(scrollRef.current)}
               total={groups.length}
               unit="组"
-              onPageChange={turnPage}
+              variant="mobile"
             />
           </>
         )}

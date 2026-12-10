@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { BackgroundTask, JavTaskOverview, Video } from "../types";
 import { useLiveQuery } from "../hooks/useLiveQuery";
-import { usePagedList } from "../hooks/usePagedList";
+import { DESKTOP_BATCH_SIZE, useInfiniteList } from "../hooks/useInfiniteList";
 import { client, scrapeVideoJav } from "../services/desktop";
 import { videoCoverURL } from "../utils/format";
 import { videoDisplayName } from "../utils/videoName";
@@ -13,10 +13,9 @@ import { Button } from "../ui/button";
 import { CoverImage } from "../ui/cover";
 import { Icon } from "../ui/icon";
 import { Input } from "../ui/input";
-import { Pagination } from "../ui/pagination";
+import { InfiniteListFooter } from "../ui/infinite-list-footer";
+import { scrollToTop } from "../utils/scroll";
 import { useScrapeTasks } from "../views/scrape/useScrapeTasks";
-
-const PAGE_SIZE = 50;
 
 type QueueFilter = "all" | "waiting" | "running" | "failed" | "succeeded";
 
@@ -47,7 +46,7 @@ const STATE_LABEL: Record<string, string> = { running: "进行中", done: "已�
  * 任务页（画布 `任务 · 汇总 + 队列（1440×900）`，2026-11-28 评审）。
  *
  * 结构就是画布那套：**上面一排来源卡**（刮削 / 片名翻译 / 文件检测，各带进度），
- * **下面一条统一队列**（状态 chip 过滤 + 搜索 + 创建时间排序 + 分页）。
+ * **下面一条统一队列**（状态 chip 过滤 + 搜索 + 创建时间排序 + 无限滚动）。
  * 不再把「后台任务」和「刮削队列」拆成两条列表——用户问的第一个问题永远是
  * "我那条在哪儿"，一条队列 + 过滤器才回答得了。
  */
@@ -84,20 +83,26 @@ export default function TaskBoard({
   };
 
   const shown = filter === "all" ? tasks : tasks.filter((t) => filterOf(t) === filter);
-  const paging = usePagedList({
-    total: shown.length,
-    listKey: `desktop:tasks:${filter}:${keyword}:${sortDir}`,
-    pageSize: PAGE_SIZE,
-  });
+  const listKey = `desktop:tasks:${filter}:${keyword}:${sortDir}`;
   const listTopRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const list = useInfiniteList({
+    total: shown.length,
+    listKey,
+    batchSize: DESKTOP_BATCH_SIZE,
+    sentinelRef,
+  });
+  const firstListKey = useRef(true);
+  useEffect(() => {
+    if (firstListKey.current) {
+      firstListKey.current = false;
+      return;
+    }
+    listTopRef.current?.scrollIntoView({ block: "start" });
+  }, [listKey]);
 
   const bgTasks = background.data?.tasks ?? [];
   const runningSources = bgTasks.filter((t) => t.state === "running").length;
-
-  const turnPage = (next: number) => {
-    paging.goToPage(next);
-    listTopRef.current?.scrollIntoView({ block: "start" });
-  };
 
   return (
     <section className="flex min-h-full w-full flex-col gap-4">
@@ -139,7 +144,6 @@ export default function TaskBoard({
               key={item.key}
               onClick={() => {
                 setFilter(item.key);
-                paging.goToPage(1);
               }}
               variant="ghost"
             >
@@ -196,9 +200,9 @@ export default function TaskBoard({
         />
       ) : (
         <div className="flex flex-col gap-1.5" ref={listTopRef}>
-          {shown.slice(paging.startIndex, paging.endIndex).map((task, i) => (
+          {shown.slice(0, list.loadedCount).map((task, i) => (
             <QueueRow
-              index={paging.startIndex + i}
+              index={i}
               key={task.id}
               onOpen={onOpen}
               onNotify={onNotify}
@@ -208,10 +212,12 @@ export default function TaskBoard({
         </div>
       )}
 
-      <Pagination
-        onPageChange={turnPage}
-        page={paging.page}
-        pageCount={paging.pageCount}
+      <div aria-hidden="true" className="h-px w-full" ref={sentinelRef} />
+      <InfiniteListFooter
+        hasMore={list.hasMore}
+        loaded={list.loadedCount}
+        loading={list.isLoading}
+        onBackToTop={() => scrollToTop(listTopRef.current)}
         total={shown.length}
         unit="条"
       />

@@ -1237,9 +1237,9 @@ export default function Library({
 
       e.preventDefault();
       if (next < 0 || next >= shownItems.length) return;
-      // Selecting the item's first file is enough: the paging hook turns to
-      // that item's page, the grid/list scrolls it into view, and the item key
-      // (collection or video) follows from the selected id.
+      // Selecting the item's first file is enough: the infinite window grows
+      // until that item is rendered, the grid/list scrolls it into view, and
+      // the item key (collection or video) follows from the selected id.
       setSelectedIds(new Set([itemVideos(shownItems[next])[0].id]));
     };
     window.addEventListener("keydown", onKey);
@@ -1437,10 +1437,10 @@ export default function Library({
     [pushNotice],
   );
 
-  // Identity of the paged list. A different filter, sort, keyword or condition
-  // selection is a different list, and each one remembers how far it was paged.
+  // Identity of the infinite list. A different filter, sort, keyword or condition
+  // selection is a different list, and each one remembers its loaded depth.
   // The view mode is deliberately not part of it: grid and list use the same
-  // page size, so switching between them keeps the same items on screen.
+  // window, so switching between them keeps the same items on screen.
   const filterIdentity =
     filter.kind === "scrapeTasks" ? `scrapeTasks:${filter.status}` : filter.kind;
   const libraryKey = useMemo(

@@ -2,20 +2,18 @@ import { useEffect, useRef, useState } from "react";
 import { actorFillStatus, mergeActors, startActorFill, unmergeActor } from "../services/desktop";
 import { invalidate } from "../services/live";
 import { useLiveQuery } from "../hooks/useLiveQuery";
-import { usePagedList } from "../hooks/usePagedList";
+import { DESKTOP_BATCH_SIZE, useInfiniteList } from "../hooks/useInfiniteList";
 import type { ActorFillStatus, ActorSummary } from "../types";
 import { MIME_ACTOR_DRAG } from "../types";
 import { actorAvatarURL } from "../utils/format";
 import { Avatar, DropdownMenuItem, EmptyState, Spinner } from "../ui/astryx";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { Pagination } from "../ui/pagination";
+import { InfiniteListFooter } from "../ui/infinite-list-footer";
+import { scrollToTop } from "../utils/scroll";
 import { cn } from "../lib/utils";
 import { MenuSurface } from "../ui/menu";
 import { useActorIndex } from "../views/actors/useActorIndex";
-
-/** One page of actor chips; the index can carry several hundred. */
-const PAGE_SIZE = 50;
 
 /**
  * Aggregated actor index (演员): one chip per actor, with the number of
@@ -39,8 +37,14 @@ export default function ActorIndexView({
 }) {
   const { actors, filtered, keyword, setKeyword, loading, error } = useActorIndex();
   const listKey = `desktop:actors:${keyword}`;
-  const paging = usePagedList({ total: filtered.length, listKey, pageSize: PAGE_SIZE });
   const listTopRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const list = useInfiniteList({
+    total: filtered.length,
+    listKey,
+    batchSize: DESKTOP_BATCH_SIZE,
+    sentinelRef,
+  });
   const firstListKey = useRef(true);
   useEffect(() => {
     if (firstListKey.current) {
@@ -49,11 +53,7 @@ export default function ActorIndexView({
     }
     listTopRef.current?.scrollIntoView({ block: "start" });
   }, [listKey]);
-  const pageActors = filtered.slice(paging.startIndex, paging.endIndex);
-  const turnPage = (next: number) => {
-    paging.goToPage(next);
-    listTopRef.current?.scrollIntoView({ block: "start" });
-  };
+  const visibleActors = filtered.slice(0, list.loadedCount);
   const [dragName, setDragName] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; actor: ActorSummary } | null>(null);
@@ -181,10 +181,10 @@ export default function ActorIndexView({
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-            {pageActors.map((a) => {
-            const dragging = dragName === a.name;
-            const over = dropTarget === a.name && dragName !== a.name;
-            return (
+            {visibleActors.map((a) => {
+              const dragging = dragName === a.name;
+              const over = dropTarget === a.name && dragName !== a.name;
+              return (
               <div
                 key={a.name}
                 draggable
@@ -227,12 +227,14 @@ export default function ActorIndexView({
             );
           })}
           </div>
-          <Pagination
-            page={paging.page}
-            pageCount={paging.pageCount}
+          <div aria-hidden="true" className="h-px w-full" ref={sentinelRef} />
+          <InfiniteListFooter
+            hasMore={list.hasMore}
+            loaded={list.loadedCount}
+            loading={list.isLoading}
+            onBackToTop={() => scrollToTop(listTopRef.current)}
             total={filtered.length}
             unit="位"
-            onPageChange={turnPage}
           />
         </>
       )}

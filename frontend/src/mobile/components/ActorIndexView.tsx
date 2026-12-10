@@ -1,15 +1,13 @@
 import { useEffect, useRef } from "react";
 
 import { actorAvatarURL } from "../../utils/format";
-import { usePagedList } from "../../hooks/usePagedList";
+import { MOBILE_BATCH_SIZE, useInfiniteList } from "../../hooks/useInfiniteList";
 import { Avatar, EmptyState, Spinner } from "../../ui/astryx";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
-import { Pagination } from "../../ui/pagination";
+import { InfiniteListFooter } from "../../ui/infinite-list-footer";
+import { scrollToTop } from "../../utils/scroll";
 import { useActorIndex } from "../../views/actors/useActorIndex";
-
-/** One page of actor rows; the index can carry several hundred. */
-const PAGE_SIZE = 50;
 
 /**
  * The aggregated actor index. Merged stage names are folded into their
@@ -20,9 +18,15 @@ export function ActorIndexView({ onSelect }: { onSelect: (name: string) => void 
   const { actors, filtered: shown, keyword: filter, setKeyword: setFilter, loading, error, reload } =
     useActorIndex();
   const listKey = `mobile:actors:${filter}`;
-  const paging = usePagedList({ total: shown.length, listKey, pageSize: PAGE_SIZE });
-  const pageActors = shown.slice(paging.startIndex, paging.endIndex);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const list = useInfiniteList({
+    total: shown.length,
+    listKey,
+    batchSize: MOBILE_BATCH_SIZE,
+    sentinelRef,
+  });
+  const visibleActors = shown.slice(0, list.loadedCount);
   const firstFilter = useRef(true);
   useEffect(() => {
     if (firstFilter.current) {
@@ -31,11 +35,6 @@ export function ActorIndexView({ onSelect }: { onSelect: (name: string) => void 
     }
     scrollRef.current?.scrollTo({ top: 0 });
   }, [filter]);
-  const turnPage = (next: number) => {
-    paging.goToPage(next);
-    scrollRef.current?.scrollTo({ top: 0 });
-  };
-
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -77,7 +76,7 @@ export function ActorIndexView({ onSelect }: { onSelect: (name: string) => void 
             {/* 画布 `演员 · 索引 · 移动 390×844`：2 列卡片（头像 / 名字 / 作品数 / 合并提示），
                 不是整行列表——手机上一屏能扫到的人更多。 */}
             <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0">
-              {pageActors.map((actor) => {
+              {visibleActors.map((actor) => {
                 const src = actorAvatarURL(actor.profile);
                 return (
                   <li key={actor.name}>
@@ -101,12 +100,15 @@ export function ActorIndexView({ onSelect }: { onSelect: (name: string) => void 
                 );
               })}
             </ul>
-            <Pagination
-              page={paging.page}
-              pageCount={paging.pageCount}
+            <div aria-hidden="true" className="h-px w-full" ref={sentinelRef} />
+            <InfiniteListFooter
+              hasMore={list.hasMore}
+              loaded={list.loadedCount}
+              loading={list.isLoading}
+              onBackToTop={() => scrollToTop(scrollRef.current)}
               total={shown.length}
               unit="位"
-              onPageChange={turnPage}
+              variant="mobile"
             />
           </>
         )}

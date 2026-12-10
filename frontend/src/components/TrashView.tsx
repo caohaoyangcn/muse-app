@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Video } from "../types";
-import { usePagedList } from "../hooks/usePagedList";
+import { DESKTOP_BATCH_SIZE, useInfiniteList } from "../hooks/useInfiniteList";
 import { formatFileSize, videoCoverURL } from "../utils/format";
 import { videoDisplayName } from "../utils/videoName";
 import ConfirmDialog from "./ConfirmDialog";
@@ -18,13 +18,9 @@ import {
 import { Button } from "../ui/button";
 import { CoverImage } from "../ui/cover";
 import { Icon } from "../ui/icon";
-import { Pagination } from "../ui/pagination";
+import { InfiniteListFooter } from "../ui/infinite-list-footer";
+import { scrollToTop } from "../utils/scroll";
 import { groupTrashBySource, remainingDays, useTrash } from "../views/trash/useTrash";
-
-/** Recycle-bin rows per page. */
-const PAGE_SIZE = 50;
-/** Archived favorites are grouped by source; a page holds 20 source groups. */
-const ARCHIVE_GROUP_PAGE_SIZE = 20;
 
 /**
  * 回收站: favorites removed from the library, kept restorable for the retention
@@ -68,18 +64,19 @@ export default function TrashView({
 
   const groupedArchive = groupTrashBySource(archivedVideos);
 
-  // The archive keeps whole source groups on one page, so a source heading is
-  // never split; the plain recycle bin pages individual rows.
+  // The archive keeps whole source groups together; the plain recycle bin
+  // appends individual rows.
   const archiveMode = mode === "archive";
-  const pageSize = archiveMode ? ARCHIVE_GROUP_PAGE_SIZE : PAGE_SIZE;
   const listKey = `desktop:trash:${mode}`;
-  const paging = usePagedList({
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const list = useInfiniteList({
     total: archiveMode ? groupedArchive.length : videos.length,
     listKey,
-    pageSize,
+    batchSize: DESKTOP_BATCH_SIZE,
+    sentinelRef,
   });
-  const pageGroups = groupedArchive.slice(paging.startIndex, paging.endIndex);
-  const pageVideos = videos.slice(paging.startIndex, paging.endIndex);
+  const visibleGroups = groupedArchive.slice(0, list.loadedCount);
+  const visibleVideos = videos.slice(0, list.loadedCount);
   const listTopRef = useRef<HTMLDivElement | null>(null);
   const firstListKey = useRef(true);
   useEffect(() => {
@@ -89,11 +86,6 @@ export default function TrashView({
     }
     listTopRef.current?.scrollIntoView({ block: "start" });
   }, [listKey]);
-  const turnPage = (next: number) => {
-    paging.goToPage(next);
-    listTopRef.current?.scrollIntoView({ block: "start" });
-  };
-
   if (loading) {
     return (
       <div className="flex min-h-[320px] items-center justify-center">
@@ -181,7 +173,7 @@ export default function TrashView({
         />
       ) : mode === "archive" ? (
         <div className="flex flex-col gap-3">
-          {pageGroups.map((group) => (
+          {visibleGroups.map((group) => (
             <section key={group.name}>
               <h3 className="mb-1.5 flex items-center gap-2 text-xs font-medium text-[var(--muted)]">
                 <span>{group.name}</span>
@@ -205,7 +197,7 @@ export default function TrashView({
         </div>
       ) : (
         <List className="overflow-hidden rounded-[var(--radius)] border border-[var(--border)]">
-          {pageVideos.map((video) => (
+          {visibleVideos.map((video) => (
             <TrashRow
               busy={busyId === video.id}
               key={video.id}
@@ -223,12 +215,14 @@ export default function TrashView({
         归档长期保留，直到你点「清空归档」或彻底删除。源视频与网盘文件都不会被删除。
       </p>
 
-      <Pagination
-        page={paging.page}
-        pageCount={paging.pageCount}
+      <div aria-hidden="true" className="h-px w-full" ref={sentinelRef} />
+      <InfiniteListFooter
+        hasMore={list.hasMore}
+        loaded={list.loadedCount}
+        loading={list.isLoading}
+        onBackToTop={() => scrollToTop(listTopRef.current)}
         total={archiveMode ? groupedArchive.length : videos.length}
         unit={archiveMode ? "组" : "项"}
-        onPageChange={turnPage}
       />
 
       {purgeTarget && (

@@ -2,14 +2,12 @@ import { useRef } from "react";
 import type { Video } from "../types";
 import type { LibraryItem } from "../utils/collections";
 import type { CollectionItem } from "./CollectionCard";
-import { usePagedList } from "../hooks/usePagedList";
+import { DESKTOP_BATCH_SIZE, useInfiniteList } from "../hooks/useInfiniteList";
 import { useRevealInPage } from "../hooks/useRevealInPage";
-import { Pagination } from "../ui/pagination";
+import { InfiniteListFooter } from "../ui/infinite-list-footer";
+import { scrollToTop } from "../utils/scroll";
 import CollectionCard from "./CollectionCard";
 import VideoCard from "./VideoCard";
-
-/** 画布 `01 · 收藏库` 的口径：页深 50，120 部 = 3 页。 */
-const PAGE_SIZE = 50;
 
 /**
  * 卡片网格：列数由宽度决定（画布要求 1440 四列、1100 三列）。
@@ -25,6 +23,7 @@ export default function VideoGrid({
   memoryKey,
   focusedKey,
   expandedKey,
+  windowOwner = "self",
   onToggleCollection,
   onOpen,
   onPlay,
@@ -37,38 +36,37 @@ export default function VideoGrid({
   focusedKey: string | null;
   /** 当前展开的合集卡位，null 表示都收起。 */
   expandedKey: string | null;
+  /** `parent` 表示外层已经切好窗口并负责底栏（最近播放按日期分组时用）。 */
+  windowOwner?: "self" | "parent";
   onToggleCollection: (item: CollectionItem, anchor: DOMRect) => void;
   onOpen: (video: Video) => void;
   onPlay: (video: Video) => void;
   onContextMenu: (e: React.MouseEvent, video: Video) => void;
   onLike: (id: number) => void;
 }) {
+  const parentWindow = windowOwner === "parent";
   const revealIndex = focusedKey == null ? null : items.findIndex((item) => item.key === focusedKey);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
 
-  const paging = usePagedList({
+  const list = useInfiniteList({
     total: items.length,
     listKey: memoryKey,
-    pageSize: PAGE_SIZE,
-    revealIndex: revealIndex != null && revealIndex >= 0 ? revealIndex : null,
+    batchSize: DESKTOP_BATCH_SIZE,
+    revealIndex: parentWindow || revealIndex == null || revealIndex < 0 ? null : revealIndex,
+    sentinelRef: parentWindow ? undefined : sentinelRef,
   });
+  const visibleItems = parentWindow ? items : items.slice(0, list.loadedCount);
   useRevealInPage({
     listRef,
     // The reveal hook scrolls by id; a collection is anchored on its first file.
     items: items.map((item) => ({
       id: item.kind === "video" ? item.video.id : item.members[0].id,
     })),
-    startIndex: paging.startIndex,
-    endIndex: paging.endIndex,
+    startIndex: 0,
+    endIndex: visibleItems.length,
     revealIndex: revealIndex != null && revealIndex >= 0 ? revealIndex : null,
   });
-
-  const turnPage = (next: number) => {
-    paging.goToPage(next);
-    // The sticky toolbar sits over the top of the pane; the wrapper's
-    // scroll-margin keeps the first row visible below it.
-    listRef.current?.scrollIntoView({ block: "start", inline: "nearest" });
-  };
 
   return (
     <div className="scroll-mt-28" ref={listRef}>
@@ -76,7 +74,7 @@ export default function VideoGrid({
         className="grid gap-4"
         style={{ gridTemplateColumns: "repeat(auto-fill, minmax(262px, 1fr))" }}
       >
-        {items.slice(paging.startIndex, paging.endIndex).map((item) =>
+        {visibleItems.map((item) =>
           item.kind === "collection" ? (
             <CollectionCard
               key={item.key}
@@ -99,13 +97,19 @@ export default function VideoGrid({
           ),
         )}
       </div>
-      <Pagination
-        page={paging.page}
-        pageCount={paging.pageCount}
-        onPageChange={turnPage}
-        total={items.length}
-        unit="部"
-      />
+      {parentWindow ? null : (
+        <>
+          <div aria-hidden="true" className="h-px w-full" ref={sentinelRef} />
+          <InfiniteListFooter
+            hasMore={list.hasMore}
+            loaded={list.loadedCount}
+            loading={list.isLoading}
+            onBackToTop={() => scrollToTop(listRef.current)}
+            total={items.length}
+            unit="部"
+          />
+        </>
+      )}
     </div>
   );
 }

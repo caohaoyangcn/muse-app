@@ -11,7 +11,7 @@ import { Button } from "../ui/button";
 import { CoverImage } from "../ui/cover";
 import { Icon } from "../ui/icon";
 import { Input } from "../ui/input";
-import { Pagination } from "../ui/pagination";
+import { InfiniteListFooter } from "../ui/infinite-list-footer";
 import { ReportBanner } from "../ui/report";
 
 const COLORS = [
@@ -267,9 +267,30 @@ export default function Board() {
         </div>
       </Section>
 
-      <Section title="Pagination" note="ui/pagination.tsx · 首尾 + 当前页前后各 5 页，跳空用 …">
-        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)]">
-          <Pagination page={7} pageCount={24} total={215} unit="部" onPageChange={() => {}} />
+      <Section
+        title="Infinite list status"
+        note="ui/infinite-list-footer.tsx · 加载 / 已到底；桌面常驻计数，移动结束内联"
+      >
+        <div className="space-y-3">
+          <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)]">
+            <InfiniteListFooter
+              hasMore
+              loaded={120}
+              loading
+              onBackToTop={() => {}}
+              total={215}
+              unit="部"
+            />
+          </div>
+          <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)]">
+            <InfiniteListFooter
+              hasMore={false}
+              loaded={215}
+              onBackToTop={() => {}}
+              total={215}
+              unit="部"
+            />
+          </div>
         </div>
       </Section>
 

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { refreshStatus } from "../services/desktop";
 import { cn } from "../lib/utils";
 import type { JavDuplicateGroup, Video } from "../types";
-import { usePagedList } from "../hooks/usePagedList";
+import { DESKTOP_BATCH_SIZE, useInfiniteList } from "../hooks/useInfiniteList";
 import { formatFileSize, videoCoverURL, videoResolution } from "../utils/format";
 import { videoDisplayName } from "../utils/videoName";
 import ContentDuplicatePanel from "./ContentDuplicateView";
@@ -19,7 +19,8 @@ import {
 import { Button } from "../ui/button";
 import { CoverImage } from "../ui/cover";
 import { Icon } from "../ui/icon";
-import { Pagination } from "../ui/pagination";
+import { InfiniteListFooter } from "../ui/infinite-list-footer";
+import { scrollToTop } from "../utils/scroll";
 import {
   Dialog,
   DialogContent,
@@ -28,9 +29,6 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { filterJavGroups, useJavDuplicates } from "../views/duplicates/useJavDuplicates";
-
-/** One page of duplicate works; each work can carry several version cards. */
-const GROUP_PAGE_SIZE = 20;
 
 /** What both duplicate panels need from the library shell. */
 type DuplicatePanelProps = {
@@ -115,9 +113,15 @@ function JavDuplicatePanel({ onOpen, onContextMenu, onResolved, onNotify }: Dupl
 
   const filtered = useMemo(() => filterJavGroups(groups, keyword), [groups, keyword]);
   const listKey = `desktop:dups:jav:${includeIgnored}:${keyword}`;
-  const paging = usePagedList({ total: filtered.length, listKey, pageSize: GROUP_PAGE_SIZE });
-  const pageGroups = filtered.slice(paging.startIndex, paging.endIndex);
   const listTopRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const list = useInfiniteList({
+    total: filtered.length,
+    listKey,
+    batchSize: DESKTOP_BATCH_SIZE,
+    sentinelRef,
+  });
+  const visibleGroups = filtered.slice(0, list.loadedCount);
   const firstListKey = useRef(true);
   useEffect(() => {
     if (firstListKey.current) {
@@ -126,11 +130,6 @@ function JavDuplicatePanel({ onOpen, onContextMenu, onResolved, onNotify }: Dupl
     }
     listTopRef.current?.scrollIntoView({ block: "start" });
   }, [listKey]);
-  const turnPage = (next: number) => {
-    paging.goToPage(next);
-    listTopRef.current?.scrollIntoView({ block: "start" });
-  };
-
   // Keep one version: every other record in the group leaves the favorites. The
   // underlying files are not deleted, matching the app-wide rule that a
   // favorite is only a reference.
@@ -189,7 +188,7 @@ function JavDuplicatePanel({ onOpen, onContextMenu, onResolved, onNotify }: Dupl
         <EmptyState description={`没有匹配“${keyword.trim()}”的重复作品`} title="无结果" />
       ) : (
         <div className="flex flex-col gap-4 pb-8">
-          {pageGroups.map((group) => (
+          {visibleGroups.map((group) => (
             <section
               key={group.key}
               className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)]"
@@ -232,12 +231,14 @@ function JavDuplicatePanel({ onOpen, onContextMenu, onResolved, onNotify }: Dupl
         </div>
       )}
 
-      <Pagination
-        page={paging.page}
-        pageCount={paging.pageCount}
+      <div aria-hidden="true" className="h-px w-full" ref={sentinelRef} />
+      <InfiniteListFooter
+        hasMore={list.hasMore}
+        loaded={list.loadedCount}
+        loading={list.isLoading}
+        onBackToTop={() => scrollToTop(listTopRef.current)}
         total={filtered.length}
         unit="组"
-        onPageChange={turnPage}
       />
 
       {pendingKeep && (

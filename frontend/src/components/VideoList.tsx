@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import type { Video } from "../types";
 import { collectionTotals, type LibraryItem } from "../utils/collections";
-import { usePagedList } from "../hooks/usePagedList";
+import { DESKTOP_BATCH_SIZE, useInfiniteList } from "../hooks/useInfiniteList";
 import { useRevealInPage } from "../hooks/useRevealInPage";
 import { formatDateTime } from "../utils/datetime";
 import { formatDuration, formatFileSize, videoCoverURL, videoResolution } from "../utils/format";
@@ -11,10 +11,8 @@ import { Badge, ClickableCard, Spinner, Text, compactBadgeClass } from "../ui/as
 import { Button } from "../ui/button";
 import { CoverImage } from "../ui/cover";
 import { Icon } from "../ui/icon";
-import { Pagination } from "../ui/pagination";
-
-/** 与网格同页深（画布口径 50）。 */
-const PAGE_SIZE = 50;
+import { InfiniteListFooter } from "../ui/infinite-list-footer";
+import { scrollToTop } from "../utils/scroll";
 
 /**
  * 列表视图（画布 `收藏库 · 列表视图`）。
@@ -32,6 +30,7 @@ export default function VideoList({
   items,
   memoryKey,
   focusedKey,
+  windowOwner = "self",
   onOpen,
   onPlay,
   onContextMenu,
@@ -42,6 +41,8 @@ export default function VideoList({
   memoryKey: string;
   /** 键盘当前落在的那一行；没有批量选择。 */
   focusedKey: string | null;
+  /** `parent` 表示外层已经切好窗口并负责底栏（最近播放按日期分组时用）。 */
+  windowOwner?: "self" | "parent";
   onOpen: (video: Video) => void;
   onPlay: (video: Video) => void;
   onContextMenu: (e: React.MouseEvent, video: Video) => void;
@@ -49,34 +50,33 @@ export default function VideoList({
   /** 最近播放：副行改成「最近播放于 …」。 */
   showLastPlayed?: boolean;
 }) {
+  const parentWindow = windowOwner === "parent";
   const revealIndex = focusedKey == null ? null : items.findIndex((item) => item.key === focusedKey);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
 
-  const paging = usePagedList({
+  const list = useInfiniteList({
     total: items.length,
     listKey: memoryKey,
-    pageSize: PAGE_SIZE,
-    revealIndex: revealIndex != null && revealIndex >= 0 ? revealIndex : null,
+    batchSize: DESKTOP_BATCH_SIZE,
+    revealIndex: parentWindow || revealIndex == null || revealIndex < 0 ? null : revealIndex,
+    sentinelRef: parentWindow ? undefined : sentinelRef,
   });
+  const visibleItems = parentWindow ? items : items.slice(0, list.loadedCount);
   useRevealInPage({
     listRef,
     items: items.map((item) => ({
       id: item.kind === "video" ? item.video.id : item.members[0].id,
     })),
-    startIndex: paging.startIndex,
-    endIndex: paging.endIndex,
+    startIndex: 0,
+    endIndex: visibleItems.length,
     revealIndex: revealIndex != null && revealIndex >= 0 ? revealIndex : null,
   });
-
-  const turnPage = (next: number) => {
-    paging.goToPage(next);
-    listRef.current?.scrollIntoView({ block: "start", inline: "nearest" });
-  };
 
   return (
     <div className="scroll-mt-28" ref={listRef}>
       <div className="flex flex-col gap-1.5">
-        {items.slice(paging.startIndex, paging.endIndex).map((item) => {
+        {visibleItems.map((item) => {
           const v = item.kind === "video" ? item.video : item.members[0];
           const isCollection = item.kind === "collection";
           const totals = isCollection ? collectionTotals(item.members) : null;
@@ -194,13 +194,19 @@ export default function VideoList({
           );
         })}
       </div>
-      <Pagination
-        onPageChange={turnPage}
-        page={paging.page}
-        pageCount={paging.pageCount}
-        total={items.length}
-        unit="部"
-      />
+      {parentWindow ? null : (
+        <>
+          <div aria-hidden="true" className="h-px w-full" ref={sentinelRef} />
+          <InfiniteListFooter
+            hasMore={list.hasMore}
+            loaded={list.loadedCount}
+            loading={list.isLoading}
+            onBackToTop={() => scrollToTop(listRef.current)}
+            total={items.length}
+            unit="部"
+          />
+        </>
+      )}
     </div>
   );
 }

@@ -44,7 +44,7 @@ export function FilterSections({
   onUnhideTag,
   onClearHiddenTags,
 }: {
-  /** 重新打开面板时把分段、搜索与分页复位。 */
+  /** 重新打开面板时把分段、搜索与展开状态复位。 */
   open: boolean;
   tags: ValueOption[];
   actors: ValueOption[];

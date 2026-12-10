@@ -3,7 +3,7 @@ import { Badge, EmptyState, List, ListItem, SegmentedControl, SegmentedControlIt
 
 import type { Video } from "../../types";
 import { formatDateTime } from "../../utils/datetime";
-import { usePagedList } from "../../hooks/usePagedList";
+import { MOBILE_BATCH_SIZE, useInfiniteList } from "../../hooks/useInfiniteList";
 import { videoName } from "../videoDisplay";
 import {
   SCRAPE_CATEGORY_LABELS,
@@ -12,10 +12,8 @@ import {
   type ScrapeTaskCategory,
 } from "../../views/scrape/useScrapeTasks";
 import { Button } from "../../ui/button";
-import { Pagination } from "../../ui/pagination";
-
-/** One page of task rows; a finished category can hold a thousand. */
-const PAGE_SIZE = 50;
+import { InfiniteListFooter } from "../../ui/infinite-list-footer";
+import { scrollToTop } from "../../utils/scroll";
 
 /**
  * The scrape board. Read-only: the mobile client can inspect task status but
@@ -30,9 +28,15 @@ export function ScrapeTaskView({ onOpenVideo }: { onOpenVideo: (v: Video) => voi
     keyword: "",
   });
   const listKey = `mobile:tasks:${category}`;
-  const paging = usePagedList({ total: shown.length, listKey, pageSize: PAGE_SIZE });
-  const pageTasks = shown.slice(paging.startIndex, paging.endIndex);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const list = useInfiniteList({
+    total: shown.length,
+    listKey,
+    batchSize: MOBILE_BATCH_SIZE,
+    sentinelRef,
+  });
+  const visibleTasks = shown.slice(0, list.loadedCount);
   const firstListKey = useRef(true);
   useEffect(() => {
     if (firstListKey.current) {
@@ -41,11 +45,6 @@ export function ScrapeTaskView({ onOpenVideo }: { onOpenVideo: (v: Video) => voi
     }
     scrollRef.current?.scrollTo({ top: 0 });
   }, [listKey]);
-  const turnPage = (next: number) => {
-    paging.goToPage(next);
-    scrollRef.current?.scrollTo({ top: 0 });
-  };
-
   if (loading) return <div className="flex items-center justify-center py-20"><Spinner size="lg" /></div>;
   if (error) return <EmptyState actions={<Button onClick={reload} variant="primary">重试</Button>} description={error} title="加载失败" />;
 
@@ -79,7 +78,7 @@ export function ScrapeTaskView({ onOpenVideo }: { onOpenVideo: (v: Video) => voi
         ) : (
           <>
             <List className="flex flex-col gap-2">
-              {pageTasks.map((t) => (
+              {visibleTasks.map((t) => (
                 <ListItem
                   className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)]"
                   description={
@@ -108,12 +107,15 @@ export function ScrapeTaskView({ onOpenVideo }: { onOpenVideo: (v: Video) => voi
                 />
               ))}
             </List>
-            <Pagination
-              page={paging.page}
-              pageCount={paging.pageCount}
+            <div aria-hidden="true" className="h-px w-full" ref={sentinelRef} />
+            <InfiniteListFooter
+              hasMore={list.hasMore}
+              loaded={list.loadedCount}
+              loading={list.isLoading}
+              onBackToTop={() => scrollToTop(scrollRef.current)}
               total={shown.length}
               unit="条"
-              onPageChange={turnPage}
+              variant="mobile"
             />
           </>
         )}

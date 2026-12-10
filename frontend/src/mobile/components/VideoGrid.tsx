@@ -14,17 +14,14 @@ import {
 } from "../../ui/astryx";
 import { CoverImage } from "../../ui/cover";
 import { Icon } from "../../ui/icon";
-import { Pagination } from "../../ui/pagination";
+import { InfiniteListFooter } from "../../ui/infinite-list-footer";
 import { coverURL } from "../../services/web";
 import { cn } from "../../lib/utils";
-import { usePagedList } from "../../hooks/usePagedList";
+import { MOBILE_BATCH_SIZE, useInfiniteList } from "../../hooks/useInfiniteList";
 import { formatDuration, formatFileSize } from "../../utils/format";
+import { scrollToTop } from "../../utils/scroll";
 import { videoMeta, videoName } from "../videoDisplay";
 import { videoMenuItems, type VideoMenuActions } from "../videoMenu";
-
-/** About three phone screens of posters, or four of rows. Grid and list share
- *  the size, so switching views keeps the same items on screen. */
-const PAGE_SIZE = 24;
 
 /** 封面比例：画布 `03 · 收藏库 · 移动 390×844` 是 2 列、173 宽、封面 16:11。 */
 const POSTER_RATIO = 16 / 11;
@@ -102,8 +99,8 @@ function OverlayMeta({ v }: { v: Video }) {
  * ClickableCard supplies the interactive surface and nested-button handling,
  * while AspectRatio guarantees one poster shape for every row.
  *
- * The wall renders one page at a time (see usePagedList); `memoryKey` identifies
- * the current list so a return from a detail screen keeps the page.
+ * The wall appends batches as it scrolls (see useInfiniteList); `memoryKey`
+ * identifies the current list so a return from a detail screen keeps its depth.
  */
 export function VideoGrid({
   items,
@@ -122,17 +119,19 @@ export function VideoGrid({
   openMenuId: number | null;
   onMenuOpenChange: (video: Video, open: boolean) => void;
 }) {
-  const paging = usePagedList({ total: items.length, listKey: memoryKey, pageSize: PAGE_SIZE });
   const listRef = useRef<HTMLDivElement | null>(null);
-  const turnPage = (next: number) => {
-    paging.goToPage(next);
-    listRef.current?.scrollIntoView({ block: "start" });
-  };
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const list = useInfiniteList({
+    total: items.length,
+    listKey: memoryKey,
+    batchSize: MOBILE_BATCH_SIZE,
+    sentinelRef,
+  });
 
   return (
     <div ref={listRef}>
       <Grid columns={{ minWidth: MIN_POSTER_PX, max: MAX_COLUMNS }} gap={2}>
-        {items.slice(paging.startIndex, paging.endIndex).map((item) =>
+        {items.slice(0, list.loadedCount).map((item) =>
           item.kind === "collection" ? (
             <CollectionPoster item={item} key={item.key} onOpen={onOpenCollection} />
           ) : (
@@ -173,12 +172,15 @@ export function VideoGrid({
           ),
         )}
       </Grid>
-      <Pagination
-        page={paging.page}
-        pageCount={paging.pageCount}
+      <div aria-hidden="true" className="h-px w-full" ref={sentinelRef} />
+      <InfiniteListFooter
+        hasMore={list.hasMore}
+        loaded={list.loadedCount}
+        loading={list.isLoading}
+        onBackToTop={() => scrollToTop(listRef.current)}
         total={items.length}
         unit="部"
-        onPageChange={turnPage}
+        variant="mobile"
       />
     </div>
   );
@@ -257,17 +259,19 @@ export function VideoList({
   openMenuId: number | null;
   onMenuOpenChange: (video: Video, open: boolean) => void;
 }) {
-  const paging = usePagedList({ total: items.length, listKey: memoryKey, pageSize: PAGE_SIZE });
   const listRef = useRef<HTMLDivElement | null>(null);
-  const turnPage = (next: number) => {
-    paging.goToPage(next);
-    listRef.current?.scrollIntoView({ block: "start" });
-  };
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const list = useInfiniteList({
+    total: items.length,
+    listKey: memoryKey,
+    batchSize: MOBILE_BATCH_SIZE,
+    sentinelRef,
+  });
 
   return (
     <div ref={listRef}>
       <div className="flex flex-col gap-2">
-        {items.slice(paging.startIndex, paging.endIndex).map((item) => {
+        {items.slice(0, list.loadedCount).map((item) => {
           const collection = item.kind === "collection" ? item : null;
           const v = item.kind === "collection" ? item.members[0] : item.video;
           const totals = collection ? collectionTotals(collection.members) : null;
@@ -343,12 +347,15 @@ export function VideoList({
           );
         })}
       </div>
-      <Pagination
-        page={paging.page}
-        pageCount={paging.pageCount}
+      <div aria-hidden="true" className="h-px w-full" ref={sentinelRef} />
+      <InfiniteListFooter
+        hasMore={list.hasMore}
+        loaded={list.loadedCount}
+        loading={list.isLoading}
+        onBackToTop={() => scrollToTop(listRef.current)}
         total={items.length}
         unit="部"
-        onPageChange={turnPage}
+        variant="mobile"
       />
     </div>
   );
