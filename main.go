@@ -296,7 +296,7 @@ func main() {
 	javSvc.Start()
 	// 精彩时刻: one background worker renders the user's saved moments into
 	// images. Starting it here also re-queues whatever the last process left
-	// queued or interrupted (docs/spec/highlight-moments.md §5.1).
+	// queued or interrupted.
 	videoSvc.StartHighlights()
 	// LAN web server: exposes the library + streaming to devices on the same
 	// network. It starts with the app so the phone URL is ready without opening

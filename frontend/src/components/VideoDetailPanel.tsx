@@ -93,7 +93,7 @@ function MetaRow({ label, children }: { label: string; children: React.ReactNode
 /**
  * 影片详情：一个动作面，而不是一张字段表。
  *
- * 版面按交互稿（`docs/design/changes/detail-page/`）：
+ * 版面按 Penpot 交互稿：
  * - 标题行：番号/标记、24px 片名、一行高价值事实，右侧唯一主按钮 `▶ 播放` + `重新刮削` + `⋯`。
  * - 容器宽（≥1152px，即 1440 窗口）时两栏：左看片（封面/演员标签/精彩时刻/类似影片），
  *   右是状态与可改的设置（刮削状态/更多信息/番号模式/文件信息）。
@@ -104,6 +104,9 @@ function MetaRow({ label, children }: { label: string; children: React.ReactNode
  * 主操作唯一（播放），其余动作收进 `⋯`：编辑信息 / 在文件管理器中定位 /
  * 复制番号 / 复制路径 / 移入回收站。正文保持可选中（`select-text`），
  * 两个「复制」项只是快捷方式。
+ *
+ * 全局 `body` 禁选是为了列表、侧栏的拖拽手感；详情页是阅读面，用户最常做的是
+ * 抄走番号、标题和路径，所以只在详情根节点恢复选择，并让路径按钮忽略选区结束时的 click。
  */
 export default function VideoDetailPanel({
   video,

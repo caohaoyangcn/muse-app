@@ -667,7 +667,7 @@ const schemaV26Indexes = `
 CREATE INDEX IF NOT EXISTS idx_videos_delete_reason ON videos(delete_reason);
 `
 
-// schemaV31 stores the 精彩时刻 of a favorite (docs/spec/highlight-moments.md).
+// schemaV31 stores the 精彩时刻 of a favorite.
 //
 // A row is one generated image — a single frame ("moment") or a looping clip of a
 // time range ("range") — together with the state of the background job that

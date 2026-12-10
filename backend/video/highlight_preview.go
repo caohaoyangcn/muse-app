@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 )
 
-// 精彩时刻 previews (docs/spec/highlight-moments.md §8.5).
+// 精彩时刻 previews.
 //
 // "Save" used to be the only way to see what a range would look like: the row was
 // queued and the image arrived a moment later. A preview renders the same file up

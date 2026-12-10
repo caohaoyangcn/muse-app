@@ -116,7 +116,7 @@ type VideoRepository interface {
 	// generated images on disk against the records that own them.
 	ListVideoIDs() ([]int64, error)
 
-	// ---- 精彩时刻 (docs/spec/highlight-moments.md §4.3) ----
+	// ---- 精彩时刻 ----
 	//
 	// The rows in video_highlights are the durable truth behind the generator:
 	// the queue only carries ids, so every transition is a conditional UPDATE
@@ -387,7 +387,7 @@ func (r *sqliteRepository) ListArchived() ([]Video, error) {
 // to any more (the media_path values are gone with the rows).
 //
 // No ON DELETE CASCADE is used because SQLite foreign keys are not enabled on
-// this connection (see docs/spec/highlight-moments.md §4.1).
+// this connection.
 func (r *sqliteRepository) Delete(id int64) error {
 	tx, err := r.db.Begin()
 	if err != nil {

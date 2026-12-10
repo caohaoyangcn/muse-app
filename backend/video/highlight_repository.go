@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// SQLite persistence for 精彩时刻 (docs/spec/highlight-moments.md §4.3).
+// SQLite persistence for 精彩时刻.
 //
 // The queue in highlights.go is only a list of ids; these rows are what a restart
 // reads. Two shapes repeat here on purpose:

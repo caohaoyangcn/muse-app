@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Guards the directory rules in docs/spec/cross-platform-ui-plan.md §3.
+// Guards the frontend layering rules in AGENTS.md.
 //
 // This is a grep-shaped check on purpose: the rules are about *which directory
 // may import which*, and a violation is cheapest to catch here rather than in a

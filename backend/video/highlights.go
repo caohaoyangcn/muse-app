@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// 精彩时刻 generation (docs/spec/highlight-moments.md §5).
+// 精彩时刻 generation.
 //
 // Division of labour, the same one the rest of the video domain uses:
 //
@@ -51,7 +51,7 @@ const (
 	highlightRemoteTimeout = 90 * time.Second
 )
 
-// Error messages shown on a failed card (docs/spec/highlight-moments.md §5.5).
+// Error messages shown on a failed card.
 // They say what the user has to change, not which syscall failed.
 const (
 	highlightErrSourceMissing = "源文件缺失，无法生成精彩时刻"

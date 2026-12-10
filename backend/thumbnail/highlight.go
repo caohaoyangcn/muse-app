@@ -14,7 +14,7 @@ import (
 	"muse-app/backend/platform"
 )
 
-// 精彩时刻 generation (docs/spec/highlight-moments.md §7).
+// 精彩时刻 generation.
 //
 // Two products come out of ffmpeg here: a single frame saved as a JPEG, and a time
 // range saved as a short, muted, looping MP4. Both read the source video and write

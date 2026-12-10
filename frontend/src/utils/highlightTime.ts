@@ -3,8 +3,8 @@ import type { Highlight, HighlightPreview } from "../types";
 /**
  * 精彩时刻的时间输入、校验与展示文案。
  *
- * 规则来自 docs/spec/highlight-moments.md §3，并且与后端 `video.AddHighlight` 是
- * 同一张表：整数秒、分/秒 0–59、结束晚于开始、时间段 1–10 秒、不超视频时长。
+ * 规则与后端 `video.AddHighlight` 是同一张表：整数秒、分/秒 0–59、
+ * 结束晚于开始、时间段 1–10 秒、不超视频时长。
  * 两处用同一套中文文案，用户在前端看到的红字和后端拒绝时的理由才是同一句话。
  *
  * 这里只做"判断"，不夹取也不改写：越界要看得见，悄悄改掉用户输入会让人以为

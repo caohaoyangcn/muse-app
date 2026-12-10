@@ -27,7 +27,8 @@ import (
 // touch the disk — the cache is refreshed by a background poll and by explicit
 // probes — so an unresponsive network share can never stall the library grid.
 //
-// See docs/spec/volume-offline.md.
+// Offline means the volume root cannot be probed; video files are never probed
+// one by one.
 
 // volumePollEvery is how often WatchVolumes re-checks the volumes the library
 // references: fast enough that plugging a drive back in clears the warning

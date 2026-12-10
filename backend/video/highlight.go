@@ -7,8 +7,8 @@ import (
 	"strconv"
 )
 
-// 精彩时刻 (docs/spec/highlight-moments.md): a favorite's saved frame or time
-// range, rendered by ffmpeg into a generated image next to the thumbnails.
+// 精彩时刻: a favorite's saved frame or time range, rendered by ffmpeg into a
+// generated image next to the thumbnails.
 //
 // This file is the domain vocabulary only — the model, the validation rules and
 // the shape of the generated file name. The queue, the worker and the dashboard
@@ -95,11 +95,11 @@ func FormatHighlightTime(ms int64) string {
 	return fmt.Sprintf("%d:%02d", m, s)
 }
 
-// ValidateHighlightTimes applies the backend half of the time rules in
-// docs/spec/highlight-moments.md §3.3. The frontend runs the same checks so the
-// Save button can be disabled live; this copy exists because a client is never
-// the authority. durationMs <= 0 means "the length of the video is unknown", in
-// which case the duration checks are skipped rather than guessed.
+// ValidateHighlightTimes applies the backend half of the time rules. The
+// frontend runs the same checks so the Save button can be disabled live; this
+// copy exists because a client is never the authority. durationMs <= 0 means
+// "the length of the video is unknown", in which case the duration checks are
+// skipped rather than guessed.
 //
 // endMs == 0 means "a moment" (no range), which is the only value that skips the
 // range rules.

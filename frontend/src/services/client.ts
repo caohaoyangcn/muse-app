@@ -11,8 +11,7 @@
 // Only capabilities that *both* clients can perform belong here. Anything a
 // browser cannot do (file pickers, cover frame selection, cloud drive setup,
 // server control, launching a local player) stays in the platform module and is
-// imported directly by platform code — see
-// docs/spec/cross-platform-ui-plan.md §3.
+// imported directly by platform code; the shared contract lives here.
 import type {
   ActorProfile,
   ActorSummary,

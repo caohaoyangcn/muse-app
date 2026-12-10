@@ -10,7 +10,7 @@ const (
 // Reasons a favorite was moved to the recycle bin. user means the user removed
 // it from the library; missing means automatic cleanup found the file confirmed
 // gone on an attached volume. Both keep the record restorable for the retention
-// period (see docs/spec/trash.md).
+// period.
 const (
 	TrashReasonUser     = "user"
 	TrashReasonMissing  = "missing"
@@ -107,10 +107,10 @@ type Video struct {
 	CoverSource       string `json:"coverSource"`
 	ScrapedCoverPath  string `json:"scrapedCoverPath"`
 	AllowScrapedCover bool   `json:"allowScrapedCover"`
-	// ContentHash is the partial-hash fingerprint of the file (see
-	// docs/spec/content-hash-dedup.md): a digest over the file's size plus its
-	// first and last megabyte. It identifies byte-identical copies without
-	// reading whole multi-gigabyte files. Empty means "not computed yet".
+	// ContentHash is the partial-hash fingerprint of the file: a digest over the
+	// file's size plus its first and last megabyte. It identifies byte-identical
+	// copies without reading whole multi-gigabyte files. Empty means "not
+	// computed yet".
 	ContentHash string `json:"contentHash"`
 	// HashVersion is the recipe that produced ContentHash; a value below
 	// FingerprintVersion is stale and has to be recomputed.

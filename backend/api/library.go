@@ -1371,7 +1371,7 @@ func (l *Library) fileScanTask() []tasks.Task {
 
 // highlightTask reports the 精彩时刻 generator. Its executor is video.Service,
 // not this dashboard: the board only projects the counters the worker keeps, the
-// same way every other row works (see docs/spec/background-tasks.md).
+// same way every other row works.
 //
 // A finished round stays on the board until the next one starts or the app
 // restarts — there is no checkpoints table for it, and "上次生成" needs none.
