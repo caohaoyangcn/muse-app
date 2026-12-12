@@ -1,0 +1,460 @@
+package cli
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"muse-app/backend/database"
+	"muse-app/backend/jav"
+	"muse-app/backend/video"
+)
+
+type videoSpec struct {
+	name       string
+	size       int64
+	durationMs int64
+	width      int
+	height     int
+	fps        float64
+	bitrate    int64
+	videoCodec string
+	audioCodec string
+	created    int64
+	lastOpened int64
+	likes      int64
+	title      string
+	mosaic     bool
+	status     string
+}
+
+func newTestDB(t *testing.T) (*sql.DB, video.VideoRepository, *jav.SQLiteRepository, string) {
+	t.Helper()
+	dir := t.TempDir()
+	db, _, err := database.Open(dir)
+	if err != nil {
+		t.Fatalf("open test database: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return db, video.NewSQLiteRepository(db), jav.NewSQLiteRepository(db), filepath.Join(dir, "app.db")
+}
+
+func createVideo(t *testing.T, repo video.VideoRepository, spec videoSpec) int64 {
+	t.Helper()
+	if spec.status == "" {
+		spec.status = video.StatusAvailable
+	}
+	v := &video.Video{
+		Path:      filepath.Join(t.TempDir(), spec.name),
+		FileName:  spec.name,
+		FileSize:  spec.size,
+		CreatedAt: spec.created,
+		UpdatedAt: spec.created,
+		Status:    spec.status,
+	}
+	if err := repo.Create(v); err != nil {
+		t.Fatalf("create video %q: %v", spec.name, err)
+	}
+	if err := repo.UpdateMetadata(v.ID, spec.durationMs, spec.width, spec.height, spec.fps, spec.bitrate, spec.videoCodec, spec.audioCodec); err != nil {
+		t.Fatalf("update metadata %q: %v", spec.name, err)
+	}
+	if spec.lastOpened > 0 {
+		if err := repo.UpdateLastOpened(v.ID, spec.lastOpened); err != nil {
+			t.Fatalf("update last opened %q: %v", spec.name, err)
+		}
+	}
+	if spec.title != "" {
+		if err := repo.UpdateInfo(v.ID, spec.title, ""); err != nil {
+			t.Fatalf("update info %q: %v", spec.name, err)
+		}
+	}
+	if spec.mosaic {
+		if err := repo.SetMosaicRestored(v.ID, true); err != nil {
+			t.Fatalf("set mosaic restored %q: %v", spec.name, err)
+		}
+	}
+	for i := int64(0); i < spec.likes; i++ {
+		if _, err := repo.IncrementLikes(v.ID); err != nil {
+			t.Fatalf("increment likes %q: %v", spec.name, err)
+		}
+	}
+	return v.ID
+}
+
+func attachScrape(t *testing.T, repo *jav.SQLiteRepository, id int64, metadata jav.Metadata, status, cover, titleZh string) {
+	t.Helper()
+	if err := repo.PrepareTask(id, false); err != nil {
+		t.Fatalf("prepare scrape task: %v", err)
+	}
+	if err := repo.SaveSuccess(id, metadata, "filename", time.Now().UnixMilli()); err != nil {
+		t.Fatalf("save scrape result: %v", err)
+	}
+	if err := repo.SetTaskStatus(id, "", status, "", "", nil); err != nil {
+		t.Fatalf("set scrape status: %v", err)
+	}
+	if cover != "" {
+		if err := repo.SetCover(id, cover); err != nil {
+			t.Fatalf("set cover status: %v", err)
+		}
+	}
+	if titleZh != "" {
+		if err := repo.SetTitleTranslation(id, titleZh, ""); err != nil {
+			t.Fatalf("set title translation: %v", err)
+		}
+	}
+}
+
+func runCLI(t *testing.T, dbPath string, args ...string) (int, string, string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := Run(append([]string{"--db", dbPath}, args...), &stdout, &stderr)
+	return code, stdout.String(), stderr.String()
+}
+
+func decodeList(t *testing.T, output string) listResponse {
+	t.Helper()
+	var response listResponse
+	if err := json.Unmarshal([]byte(output), &response); err != nil {
+		t.Fatalf("decode list json: %v\n%s", err, output)
+	}
+	return response
+}
+
+func listIDs(response listResponse) []int64 {
+	ids := make([]int64, 0, len(response.Items))
+	for _, item := range response.Items {
+		ids = append(ids, item.ID)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	return ids
+}
+
+func assertIDs(t *testing.T, got, want []int64) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("ids = %v, want %v", got, want)
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			t.Fatalf("ids = %v, want %v", got, want)
+		}
+	}
+}
+
+func fixture(t *testing.T) (string, map[string]int64) {
+	t.Helper()
+	db, videos, scrape, dbPath := newTestDB(t)
+	created := func(year int, month time.Month, day int) int64 {
+		return time.Date(year, month, day, 12, 0, 0, 0, time.Local).UnixMilli()
+	}
+	ids := map[string]int64{}
+	ids["v1"] = createVideo(t, videos, videoSpec{
+		name: "ABW-180-1.mp4", size: 1024 * 1024 * 1024, durationMs: 90 * 60 * 1000,
+		width: 1920, height: 1080, fps: 29.97, bitrate: 8_000_000,
+		videoCodec: "h264", audioCodec: "aac", created: created(2024, time.January, 2),
+		likes: 3, title: "第一集",
+	})
+	ids["v2"] = createVideo(t, videos, videoSpec{
+		name: "IPX-633.mkv", size: 3 * 1024 * 1024 * 1024, durationMs: 120 * 60 * 1000,
+		width: 3840, height: 2160, fps: 60, bitrate: 20_000_000,
+		videoCodec: "hevc", audioCodec: "ac3", created: created(2023, time.December, 1),
+		lastOpened: created(2024, time.June, 1), title: "第二集", mosaic: true,
+	})
+	ids["v3"] = createVideo(t, videos, videoSpec{
+		name: "plain.mp4", size: 500 * 1024 * 1024, durationMs: 30 * 60 * 1000,
+		width: 1280, height: 720, fps: 30, bitrate: 2_000_000,
+		videoCodec: "h264", audioCodec: "", created: created(2023, time.November, 1),
+		status: video.StatusMissing,
+	})
+	ids["trashed"] = createVideo(t, videos, videoSpec{
+		name: "trashed.mp4", size: 1, created: created(2024, time.February, 1),
+	})
+	if err := videos.Trash(ids["trashed"], video.TrashReasonUser, created(2024, time.March, 1)); err != nil {
+		t.Fatalf("trash fixture: %v", err)
+	}
+
+	release1 := time.Date(2024, time.May, 1, 0, 0, 0, 0, time.UTC).Unix()
+	release2 := time.Date(2023, time.January, 15, 0, 0, 0, 0, time.UTC).Unix()
+	uncensored := true
+	attachScrape(t, scrape, ids["v1"], jav.Metadata{
+		Code: "ABW-180", Title: "Original 1", Studio: "FALENO", Series: "Series A",
+		ReleaseUnix: &release1, Actors: []string{"三上悠亜"}, Tags: []string{"剧情", "单体"},
+		Provider: "javbus",
+	}, jav.StatusSucceeded, jav.CoverSucceeded, "中文一")
+	attachScrape(t, scrape, ids["v2"], jav.Metadata{
+		Code: "IPX-633", Title: "Original 2", Studio: "S1", Series: "Series B",
+		ReleaseUnix: &release2, Actors: []string{"葵つかさ"}, Tags: []string{"单体"},
+		IsUncensored: &uncensored, Provider: "avmoo",
+	}, jav.StatusFailed, jav.CoverNone, "")
+
+	if err := db.Close(); err != nil {
+		t.Fatalf("close fixture database: %v", err)
+	}
+	return dbPath, ids
+}
+
+func TestListLocalMetadataFilters(t *testing.T) {
+	dbPath, ids := fixture(t)
+	active := []int64{ids["v1"], ids["v2"], ids["v3"]}
+	sort.Slice(active, func(i, j int) bool { return active[i] < active[j] })
+
+	tests := []struct {
+		name string
+		args []string
+		want []int64
+	}{
+		{"default active only", nil, active},
+		{"min height", []string{"--min-height", "1080"}, []int64{ids["v1"], ids["v2"]}},
+		{"video codec", []string{"--video-codec", "hevc"}, []int64{ids["v2"]}},
+		{"extension", []string{"--ext", "mkv"}, []int64{ids["v2"]}},
+		{"min duration", []string{"--min-duration", "60m"}, []int64{ids["v1"], ids["v2"]}},
+		{"min size", []string{"--min-size", "2GB"}, []int64{ids["v2"]}},
+		{"never opened", []string{"--never-opened"}, []int64{ids["v1"], ids["v3"]}},
+		{"missing", []string{"--status", "missing"}, []int64{ids["v3"]}},
+		{"likes", []string{"--min-likes", "2"}, []int64{ids["v1"]}},
+		{"mosaic", []string{"--mosaic-restored"}, []int64{ids["v2"]}},
+		{"audio none", []string{"--audio-codec", "none"}, []int64{ids["v3"]}},
+		{"min bitrate", []string{"--min-bitrate", "10000"}, []int64{ids["v2"]}},
+		{"min fps", []string{"--min-fps", "50"}, []int64{ids["v2"]}},
+		{"opened after", []string{"--opened-after", "2024-05-01"}, []int64{ids["v2"]}},
+		{"sort size desc limit", []string{"--sort", "size", "--order", "desc", "--limit", "1"}, []int64{ids["v2"]}},
+		{"offset", []string{"--sort", "size", "--order", "desc", "--limit", "1", "--offset", "1"}, []int64{ids["v1"]}},
+		{"search scraped title", []string{"--search", "中文一"}, []int64{ids["v1"]}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, output, stderr := runCLI(t, dbPath, append([]string{"list", "--json"}, tt.args...)...)
+			if code != 0 {
+				t.Fatalf("exit = %d, stderr = %s", code, stderr)
+			}
+			response := decodeList(t, output)
+			assertIDs(t, listIDs(response), tt.want)
+		})
+	}
+}
+
+func TestListScrapedMetadataFilters(t *testing.T) {
+	dbPath, ids := fixture(t)
+	tests := []struct {
+		name string
+		args []string
+		want []int64
+	}{
+		{"studio", []string{"--studio", "faleno"}, []int64{ids["v1"]}},
+		{"series", []string{"--series", "Series B"}, []int64{ids["v2"]}},
+		{"year", []string{"--year", "2024"}, []int64{ids["v1"]}},
+		{"year 2023", []string{"--year", "2023"}, []int64{ids["v2"]}},
+		{"release after", []string{"--release-after", "2024-01-01"}, []int64{ids["v1"]}},
+		{"uncensored", []string{"--uncensored"}, []int64{ids["v2"]}},
+		{"failed scrape", []string{"--scrape-status", "failed"}, []int64{ids["v2"]}},
+		{"scraped", []string{"--scraped"}, []int64{ids["v1"]}},
+		{"unscraped", []string{"--unscraped"}, []int64{ids["v2"], ids["v3"]}},
+		{"title zh none", []string{"--title-zh", "none"}, []int64{ids["v2"]}},
+		{"has cover", []string{"--has-cover"}, []int64{ids["v1"]}},
+		{"no cover", []string{"--no-cover"}, []int64{ids["v2"], ids["v3"]}},
+		{"actor", []string{"--actor", "三上悠亜"}, []int64{ids["v1"]}},
+		{"tag union", []string{"--tag", "单体"}, []int64{ids["v1"], ids["v2"]}},
+		{"sort release", []string{"--sort", "release", "--order", "desc", "--limit", "1"}, []int64{ids["v1"]}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, output, stderr := runCLI(t, dbPath, append([]string{"list", "--json"}, tt.args...)...)
+			if code != 0 {
+				t.Fatalf("exit = %d, stderr = %s", code, stderr)
+			}
+			response := decodeList(t, output)
+			assertIDs(t, listIDs(response), tt.want)
+		})
+	}
+
+	code, output, stderr := runCLI(t, dbPath, "list", "--json", "--with-metadata")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, stderr)
+	}
+	response := decodeList(t, output)
+	for _, item := range response.Items {
+		switch item.ID {
+		case ids["v1"]:
+			if item.Metadata == nil || item.Metadata.Studio != "FALENO" {
+				t.Fatalf("v1 metadata = %#v", item.Metadata)
+			}
+		case ids["v3"]:
+			if item.Metadata != nil {
+				t.Fatalf("v3 metadata = %#v, want nil", item.Metadata)
+			}
+		}
+	}
+}
+
+func TestShowByIDCodeAndPart(t *testing.T) {
+	db, videos, scrape, dbPath := newTestDB(t)
+	first := createVideo(t, videos, videoSpec{name: "ABW-180-1.mp4", size: 1, status: video.StatusAvailable})
+	second := createVideo(t, videos, videoSpec{name: "ABW-180-2.mp4", size: 1, status: video.StatusAvailable})
+	attachScrape(t, scrape, first, jav.Metadata{Code: "ABW-180", Studio: "FALENO"}, jav.StatusSucceeded, "", "")
+	attachScrape(t, scrape, second, jav.Metadata{Code: "ABW-180", Studio: "FALENO"}, jav.StatusSucceeded, "", "")
+	if err := db.Close(); err != nil {
+		t.Fatalf("close database: %v", err)
+	}
+
+	code, output, stderr := runCLI(t, dbPath, "show", strconv.FormatInt(first, 10), "--json")
+	if code != 0 {
+		t.Fatalf("show id exit = %d, stderr = %s", code, stderr)
+	}
+	var byID showResponse
+	if err := json.Unmarshal([]byte(output), &byID); err != nil {
+		t.Fatalf("decode show id: %v", err)
+	}
+	if byID.Video.ID != first {
+		t.Fatalf("show id = %d, want %d", byID.Video.ID, first)
+	}
+
+	code, output, _ = runCLI(t, dbPath, "show", "ABW-180", "--json")
+	if code != exitAmbiguous {
+		t.Fatalf("ambiguous exit = %d, want %d; output=%s", code, exitAmbiguous, output)
+	}
+	code, _, stderr = runCLI(t, dbPath, "show", "ABW-180", "--json")
+	if code != exitAmbiguous {
+		t.Fatalf("ambiguous stderr exit = %d, want %d", code, exitAmbiguous)
+	}
+	if !strings.Contains(stderr, `"code":"ambiguous"`) || !strings.Contains(stderr, `"id":1`) || !strings.Contains(stderr, `"id":2`) {
+		t.Fatalf("ambiguous stderr = %s", stderr)
+	}
+
+	code, output, stderr = runCLI(t, dbPath, "show", "ABW-180", "--part", "2", "--json")
+	if code != 0 {
+		t.Fatalf("show part exit = %d, stderr = %s", code, stderr)
+	}
+	var byPart showResponse
+	if err := json.Unmarshal([]byte(output), &byPart); err != nil {
+		t.Fatalf("decode show part: %v", err)
+	}
+	if byPart.Video.ID != second {
+		t.Fatalf("show part id = %d, want %d", byPart.Video.ID, second)
+	}
+}
+
+func TestFacetsAndFields(t *testing.T) {
+	dbPath, _ := fixture(t)
+	code, output, stderr := runCLI(t, dbPath, "facets", "--json")
+	if code != 0 {
+		t.Fatalf("facets exit = %d, stderr = %s", code, stderr)
+	}
+	var facets facetResponse
+	if err := json.Unmarshal([]byte(output), &facets); err != nil {
+		t.Fatalf("decode facets: %v", err)
+	}
+	if !hasFacet(facets.Extensions, "mp4") || !hasFacet(facets.Resolutions, "1920x1080") {
+		t.Fatalf("facets = %#v", facets)
+	}
+	if !hasFacet(facets.Studios, "FALENO") {
+		t.Fatalf("studios = %#v", facets.Studios)
+	}
+
+	code, output, stderr = runCLI(t, dbPath, "fields", "--json")
+	if code != 0 {
+		t.Fatalf("fields exit = %d, stderr = %s", code, stderr)
+	}
+	if !strings.Contains(output, `"name":"size"`) || !strings.Contains(output, `"name":"studio"`) {
+		t.Fatalf("fields = %s", output)
+	}
+}
+
+func hasFacet(items []facetCount, name string) bool {
+	for _, item := range items {
+		if item.Name == name && item.Count > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func TestInfoStatsAndTrash(t *testing.T) {
+	dbPath, ids := fixture(t)
+	code, output, stderr := runCLI(t, dbPath, "info", "--json")
+	if code != 0 {
+		t.Fatalf("info exit = %d, stderr = %s", code, stderr)
+	}
+	var info infoResponse
+	if err := json.Unmarshal([]byte(output), &info); err != nil {
+		t.Fatalf("decode info: %v", err)
+	}
+	if info.SchemaVersion != database.RequiredSchemaVersion() || info.Videos != 3 || info.Trashed != 1 {
+		t.Fatalf("info = %#v", info)
+	}
+
+	code, output, stderr = runCLI(t, dbPath, "stats", "--json")
+	if code != 0 {
+		t.Fatalf("stats exit = %d, stderr = %s", code, stderr)
+	}
+	var stats statsResponse
+	if err := json.Unmarshal([]byte(output), &stats); err != nil {
+		t.Fatalf("decode stats: %v", err)
+	}
+	if stats.Videos != 3 || stats.Scraped != 2 || stats.WithActors != 2 || stats.WithTags != 2 {
+		t.Fatalf("stats = %#v", stats)
+	}
+
+	code, output, stderr = runCLI(t, dbPath, "trash", "--json")
+	if code != 0 {
+		t.Fatalf("trash exit = %d, stderr = %s", code, stderr)
+	}
+	var trash trashResponse
+	if err := json.Unmarshal([]byte(output), &trash); err != nil {
+		t.Fatalf("decode trash: %v", err)
+	}
+	if trash.Total != 1 || trash.Items[0].ID != ids["trashed"] || trash.RetentionDays <= 0 {
+		t.Fatalf("trash = %#v", trash)
+	}
+}
+
+func TestDatabaseErrors(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing.db")
+	code, _, stderr := runCLI(t, missing, "list", "--json")
+	if code != exitDatabase {
+		t.Fatalf("missing db exit = %d, want %d", code, exitDatabase)
+	}
+	if !strings.Contains(stderr, `"code":"database_unavailable"`) {
+		t.Fatalf("missing db stderr = %s", stderr)
+	}
+
+	db, _, _, dbPath := newTestDB(t)
+	if _, err := db.Exec(`PRAGMA user_version = 1`); err != nil {
+		t.Fatalf("set old schema: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close database: %v", err)
+	}
+	code, _, stderr = runCLI(t, dbPath, "list", "--json")
+	if code != exitDatabase || !strings.Contains(stderr, "schema") {
+		t.Fatalf("schema mismatch exit = %d, stderr = %s", code, stderr)
+	}
+}
+
+func TestFieldsWithoutDatabase(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"fields", "--json"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("fields exit = %d, stderr = %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), `"fields"`) {
+		t.Fatalf("fields output = %s", stdout.String())
+	}
+}
+
+func TestOpenReadOnlyRejectsWrites(t *testing.T) {
+	dbPath, _ := fixture(t)
+	db, err := database.OpenReadOnly(dbPath)
+	if err != nil {
+		t.Fatalf("open read-only: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec(`CREATE TABLE should_not_exist (id INTEGER)`); err == nil {
+		t.Fatal("read-only handle accepted a write")
+	}
+}
