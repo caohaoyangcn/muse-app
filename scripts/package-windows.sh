@@ -74,6 +74,15 @@ fi
 [ -f build/bin/Muse.exe ] || die "build/bin/Muse.exe was not produced"
 file build/bin/Muse.exe | grep -q 'PE32+' || die "build/bin/Muse.exe is not a 64-bit Windows executable"
 
+# The console client is a separate binary: Muse.exe is a GUI process and its
+# stdout is not attached to the caller's terminal. Keep it in the same folder
+# as Muse.exe so platform.ResolveDataDir finds muse.config.json / muse.portable.
+step "Building build/bin/muse-cli.exe (windows/amd64)"
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
+    -ldflags "-s -w -X muse-app/backend/cli.Version=$VERSION" \
+    -o build/bin/muse-cli.exe ./cmd/muse-cli
+[ -f build/bin/muse-cli.exe ] || die "build/bin/muse-cli.exe was not produced"
+
 # ---------- bundled FFmpeg ----------
 
 FFMPEG_FILES=()
@@ -120,6 +129,7 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE"
 
 cp build/bin/Muse.exe "$STAGE/Muse.exe"
+cp build/bin/muse-cli.exe "$STAGE/muse-cli.exe"
 if [ "${#FFMPEG_FILES[@]}" -gt 0 ]; then
     cp "${FFMPEG_FILES[@]}" "$STAGE/"
     cp "$EXTRACT_DIR/LICENSE.txt" "$STAGE/FFmpeg-LICENSE.txt"

@@ -21,11 +21,13 @@ go install github.com/wailsapp/wails/v2/cmd/wails@v2.15.0
 脚本做的事：
 
 1. `wails build -platform windows/amd64 -clean -ldflags "-s -w"` 交叉编译出 `build/bin/Muse.exe`；
-2. 首次运行从 [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) 下载 **LGPL** 版
+2. 用 `CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build` 编译只读的 `build/bin/muse-cli.exe`，
+   并把 `wails.json` 的版本号写进二进制；
+3. 首次运行从 [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) 下载 **LGPL** 版
    Windows FFmpeg 并缓存在 `.cache/ffmpeg-win64-shared/`（约 78 MB，之后复用）；
-3. 组装 `dist/Muse-<版本>-win64/`，写入 CRLF 换行的 `README.txt` 和许可证文件，并把
+4. 组装 `dist/Muse-<版本>-win64/`，写入 CRLF 换行的 `README.txt` 和许可证文件，并把
    `browser-extension/` 一起复制进去（打包前会跑 `node scripts/check-extension.mjs`）；
-4. 压成 `dist/Muse-<版本>-win64.zip`，打印 sha256。
+5. 压成 `dist/Muse-<版本>-win64.zip`，打印 sha256。
 
 在 Apple Silicon Mac 上交叉编译是**已验证可用**的：Wails v2.15 的 Windows 端
 WebView2Loader 是纯 Go 实现，不需要 mingw-w64，也不需要 Windows 机器或虚拟机。
@@ -36,6 +38,7 @@ WebView2Loader 是纯 Go 实现，不需要 mingw-w64，也不需要 Windows 机
 ```
 Muse-1.0.0-win64/
 ├── Muse.exe               # 17 MB，应用本体
+├── muse-cli.exe           # 只读命令行查询（list/show/facets/fields…，JSON 输出）
 ├── ffmpeg.exe             # 缩略图 / 封面选帧
 ├── ffprobe.exe            # 时长、分辨率、编码信息
 ├── avcodec-63.dll 等 7 个 DLL   # 仅 shared 版本需要
@@ -59,7 +62,7 @@ MUSE_FFMPEG_FLAVOR=static scripts/package-windows.sh
 其它开关：
 
 ```bash
-MUSE_SKIP_BUILD=1 scripts/package-windows.sh        # 复用已有 build/bin/Muse.exe，只重新打包
+MUSE_SKIP_BUILD=1 scripts/package-windows.sh        # 复用 build/bin/Muse.exe（CLI 仍会重新编译）
 MUSE_NO_FFMPEG=1 scripts/package-windows.sh         # 不打包 FFmpeg（对方自己装）
 MUSE_FFMPEG_ZIP=/path/to/ffmpeg-...-lgpl-shared.zip scripts/package-windows.sh  # 用本地 zip，不联网
 ```

@@ -71,7 +71,24 @@ browser-extension 文件夹里是一个 Chrome / Edge 扩展：在 JavDB 的影�
 - JavDB 更换域名（javdb581.com 之类）后，需要更新扩展的权限与 Muse 的
   允许来源；见 browser-extension\README.md。
 
-五、数据存在哪里
+五、命令行查询（可选，给脚本 / agent 用）
+--------------------------------------------------
+同目录的 muse-cli.exe 可以直接查询收藏库，不需要打开 Muse 窗口。
+它只读：不会添加、删除、点赞、刮削或播放，也不会改动数据库和视频文件。
+
+在本目录打开 PowerShell 后：
+  .\muse-cli.exe info --json
+  .\muse-cli.exe list --limit 20 --json
+  .\muse-cli.exe list --min-height 2160 --min-size 2GB --json
+  .\muse-cli.exe show ABW-180 --json
+  .\muse-cli.exe facets --json
+
+list 支持按本地文件元数据（大小、时长、分辨率、帧率、码率、编码、所在盘、
+文件状态、加入/播放时间）和刮削元数据（演员、标签、片商、系列、发行年份、
+刮削/封面状态）筛选；加 --json 便于脚本读取。默认读取与 Muse 相同的数据目录，
+也可以用 --data-dir 指定。完整参数运行 .\muse-cli.exe --help。
+
+六、数据存在哪里
 --------------------------------------------------
 %LOCALAPPDATA%\Muse\
   app.db            收藏库（SQLite，只存路径和元数据）
@@ -90,7 +107,7 @@ browser-extension 文件夹里是一个 Chrome / Edge 扩展：在 JavDB 的影�
 两者同时存在时 muse.config.json 优先。切换前先完全退出 Muse，把旧目录的
 内容复制到新位置再启动，否则新位置是一个空库。
 
-六、升级
+七、升级
 --------------------------------------------------
 用新版本文件夹里的全部文件覆盖旧文件夹即可（保留 %LOCALAPPDATA%\Muse\ 不动），
 数据库结构会在启动时自动迁移。

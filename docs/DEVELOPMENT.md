@@ -28,6 +28,8 @@ go install github.com/wailsapp/wails/v2/cmd/wails@v2.15.0
 ```bash
 wails dev                          # 热重载开发模式，自动重新生成 frontend/wailsjs/ 绑定
 wails build                        # 产出 build/bin/Muse.exe
+go build -o build/bin/muse-cli.exe ./cmd/muse-cli   # 只读 CLI，与发行包同款
+go run ./cmd/muse-cli list --limit 5 --json         # 直接查本地片库
 go test ./...                      # 单元测试（默认不跑集成测试）
 go test -tags integration ./...    # 集成测试（真实 ffmpeg + SQLite，显式指定才运行）
 golangci-lint run ./...            # Go 静态检查
@@ -77,9 +79,12 @@ api.Library ──► video.Service / jav.Service / cloud.Service ──► SQLi
   └─ server.go (HTTP)  Web 专属能力（Range 串流/静态 SPA/图片 URL）
 ```
 
+另有 `cmd/muse-cli`：只读打开 `app.db`（不迁移、不写入），复用 `api.Library` 与 `jav.Service`，给脚本/agent 提供 `list`、`show`、`actors`、`tags`、`facets`、`fields`、`stats`、`trash` 等命令和稳定 JSON 契约。
+
 开发时遵守以下边界：
 
 - 新业务逻辑一律经由 `api.Library`，避免桌面端与 HTTP 行为漂移。
+- `muse-cli` 只读：`database.OpenReadOnly` 优先 `mode=ro`，WAL 恢复场景回退到 `_query_only=1`；schema 版本必须与 `RequiredSchemaVersion()` 一致，不跑迁移。
 - 平台专属能力保留在各自分层（`backend/platform/`、`backend/server/`）。
 - 跨平台基元放在 `frontend/src/ui/`，桌面 `components/` 与移动 `mobile/` 都从这里取；`ui/` 只依赖 React、`lib/utils`、静态资源（图标等）与 `@astryxdesign/*`。
 - 壳取数只经门面：`components/`、`pages/`、`App.tsx` 用 `services/desktop.ts`，`mobile/` 用 `services/web.ts`；两端都有的能力走 `client.*`，平台专属能力由门面直出。
@@ -93,6 +98,7 @@ api.Library ──► video.Service / jav.Service / cloud.Service ──► SQLi
 ```text
 backend/
 ├── api/        # 单一业务门面（Library）：读写编排，桌面(Wails)与 HTTP 共用
+├── cli/        # muse-cli：只读查询、筛选、排序、分页与 JSON 输出
 ├── database/   # SQLite 打开 + schema 迁移
 ├── video/      # 模型 / 仓库 / 服务 / ffprobe / 后台处理队列 / 指纹、回收站与文件重连
 ├── jav/        # 刮削：JavBus / Avmoo / FC2CMADB provider、任务队列、封面与头像
@@ -118,6 +124,7 @@ frontend/src/
 
 app.go        # 绑定到前端的 API（ListVideos / AddVideos / OpenVideo / ...）
 main.go       # 启动、日志、媒体 AssetServer Handler、拖拽配置
+cmd/muse-cli/ # 命令行入口（只读，复用 api.Library）
 ```
 
 ## 数据目录与迁移

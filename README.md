@@ -11,6 +11,7 @@
 
 [下载 Windows 版](https://github.com/caohaoyangcn/muse-app/releases/latest) ·
 [快速开始](#快速开始) ·
+[命令行查询](#命令行查询) ·
 [常见问题](#常见问题) ·
 [开发文档](docs/DEVELOPMENT.md)
 
@@ -124,6 +125,27 @@ macOS:   ~/Library/Application Support/Muse/
   - 切换前先**完全退出 Muse**，把旧目录内容复制到新位置再启动，否则新位置是一个空库。
 - **Muse 不保存视频内容。** 网盘播放由 OpenList 负责；Muse 只保存记录、封面与元数据。刮削和网盘连接是仅有的出站请求。 番号、文件名和封面地址会发送给 JavBus / Avmoo / FC2CMADB；只读 WebDAV 请求只会发往你自己配置的地址。网络不通时刮削/网盘失败是预期行为，可以配置代理或稍后重试。
 - **删除收藏不会删文件。** 移除只会把记录移入回收站；彻底删除、清空回收站或超期清理也只删除数据库记录与它生成的图片。想删原片，请自己在文件管理器中操作。
+
+## 命令行查询
+
+发行包里的 `muse-cli.exe` 是同一份片库的只读查询入口，给脚本和 agent 用；它和 `Muse.exe` 放在同一目录，默认读取同一个数据目录。它**不会**添加、删除、点赞、刮削或播放影片，也不会迁移数据库，Muse 开着时可以直接查。
+
+```powershell
+.\muse-cli.exe info --json
+.\muse-cli.exe list --limit 20 --json
+.\muse-cli.exe list --min-height 2160 --video-codec hevc --min-size 2GB --json
+.\muse-cli.exe list --actor "三上悠亜" --status available --json
+.\muse-cli.exe list --studio FALENO --year 2024 --with-metadata --json
+.\muse-cli.exe show ABW-180 --json
+.\muse-cli.exe facets --json
+.\muse-cli.exe fields --json
+```
+
+- **本地文件元数据**：扩展名、大小、时长、宽高、帧率、码率、视频/音频编码、所在盘、文件状态、加入/播放时间、点赞数、是否破马、是否已探测。
+- **刮削元数据**：演员、标签、片商、系列、刮削来源、发行日期/年份、有码/无码、刮削状态、封面状态、中文译名状态；`--scraped` / `--unscraped` 可按是否刮削成功分流。
+- **机器可读**：加 `--json`。`list` 返回 `{items,total,returned,limit,offset}`，`show` 返回 `{video,metadata}`；错误写 stderr，退出码 0/2/3/4/5 分别表示成功、参数错误、未找到、匹配到多个、数据库或 schema 不可用。
+- **数据目录**：默认自动探测；可用 `--data-dir D:\MuseData`、`--db D:\MuseData\app.db` 或环境变量 `MUSE_DATA_DIR` 覆盖。schema 比 CLI 新或旧都会明确报错，不会偷偷写库。
+- 完整参数用 `muse-cli --help` 查看；`muse-cli fields --json` 是稳定的字段契约，`facets --json` 用来发现片商、系列、编码、分辨率等真实取值。
 
 ## 常见问题
 
