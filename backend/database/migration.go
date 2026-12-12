@@ -10,6 +10,12 @@ import (
 // requires (or could benefit from) re-extracting data for pre-existing rows.
 const currentSchemaVersion = 31
 
+// RequiredSchemaVersion is the schema version this build reads and writes.
+func RequiredSchemaVersion() int { return currentSchemaVersion }
+
+// SchemaVersion reads the applied schema version without migrating.
+func SchemaVersion(db *sql.DB) (int, error) { return userVersion(db) }
+
 // MigrationResult reports what happened during Migrate so callers can trigger
 // one-off backfills (e.g. re-probing ffprobe for videos created before a new
 // metadata field existed).

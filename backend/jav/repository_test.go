@@ -68,6 +68,114 @@ func TestListCodesReturnsAuthoritativeResults(t *testing.T) {
 	}
 }
 
+func TestListDetailsReturnsActiveScrapeRows(t *testing.T) {
+	db, _, err := database.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("open test database: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	repo := NewSQLiteRepository(db)
+	videos := video.NewSQLiteRepository(db)
+	create := func(name string) int64 {
+		t.Helper()
+		v := &video.Video{
+			Path:      filepath.Join(t.TempDir(), name),
+			FileName:  name,
+			FileSize:  1,
+			CreatedAt: 1,
+			UpdatedAt: 1,
+			Status:    video.StatusAvailable,
+		}
+		if err := videos.Create(v); err != nil {
+			t.Fatalf("create favorite %q: %v", name, err)
+		}
+		return v.ID
+	}
+
+	scraped := create("ABW-180.mp4")
+	if err := repo.PrepareTask(scraped, false); err != nil {
+		t.Fatalf("prepare task: %v", err)
+	}
+	release := int64(1714521600)
+	duration := 120
+	uncensored := false
+	if err := repo.SaveSuccess(scraped, Metadata{
+		Code:         "ABW-180",
+		Title:        "Original title",
+		Studio:       "FALENO",
+		Series:       "Series A",
+		ReleaseUnix:  &release,
+		DurationMin:  &duration,
+		IsUncensored: &uncensored,
+		Actors:       []string{"三上悠亜"},
+		Tags:         []string{"剧情", "单体"},
+		Provider:     "javbus",
+	}, "filename", 2); err != nil {
+		t.Fatalf("save scrape result: %v", err)
+	}
+	if err := repo.SetTaskStatus(scraped, "", StatusSucceeded, "", "", nil); err != nil {
+		t.Fatalf("mark task succeeded: %v", err)
+	}
+	if err := repo.SetCover(scraped, CoverSucceeded); err != nil {
+		t.Fatalf("mark cover succeeded: %v", err)
+	}
+	if err := repo.SetTitleTranslation(scraped, "中文译名", ""); err != nil {
+		t.Fatalf("save translation: %v", err)
+	}
+
+	unscraped := create("no-detail.mp4")
+	trashed := create("trashed.mp4")
+	if err := repo.PrepareTask(trashed, false); err != nil {
+		t.Fatalf("prepare trashed task: %v", err)
+	}
+	if err := repo.SaveSuccess(trashed, Metadata{Code: "SSS-001"}, "filename", 2); err != nil {
+		t.Fatalf("save trashed result: %v", err)
+	}
+	if err := videos.Trash(trashed, video.TrashReasonUser, 1000); err != nil {
+		t.Fatalf("trash favorite: %v", err)
+	}
+
+	details, err := repo.ListDetails()
+	if err != nil {
+		t.Fatalf("list details: %v", err)
+	}
+	if _, ok := details[unscraped]; ok {
+		t.Error("a favorite without a scrape row must be absent")
+	}
+	if _, ok := details[trashed]; ok {
+		t.Error("a trashed favorite must be absent")
+	}
+	d, ok := details[scraped]
+	if !ok {
+		t.Fatal("scraped favorite missing from details")
+	}
+	if d.Code != "ABW-180" || d.Studio != "FALENO" || d.Series != "Series A" {
+		t.Errorf("identity fields = %#v", d)
+	}
+	if d.ReleaseUnix == nil || *d.ReleaseUnix != release {
+		t.Errorf("release = %v, want %d", d.ReleaseUnix, release)
+	}
+	if d.DurationMin == nil || *d.DurationMin != duration {
+		t.Errorf("duration = %v, want %d", d.DurationMin, duration)
+	}
+	if d.IsUncensored == nil || *d.IsUncensored != uncensored {
+		t.Errorf("uncensored = %v, want %v", d.IsUncensored, uncensored)
+	}
+	if want := []string{"三上悠亜"}; !reflect.DeepEqual(d.Actors, want) {
+		t.Errorf("actors = %v, want %v", d.Actors, want)
+	}
+	if want := []string{"剧情", "单体"}; !reflect.DeepEqual(d.Tags, want) {
+		t.Errorf("tags = %v, want %v", d.Tags, want)
+	}
+	if d.ScrapeStatus != StatusSucceeded || d.CoverStatus != CoverSucceeded {
+		t.Errorf("scrape/cover status = %q/%q", d.ScrapeStatus, d.CoverStatus)
+	}
+	if d.TitleZh != "中文译名" || d.TitleZhStatus != TitleZhSucceeded {
+		t.Errorf("translation = %q/%q", d.TitleZh, d.TitleZhStatus)
+	}
+}
+
 // TestListTagsProjectsScrapedGenres pins the tag projection the library filter
 // reads: trashed favorites are excluded, blank/duplicate tags are dropped while
 // the provider's order survives, and an override-mode skip still contributes

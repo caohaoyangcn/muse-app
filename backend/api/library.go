@@ -691,6 +691,16 @@ func (l *Library) VideoJav(videoID int64) (*jav.Detail, error) {
 	return l.jav.Get(videoID)
 }
 
+// VideoMetadata returns the scraped metadata for every active favorite, keyed
+// by video id. It is the batch read behind metadata filters, so a CLI or other
+// client never has to issue one VideoJav lookup per row.
+func (l *Library) VideoMetadata() (map[int64]jav.Detail, error) {
+	if l.jav == nil {
+		return nil, fmt.Errorf("jav service not configured")
+	}
+	return l.jav.Details()
+}
+
 func (l *Library) VideoJavTask(videoID int64) (*jav.Task, error) {
 	if l.jav == nil {
 		return nil, fmt.Errorf("jav service not configured")

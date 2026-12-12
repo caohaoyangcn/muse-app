@@ -251,6 +251,11 @@ func (s *Service) ScrapeTaskCounts() (ScrapeTaskCounts, error) { return s.repo.S
 // model. A favorite with no saved code is absent from the map.
 func (s *Service) Codes() (map[int64]string, error) { return s.repo.ListCodes() }
 
+// Details returns the full scrape result per active favorite. Callers that
+// filter or display studio, series, release date, scrape state or cover state
+// read this once instead of issuing one Get per favorite.
+func (s *Service) Details() (map[int64]Detail, error) { return s.repo.ListDetails() }
+
 // Titles returns the scraped original title and Chinese translation per
 // favorite for the shared video read model. Like Codes it is best effort at the
 // call site: a failure only leaves cards on their file-name fallback.

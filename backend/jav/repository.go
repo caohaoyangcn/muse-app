@@ -3,6 +3,7 @@ package jav
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -28,6 +29,10 @@ type Repository interface {
 	// ListTags returns the scraped genre tags per favorite. It feeds the shared
 	// video read model's tag filter; a favorite with no saved tags is absent.
 	ListTags() (map[int64][]string, error)
+	// ListDetails returns the full scrape result for every active favorite.
+	// It is the one-shot read behind metadata filters and facet discovery;
+	// favorites that were never scraped have no row in the result.
+	ListDetails() (map[int64]Detail, error)
 	// SearchTitleIDs returns the favorites whose 番号, original title or
 	// Chinese translation matches the keyword.
 	SearchTitleIDs(keyword string) ([]int64, error)
@@ -370,7 +375,16 @@ func (r *SQLiteRepository) GetTask(videoID int64) (*Task, error) {
 	return &t, nil
 }
 
-func (r *SQLiteRepository) Get(videoID int64) (*Detail, error) {
+const detailSelect = `v.video_id, v.code, v.title, v.title_zh, v.title_zh_error,
+	v.studio, v.series, v.release_unix, v.duration_min, v.is_uncensored,
+	v.actors_json, v.tags_json, v.cover_url, v.cover_status, v.provider,
+	v.code_source, v.override_mode, COALESCE(t.status, v.scrape_status),
+	COALESCE(t.attempts, v.attempts), COALESCE(t.last_error, v.last_error),
+	COALESCE(t.next_retry_at, v.next_retry_at), v.fetched_at, t.error_code, t.error_at`
+
+const detailFrom = ` FROM video_jav v LEFT JOIN jav_scrape_tasks t ON t.video_id=v.video_id`
+
+func scanDetail(scan func(dest ...any) error) (*Detail, error) {
 	var d Detail
 	var release, duration, uncensored, fetched sql.NullInt64
 	var actors, tags string
@@ -378,12 +392,8 @@ func (r *SQLiteRepository) Get(videoID int64) (*Detail, error) {
 	var taskStatus, taskErrorCode, taskLastError sql.NullString
 	var attempts sql.NullInt64
 	var nextRetry, errorAt sql.NullInt64
-	err := r.db.QueryRow(`SELECT v.video_id, v.code, v.title, v.title_zh, v.title_zh_error, v.studio, v.series, v.release_unix, v.duration_min, v.is_uncensored, v.actors_json, v.tags_json, v.cover_url, v.cover_status, v.provider, v.code_source, v.override_mode, COALESCE(t.status, v.scrape_status), COALESCE(t.attempts, v.attempts), COALESCE(t.last_error, v.last_error), COALESCE(t.next_retry_at, v.next_retry_at), v.fetched_at, t.error_code, t.error_at FROM video_jav v LEFT JOIN jav_scrape_tasks t ON t.video_id=v.video_id WHERE v.video_id=?`, videoID).Scan(&d.VideoID, &d.Code, &d.Title, &d.TitleZh, &titleZhError, &d.Studio, &d.Series, &release, &duration, &uncensored, &actors, &tags, &d.CoverURL, &d.CoverStatus, &d.Provider, &d.CodeSource, &d.OverrideMode, &taskStatus, &attempts, &taskLastError, &nextRetry, &fetched, &taskErrorCode, &errorAt)
-	if err == sql.ErrNoRows {
-		return nil, sql.ErrNoRows
-	}
-	if err != nil {
-		return nil, fmt.Errorf("get jav detail: %w", err)
+	if err := scan(&d.VideoID, &d.Code, &d.Title, &d.TitleZh, &titleZhError, &d.Studio, &d.Series, &release, &duration, &uncensored, &actors, &tags, &d.CoverURL, &d.CoverStatus, &d.Provider, &d.CodeSource, &d.OverrideMode, &taskStatus, &attempts, &taskLastError, &nextRetry, &fetched, &taskErrorCode, &errorAt); err != nil {
+		return nil, err
 	}
 	if release.Valid {
 		d.ReleaseUnix = &release.Int64
@@ -421,6 +431,37 @@ func (r *SQLiteRepository) Get(videoID int64) (*Detail, error) {
 		d.Tags = []string{}
 	}
 	return &d, nil
+}
+
+func (r *SQLiteRepository) Get(videoID int64) (*Detail, error) {
+	d, err := scanDetail(r.db.QueryRow(`SELECT `+detailSelect+detailFrom+` WHERE v.video_id=?`, videoID).Scan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, sql.ErrNoRows
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get jav detail: %w", err)
+	}
+	return d, nil
+}
+
+func (r *SQLiteRepository) ListDetails() (map[int64]Detail, error) {
+	rows, err := r.db.Query(`SELECT ` + detailSelect + detailFrom + `
+		JOIN videos vd ON vd.id = v.video_id AND vd.deleted_at IS NULL
+		ORDER BY v.video_id`)
+	if err != nil {
+		return nil, fmt.Errorf("list jav details: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make(map[int64]Detail)
+	for rows.Next() {
+		d, err := scanDetail(rows.Scan)
+		if err != nil {
+			return nil, fmt.Errorf("scan jav detail: %w", err)
+		}
+		out[d.VideoID] = *d
+	}
+	return out, rows.Err()
 }
 
 func (r *SQLiteRepository) ClaimTask(videoID int64, token string, now, leaseUntil int64) (*Task, bool, error) {
