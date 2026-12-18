@@ -66,6 +66,41 @@ func (p *FallbackProvider) Lookup(ctx context.Context, code string) (*jav.Metada
 	return metadata, nil
 }
 
+// LookupCoverFallback asks the secondary provider for a cover after the
+// provider that supplied the metadata failed to deliver its own cover. A
+// failure from the secondary provider is returned as-is; it never sends the
+// lookup back to the primary provider.
+func (p *FallbackProvider) LookupCoverFallback(ctx context.Context, code, failedProvider string) (*jav.Metadata, error) {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return nil, errors.New("cover fallback requires a work code")
+	}
+	if p == nil || p.fallback == nil {
+		return nil, errors.New("no cover fallback provider is configured")
+	}
+	if strings.EqualFold(strings.TrimSpace(failedProvider), strings.TrimSpace(p.fallback.Name())) {
+		return nil, fmt.Errorf("provider %q has no cover fallback", failedProvider)
+	}
+	if p.log != nil {
+		p.log.Info("jav provider cover fallback", "failedProvider", failedProvider, "fallback", p.fallback.Name(), "code", code)
+	}
+	metadata, err := p.fallback.Lookup(ctx, code)
+	if err != nil {
+		if p.log != nil {
+			p.log.Warn("jav provider cover fallback failed", "failedProvider", failedProvider, "fallback", p.fallback.Name(), "code", code, "err", err)
+		}
+		return nil, err
+	}
+	if metadata == nil {
+		return nil, fmt.Errorf("provider %q returned no cover fallback metadata", p.fallback.Name())
+	}
+	if strings.TrimSpace(metadata.Code) != "" && !strings.EqualFold(strings.TrimSpace(metadata.Code), code) {
+		return nil, fmt.Errorf("cover fallback code mismatch: got %q for %q", metadata.Code, code)
+	}
+	metadata.Provider = p.fallback.Name()
+	return metadata, nil
+}
+
 func isFallbackLookupError(err error) bool {
 	var lookupErr *jav.LookupError
 	if !errors.As(err, &lookupErr) {

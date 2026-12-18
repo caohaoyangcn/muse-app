@@ -17,6 +17,13 @@ type Fetcher interface {
 	Fetch(ctx context.Context, rawURL string) (*http.Response, error)
 }
 
+// CoverFallbackProvider finds another provider's metadata when the provider
+// that supplied a work's metadata cannot deliver a usable cover. The returned
+// metadata's Provider names the transport that should fetch its CoverURL.
+type CoverFallbackProvider interface {
+	LookupCoverFallback(ctx context.Context, code, failedProvider string) (*Metadata, error)
+}
+
 type LookupError struct {
 	Kind       string
 	StatusCode int

@@ -51,6 +51,22 @@ func (p *RoutedProvider) Lookup(ctx context.Context, code string) (*jav.Metadata
 	return p.ordinary.Lookup(ctx, code)
 }
 
+// LookupCoverFallback keeps FC2 isolated: a failing FC2 cover never falls
+// through to the ordinary JavBus/Avmoo chain. Ordinary codes delegate to the
+// fallback-aware ordinary provider.
+func (p *RoutedProvider) LookupCoverFallback(ctx context.Context, code, failedProvider string) (*jav.Metadata, error) {
+	if isFC2Code(code) {
+		return nil, fmt.Errorf("provider %q has no cover fallback", failedProvider)
+	}
+	if p == nil || p.ordinary == nil {
+		return nil, fmt.Errorf("ordinary provider is not configured")
+	}
+	if fallback, ok := p.ordinary.(jav.CoverFallbackProvider); ok {
+		return fallback.LookupCoverFallback(ctx, code, failedProvider)
+	}
+	return nil, fmt.Errorf("provider %q has no cover fallback", failedProvider)
+}
+
 // FetchFor routes cover requests using the provider recorded in metadata.
 // FC2CMADB remains the only client that can attach the FC2 session cookie.
 func (p *RoutedProvider) FetchFor(ctx context.Context, providerName, rawURL string) (*http.Response, error) {

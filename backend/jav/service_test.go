@@ -551,6 +551,140 @@ func TestServiceRoutesCoverUsingMetadataProvider(t *testing.T) {
 	}
 }
 
+type coverFallbackTestProvider struct {
+	metadata         *Metadata
+	fallbackMetadata *Metadata
+	fallbackErr      error
+	fallbackCalls    atomic.Int32
+	mu               sync.Mutex
+	fallbackCode     string
+	fallbackFailed   string
+}
+
+func (p *coverFallbackTestProvider) Name() string { return "jav-router" }
+
+func (p *coverFallbackTestProvider) Lookup(context.Context, string) (*Metadata, error) {
+	return p.metadata, nil
+}
+
+func (p *coverFallbackTestProvider) LookupCoverFallback(_ context.Context, code, failedProvider string) (*Metadata, error) {
+	p.fallbackCalls.Add(1)
+	p.mu.Lock()
+	p.fallbackCode = code
+	p.fallbackFailed = failedProvider
+	p.mu.Unlock()
+	return p.fallbackMetadata, p.fallbackErr
+}
+
+func (p *coverFallbackTestProvider) FetchFor(ctx context.Context, providerName, rawURL string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("X-Cover-Provider", providerName)
+	return http.DefaultClient.Do(req)
+}
+
+func (p *coverFallbackTestProvider) fallbackArgs() (string, string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.fallbackCode, p.fallbackFailed
+}
+
+func TestServiceFallsBackToSecondaryProviderWhenCoverDownloadFails(t *testing.T) {
+	coverBytes := testPNG(t)
+	var primaryRequests, fallbackRequests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/primary.jpg":
+			primaryRequests.Add(1)
+			http.NotFound(w, r)
+		case "/fallback.jpg":
+			fallbackRequests.Add(1)
+			if got := r.Header.Get("X-Cover-Provider"); got != "avmoo" {
+				t.Errorf("fallback cover provider = %q, want avmoo", got)
+			}
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(coverBytes)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	provider := &coverFallbackTestProvider{
+		metadata: &Metadata{
+			Code: "SNOS-510", Title: "Primary metadata", Provider: "javbus", CoverURL: server.URL + "/primary.jpg",
+		},
+		fallbackMetadata: &Metadata{
+			Code: "SNOS-510", Title: "Secondary metadata", Provider: "avmoo", CoverURL: server.URL + "/fallback.jpg",
+		},
+	}
+	coverDir := t.TempDir()
+	s, _, vr, id := newServiceFixture(t, provider, coverDir, "SNOS-510.mp4")
+	s.Enqueue(id)
+	d := waitForDetail(t, s, id, func(d *Detail) bool { return d.ScrapeStatus == StatusSucceeded })
+
+	if d.Provider != "javbus" || d.Title != "Primary metadata" {
+		t.Fatalf("metadata was replaced by cover fallback: %+v", d)
+	}
+	if d.CoverStatus != CoverSucceeded {
+		t.Fatalf("cover status = %q, want %q", d.CoverStatus, CoverSucceeded)
+	}
+	if got := provider.fallbackCalls.Load(); got != 1 {
+		t.Fatalf("fallback calls = %d, want 1", got)
+	}
+	if code, failed := provider.fallbackArgs(); code != "SNOS-510" || failed != "javbus" {
+		t.Fatalf("fallback args = code %q failed %q", code, failed)
+	}
+	if primaryRequests.Load() != 1 || fallbackRequests.Load() != 1 {
+		t.Fatalf("cover requests primary=%d fallback=%d, want 1/1", primaryRequests.Load(), fallbackRequests.Load())
+	}
+	v, err := vr.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.ScrapedCoverPath == "" || v.ThumbnailPath != v.ScrapedCoverPath || v.CoverSource != "scraped" {
+		t.Fatalf("fallback cover not applied: %+v", v)
+	}
+	if _, err := os.Stat(filepath.Join(coverDir, fmt.Sprintf("%d.jpg", id))); err != nil {
+		t.Fatalf("fallback cover file missing: %v", err)
+	}
+}
+
+func TestServiceKeepsCoverFailedWhenCoverFallbackAlsoFails(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+
+	provider := &coverFallbackTestProvider{
+		metadata: &Metadata{
+			Code: "SNOS-465", Title: "Primary metadata", Provider: "javbus", CoverURL: server.URL + "/primary.jpg",
+		},
+		fallbackMetadata: &Metadata{
+			Code: "SNOS-465", Provider: "avmoo", CoverURL: server.URL + "/fallback.jpg",
+		},
+	}
+	s, _, vr, id := newServiceFixture(t, provider, t.TempDir(), "SNOS-465.mp4")
+	s.Enqueue(id)
+	d := waitForDetail(t, s, id, func(d *Detail) bool { return d.ScrapeStatus == StatusSucceeded })
+
+	if d.CoverStatus != CoverFailed {
+		t.Fatalf("cover status = %q, want %q", d.CoverStatus, CoverFailed)
+	}
+	if got := provider.fallbackCalls.Load(); got != 1 {
+		t.Fatalf("fallback calls = %d, want 1", got)
+	}
+	v, err := vr.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.ScrapedCoverPath != "" {
+		t.Fatalf("scraped cover path = %q, want empty", v.ScrapedCoverPath)
+	}
+}
+
 func TestServiceKeepsCustomCoverWhenScrapedCoverIsDisabled(t *testing.T) {
 	coverBytes := testPNG(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
