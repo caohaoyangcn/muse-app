@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,16 +22,17 @@ import (
 )
 
 const (
-	defaultAvmooBaseURL   = "https://avmoo.shop"
-	defaultAvmooLanguage  = "cn"
-	avmooRequestInterval  = 1500 * time.Millisecond
-	avmooSessionTTL       = 30 * time.Minute
-	avmooLookupTimeout    = 90 * time.Second
-	avmooHTTPTimeout      = 30 * time.Second
-	avmooAPIRetryAttempts = 3
-	avmooAPIRetryDelay    = 2 * time.Second
-	avmooSearchLimit      = 30
-	avmooMaxResponseBody  = 8 << 20
+	defaultAvmooBaseURL  = "https://avmoo.shop"
+	defaultAvmooLanguage = "cn"
+	avmooRequestInterval = 1500 * time.Millisecond
+	avmooSessionTTL      = 30 * time.Minute
+	avmooLookupTimeout   = 90 * time.Second
+	avmooHTTPTimeout     = 30 * time.Second
+	avmooRetryAttempts   = 5
+	avmooRetryBaseDelay  = 2 * time.Second
+	avmooMaxRetryDelay   = 30 * time.Second
+	avmooSearchLimit     = 30
+	avmooMaxResponseBody = 8 << 20
 	// avmooActorSearchLimit and avmooActorMovieProbes bound the backfill work for
 	// one actor: a name search can return dozens of works, and only a handful
 	// need to be inspected before the performer shows up in a cast list.
@@ -64,6 +66,10 @@ type Avmoo struct {
 	baseURL string
 	config  AvmooConfig
 	limiter requestLimiter
+	// retryDelay and retryWait are injected by tests; production uses
+	// avmooRetryDelay and sleepAvmooRetry.
+	retryDelay func(int, error) time.Duration
+	retryWait  func(context.Context, time.Duration) error
 
 	mu        sync.Mutex
 	session   avmooSession
@@ -83,9 +89,10 @@ type avmooAPIEnvelope struct {
 }
 
 type avmooAPIStatusError struct {
-	source  string
-	status  int
-	message string
+	source     string
+	status     int
+	message    string
+	retryAfter time.Duration
 }
 
 func (e *avmooAPIStatusError) Error() string {
@@ -248,7 +255,10 @@ func newAvmooWithLimiter(client *http.Client, baseURL string, config AvmooConfig
 		copy.Timeout = config.Timeout
 		client = &copy
 	}
-	return &Avmoo{client: client, baseURL: baseURL, config: config, limiter: limiter}
+	provider := &Avmoo{client: client, baseURL: baseURL, config: config, limiter: limiter}
+	provider.retryDelay = avmooRetryDelay
+	provider.retryWait = sleepAvmooRetry
+	return provider
 }
 
 func (p *Avmoo) Name() string { return "avmoo" }
@@ -443,6 +453,22 @@ func (p *Avmoo) cachedSession(ctx context.Context, code string) (avmooSession, e
 }
 
 func (p *Avmoo) refreshSession(ctx context.Context, code string) (avmooSession, error) {
+	var session avmooSession
+	err := p.retry(ctx, func() error {
+		refreshed, err := p.refreshSessionOnce(ctx, code)
+		if err != nil {
+			return err
+		}
+		session = refreshed
+		return nil
+	})
+	if err != nil {
+		return avmooSession{}, err
+	}
+	return session, nil
+}
+
+func (p *Avmoo) refreshSessionOnce(ctx context.Context, code string) (avmooSession, error) {
 	pageURL := p.baseURL + "/" + defaultAvmooLanguage + "/search/" + url.PathEscape(code)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
 	if err != nil {
@@ -465,7 +491,11 @@ func (p *Avmoo) refreshSession(ctx context.Context, code string) (avmooSession, 
 		if res.StatusCode == http.StatusNotFound {
 			return avmooSession{}, errAvmooNotFound
 		}
-		return avmooSession{}, &avmooAPIStatusError{source: "session", status: res.StatusCode}
+		return avmooSession{}, &avmooAPIStatusError{
+			source:     "session",
+			status:     res.StatusCode,
+			retryAfter: parseAvmooRetryAfter(res.Header.Get("Retry-After")),
+		}
 	}
 	token := extractAvmooCSRFToken(string(body))
 	cookie := cookieHeader(res.Cookies())
@@ -490,30 +520,9 @@ func (p *Avmoo) invalidateSession(session avmooSession) {
 }
 
 func (p *Avmoo) postAPI(ctx context.Context, session avmooSession, endpoint string, payload any, out any) error {
-	var lastErr error
-	for attempt := 1; attempt <= avmooAPIRetryAttempts; attempt++ {
-		err := p.postAPIOnce(ctx, session, endpoint, payload, out)
-		if err == nil || errors.Is(err, errAvmooNotFound) {
-			return err
-		}
-		lastErr = err
-		if attempt == avmooAPIRetryAttempts || !shouldRetryAvmoo(err) {
-			return err
-		}
-		timer := time.NewTimer(avmooAPIRetryDelay)
-		select {
-		case <-ctx.Done():
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
-			}
-			return ctx.Err()
-		case <-timer.C:
-		}
-	}
-	return lastErr
+	return p.retry(ctx, func() error {
+		return p.postAPIOnce(ctx, session, endpoint, payload, out)
+	})
 }
 
 func (p *Avmoo) postAPIOnce(ctx context.Context, session avmooSession, endpoint string, payload any, out any) error {
@@ -547,7 +556,11 @@ func (p *Avmoo) postAPIOnce(ctx context.Context, session avmooSession, endpoint 
 		if res.StatusCode == http.StatusNotFound {
 			return errAvmooNotFound
 		}
-		return &avmooAPIStatusError{source: "http", status: res.StatusCode}
+		return &avmooAPIStatusError{
+			source:     "http",
+			status:     res.StatusCode,
+			retryAfter: parseAvmooRetryAfter(res.Header.Get("Retry-After")),
+		}
 	}
 	var envelope avmooAPIEnvelope
 	if err := json.Unmarshal(raw, &envelope); err != nil {
@@ -566,6 +579,90 @@ func (p *Avmoo) postAPIOnce(ctx context.Context, session avmooSession, endpoint 
 		return fmt.Errorf("Avmoo API data parse: %w", err)
 	}
 	return nil
+}
+
+func (p *Avmoo) retry(ctx context.Context, operation func() error) error {
+	var err error
+	for attempt := 1; attempt <= avmooRetryAttempts; attempt++ {
+		err = operation()
+		if err == nil || !shouldRetryAvmoo(err) || attempt == avmooRetryAttempts {
+			return err
+		}
+		delay := avmooRetryBaseDelay
+		if p.retryDelay != nil {
+			delay = p.retryDelay(attempt, err)
+		}
+		wait := sleepAvmooRetry
+		if p.retryWait != nil {
+			wait = p.retryWait
+		}
+		if waitErr := wait(ctx, delay); waitErr != nil {
+			return waitErr
+		}
+	}
+	return err
+}
+
+func avmooRetryDelay(attempt int, err error) time.Duration {
+	var statusErr *avmooAPIStatusError
+	if errors.As(err, &statusErr) && statusErr.retryAfter > 0 {
+		if statusErr.retryAfter > avmooMaxRetryDelay {
+			return avmooMaxRetryDelay
+		}
+		return statusErr.retryAfter
+	}
+	if attempt < 1 {
+		attempt = 1
+	}
+	delay := avmooRetryBaseDelay
+	for i := 1; i < attempt && delay < avmooMaxRetryDelay; i++ {
+		delay *= 2
+	}
+	if delay > avmooMaxRetryDelay {
+		return avmooMaxRetryDelay
+	}
+	return delay
+}
+
+func parseAvmooRetryAfter(value string) time.Duration {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0
+	}
+	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil {
+		if seconds <= 0 {
+			return 0
+		}
+		if seconds >= int64(avmooMaxRetryDelay/time.Second) {
+			return avmooMaxRetryDelay
+		}
+		return time.Duration(seconds) * time.Second
+	}
+	if retryAt, err := http.ParseTime(value); err == nil {
+		delay := time.Until(retryAt)
+		if delay <= 0 {
+			return 0
+		}
+		if delay > avmooMaxRetryDelay {
+			return avmooMaxRetryDelay
+		}
+		return delay
+	}
+	return 0
+}
+
+func sleepAvmooRetry(ctx context.Context, delay time.Duration) error {
+	if delay <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 func (p *Avmoo) do(req *http.Request) (*http.Response, error) {

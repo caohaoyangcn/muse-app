@@ -400,6 +400,127 @@ func TestAvmooRefreshesSessionOnUnauthorized(t *testing.T) {
 	}
 }
 
+func TestAvmooRetriesTransientSessionFailure(t *testing.T) {
+	var sessionRequests, searchRequests int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/cn/search/IPX-228":
+			sessionRequests++
+			if sessionRequests <= 2 {
+				w.Header().Set("Retry-After", "5")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			w.Header().Add("Set-Cookie", "session=secret; Path=/")
+			_, _ = fmt.Fprint(w, `<meta name="csrf-token" content="token">`)
+		case "/jav/data/api/search":
+			searchRequests++
+			writeAvmooEnvelope(t, w, []map[string]any{{"movieId": "movie-228", "movieFanHao": "IPX-228"}})
+		case "/jav/data/api/getMovie":
+			writeAvmooEnvelope(t, w, map[string]any{"movieId": "movie-228", "movieFanHao": "IPX-228", "title": "retried"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	provider := newAvmooTestProvider(server)
+	var waits []time.Duration
+	provider.retryWait = func(_ context.Context, delay time.Duration) error {
+		waits = append(waits, delay)
+		return nil
+	}
+	metadata, err := provider.Lookup(context.Background(), "IPX-228")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if metadata.Title != "retried" || sessionRequests != 3 || searchRequests != 1 {
+		t.Fatalf("metadata=%#v sessionRequests=%d searchRequests=%d", metadata, sessionRequests, searchRequests)
+	}
+	if len(waits) != 2 || waits[0] != 5*time.Second || waits[1] != 5*time.Second {
+		t.Fatalf("retry waits=%v, want two 5s Retry-After delays", waits)
+	}
+}
+
+func TestAvmooRetriesTransientAPIStatus(t *testing.T) {
+	var searchRequests int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/cn/search/IPX-228":
+			w.Header().Add("Set-Cookie", "session=secret; Path=/")
+			_, _ = fmt.Fprint(w, `<meta name="csrf-token" content="token">`)
+		case "/jav/data/api/search":
+			searchRequests++
+			if searchRequests <= 2 {
+				w.Header().Set("Retry-After", "5")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			writeAvmooEnvelope(t, w, []map[string]any{{"movieId": "movie-228", "movieFanHao": "IPX-228"}})
+		case "/jav/data/api/getMovie":
+			writeAvmooEnvelope(t, w, map[string]any{"movieId": "movie-228", "movieFanHao": "IPX-228", "title": "retried"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	provider := newAvmooTestProvider(server)
+	var waits []time.Duration
+	provider.retryWait = func(_ context.Context, delay time.Duration) error {
+		waits = append(waits, delay)
+		return nil
+	}
+	metadata, err := provider.Lookup(context.Background(), "IPX-228")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if metadata.Title != "retried" || searchRequests != 3 {
+		t.Fatalf("metadata=%#v searchRequests=%d", metadata, searchRequests)
+	}
+	if len(waits) != 2 || waits[0] != 5*time.Second || waits[1] != 5*time.Second {
+		t.Fatalf("retry waits=%v, want two 5s Retry-After delays", waits)
+	}
+}
+
+func TestAvmooRetriesExhaustWithExponentialBackoff(t *testing.T) {
+	var searchRequests int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/cn/search/IPX-228":
+			w.Header().Add("Set-Cookie", "session=secret; Path=/")
+			_, _ = fmt.Fprint(w, `<meta name="csrf-token" content="token">`)
+		case "/jav/data/api/search":
+			searchRequests++
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	provider := newAvmooTestProvider(server)
+	var waits []time.Duration
+	provider.retryWait = func(_ context.Context, delay time.Duration) error {
+		waits = append(waits, delay)
+		return nil
+	}
+	_, err := provider.Lookup(context.Background(), "IPX-228")
+	assertLookupKind(t, err, "retryable")
+	if searchRequests != avmooRetryAttempts {
+		t.Fatalf("searchRequests=%d, want %d", searchRequests, avmooRetryAttempts)
+	}
+	wantWaits := []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second}
+	if len(waits) != len(wantWaits) {
+		t.Fatalf("retry waits=%v, want %v", waits, wantWaits)
+	}
+	for i := range wantWaits {
+		if waits[i] != wantWaits[i] {
+			t.Fatalf("retry waits=%v, want %v", waits, wantWaits)
+		}
+	}
+}
+
 func TestAvmooRetryableStatusDoesNotExposeSecrets(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
