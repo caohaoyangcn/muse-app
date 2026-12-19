@@ -7,7 +7,6 @@ import {
   EMPTY_TASK_FILTERS,
   groupTasksByVideo,
   TASK_TYPE_ORDER,
-  taskCanPause,
   taskDisplayStatus,
   taskProgressPercent,
 } from "./taskCenter";
@@ -131,15 +130,9 @@ describe("taskProgressPercent", () => {
 });
 
 describe("TASK_TYPE_ORDER", () => {
-  it("does not surface content fingerprints as a task type", () => {
+  it("does not surface retired scans or highlights as task types", () => {
     expect(TASK_TYPE_ORDER).not.toContain("content_scan");
-  });
-});
-
-describe("taskCanPause", () => {
-  it("only offers pause for highlight tasks", () => {
-    expect(taskCanPause(makeTask({ type: "highlight", state: "running" }))).toBe(true);
-    expect(taskCanPause(makeTask({ type: "content_scan", state: "running" }))).toBe(false);
-    expect(taskCanPause(makeTask({ type: "scrape", state: "running" }))).toBe(false);
+    expect(TASK_TYPE_ORDER).not.toContain("file_scan");
+    expect(TASK_TYPE_ORDER).not.toContain("highlight");
   });
 });

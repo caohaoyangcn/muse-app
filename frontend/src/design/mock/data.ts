@@ -565,28 +565,6 @@ export const TASK_CENTER_ITEMS: TaskCenterItem[] = [
   },
   {
     task: mockTask({
-      id: 103,
-      type: "highlight",
-      title: "生成精彩时刻",
-      videoId: VIDEOS[1].id,
-      subjectKind: "highlight",
-      subjectId: "9103",
-      subjectTitle: VIDEOS[1].javTitleZh,
-      state: "finished",
-      outcome: "failed",
-      progress: { done: 1, total: 3, failed: 1, unit: "步", current: "校验时间点", message: "ffmpeg 无法读取源影片" },
-      attempts: 3,
-      maxAttempts: 3,
-      errorCode: "highlight_failed",
-      error: "生成精彩时刻失败：源文件不可读",
-      startedAt: NOW - 20 * MIN,
-      finishedAt: NOW - 18 * MIN,
-      updatedAt: NOW - 18 * MIN,
-    }),
-    video: VIDEOS[1],
-  },
-  {
-    task: mockTask({
       id: 105,
       type: "actor_fill",
       title: "补全演员资料",
@@ -605,11 +583,11 @@ export const TASK_CENTER_PAGE = {
   items: TASK_CENTER_ITEMS,
   total: TASK_CENTER_ITEMS.length,
   facets: {
-    types: { scrape: 1, title_translation: 1, highlight: 1, actor_fill: 1 },
-    states: { queued: 1, running: 1, paused: 1, cancelling: 0, finished: 1 },
-    outcomes: { succeeded: 0, failed: 1 },
-    triggers: { manual: 2, rule: 1, watcher: 1 },
-    statuses: { queued: 1, running: 1, paused: 1, succeeded: 0, failed: 1 },
+    types: { scrape: 1, title_translation: 1, actor_fill: 1 },
+    states: { queued: 1, running: 1, paused: 1, cancelling: 0, finished: 0 },
+    outcomes: { succeeded: 0, failed: 0 },
+    triggers: { manual: 1, rule: 1, watcher: 1 },
+    statuses: { queued: 1, running: 1, paused: 1, succeeded: 0, failed: 0 },
   },
 } as unknown as TaskCenterPage;
 

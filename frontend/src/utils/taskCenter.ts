@@ -5,8 +5,7 @@ import { videoDisplayName } from "./videoName";
 export type TaskTypeKey =
   | "scrape"
   | "title_translation"
-  | "actor_fill"
-  | "highlight";
+  | "actor_fill";
 
 export type TaskStatusKey =
   | "queued"
@@ -51,7 +50,6 @@ export const TASK_TYPE_ORDER: TaskTypeKey[] = [
   "scrape",
   "title_translation",
   "actor_fill",
-  "highlight",
 ];
 
 export const TASK_TYPE_META: Record<TaskTypeKey, TaskTypeMeta> = {
@@ -81,15 +79,6 @@ export const TASK_TYPE_META: Record<TaskTypeKey, TaskTypeMeta> = {
     background: "rgba(122, 217, 162, 0.12)",
     border: "rgba(122, 217, 162, 0.24)",
     steps: ["读取演员名", "查询演员资料", "保存头像与档案"],
-  },
-  highlight: {
-    label: "精彩时刻",
-    taskName: "生成精彩时刻",
-    icon: "sparkles",
-    color: "#e88fb5",
-    background: "rgba(232, 143, 181, 0.12)",
-    border: "rgba(232, 143, 181, 0.24)",
-    steps: ["校验时间点", "提取画面", "保存生成文件"],
   },
 };
 
@@ -176,11 +165,6 @@ export function taskStatusMeta(task: TaskRecord) {
 
 export function taskTriggerLabel(trigger: string): string {
   return TASK_TRIGGER_LABEL[trigger as TaskTriggerKey] ?? trigger;
-}
-
-export function taskCanPause(task: TaskRecord): boolean {
-  if (task.type !== "highlight") return false;
-  return task.state === "queued" || task.state === "running";
 }
 
 export function taskCanResume(task: TaskRecord): boolean {

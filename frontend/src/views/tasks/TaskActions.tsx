@@ -5,7 +5,6 @@ import { client } from "../../services/client";
 import { invalidate } from "../../services/live";
 import {
   taskCanCancel,
-  taskCanPause,
   taskCanResume,
   taskCanRetry,
 } from "../../utils/taskCenter";
@@ -13,10 +12,9 @@ import { cn } from "../../lib/utils";
 import { Button } from "../../ui/button";
 import { Icon } from "../../ui/icon";
 
-type Command = "pause" | "resume" | "cancel" | "retry";
+type Command = "resume" | "cancel" | "retry";
 
 const SUCCESS_MESSAGE: Record<Command, string> = {
-  pause: "已请求暂停任务",
   resume: "已继续任务",
   cancel: "已请求取消任务",
   retry: "已创建新的重试任务",
@@ -40,8 +38,7 @@ export function TaskActions({
     setBusy(command);
     setFeedback(null);
     try {
-      if (command === "pause") await client.pauseTask(task.id);
-      else if (command === "resume") await client.resumeTask(task.id);
+      if (command === "resume") await client.resumeTask(task.id);
       else if (command === "cancel") await client.cancelTask(task.id);
       else await client.retryTask(task.id);
       invalidate();
@@ -57,24 +54,13 @@ export function TaskActions({
     }
   };
 
-  const canPause = taskCanPause(task);
   const canResume = taskCanResume(task);
   const canCancel = taskCanCancel(task);
   const canRetry = taskCanRetry(task);
-  if (!canPause && !canResume && !canCancel && !canRetry) return null;
+  if (!canResume && !canCancel && !canRetry) return null;
 
   return (
     <div className={cn("flex flex-wrap items-center gap-1.5", className)}>
-      {canPause ? (
-        <Button
-          disabled={busy !== null}
-          onClick={() => void run("pause")}
-          size="sm"
-          variant="default"
-        >
-          {busy === "pause" ? "暂停中…" : "暂停"}
-        </Button>
-      ) : null}
       {canResume ? (
         <Button
           disabled={busy !== null}

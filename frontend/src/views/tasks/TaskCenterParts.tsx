@@ -741,7 +741,7 @@ export function TaskCenterEmpty({
         description={
           filtered
             ? "试试减少任务类型、状态或触发来源筛选，或者清空搜索关键词。"
-            : "从影片详情发起刮削、翻译或精彩时刻生成，或让后台任务开始运行后，任务会按原影片出现在这里。"
+            : "从影片详情发起刮削或翻译，或让后台任务开始运行后，任务会按原影片出现在这里。"
         }
         icon={<Icon className="size-6 text-[var(--muted)]" name={filtered ? "filter" : "list-checks"} />}
         title={filtered ? "没有符合当前条件的任务" : "还没有任务"}
