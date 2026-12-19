@@ -1047,14 +1047,15 @@ func (l *Library) ConfirmContentDuplicate(hash string) error {
 	return l.videos.ConfirmContentDuplicate(hash)
 }
 
-// ScanContentDuplicates queues one fingerprint task per eligible local
-// favorite. Active rows with the same dedupe key are joined rather than
-// duplicated by the task kernel.
+// ScanContentDuplicates starts the library-wide fingerprint pass in the
+// background. Calling it while a pass is running joins that pass.
 func (l *Library) ScanContentDuplicates() (video.ContentScanStatus, error) {
-	if err := l.QueueContentScan(tasks.TriggerManual); err != nil {
-		return video.ContentScanStatus{}, err
-	}
-	return l.ContentScanStatus(), nil
+	return l.videos.ScanContentDuplicates()
+}
+
+// ContentScanStatus returns the current or last library-wide fingerprint pass.
+func (l *Library) ContentScanStatus() video.ContentScanStatus {
+	return l.videos.ContentScanStatus()
 }
 
 // ListActors returns the aggregated cast index (演员): one entry per actor with

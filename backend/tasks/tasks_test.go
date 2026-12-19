@@ -62,9 +62,9 @@ func (e *progressExecutor) Run(_ context.Context, _ Execution, reporter Reporter
 }
 
 func TestManagerRunsTaskAndReportsProgress(t *testing.T) {
-	manager, _ := testManager(t, ExecutorSpec{Type: TypeContentScan, Name: "content-scan", Executor: &progressExecutor{}})
+	manager, _ := testManager(t, ExecutorSpec{Type: TypeHighlight, Name: "highlight-worker", Executor: &progressExecutor{}})
 
-	task, created, err := manager.Enqueue(NewTask{Type: TypeContentScan, VideoID: 7, SubjectTitle: "测试影片"})
+	task, created, err := manager.Enqueue(NewTask{Type: TypeHighlight, VideoID: 7, SubjectTitle: "测试影片"})
 	if err != nil || !created {
 		t.Fatalf("enqueue: task=%+v created=%v err=%v", task, created, err)
 	}
@@ -170,8 +170,8 @@ func (e *interruptOnceExecutor) Run(ctx context.Context, _ Execution, _ Reporter
 
 func TestPauseAndResumeQueuesTaskAgain(t *testing.T) {
 	exec := &interruptOnceExecutor{}
-	manager, _ := testManager(t, ExecutorSpec{Type: TypeContentScan, Executor: exec, Pausable: true})
-	task, _, err := manager.Enqueue(NewTask{Type: TypeContentScan, VideoID: 4})
+	manager, _ := testManager(t, ExecutorSpec{Type: TypeHighlight, Executor: exec, Pausable: true})
+	task, _, err := manager.Enqueue(NewTask{Type: TypeHighlight, VideoID: 4})
 	if err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
@@ -200,8 +200,8 @@ func TestCancelRunningTaskFinishesCancelled(t *testing.T) {
 		<-ctx.Done()
 		return Result{}
 	})
-	manager, _ := testManager(t, ExecutorSpec{Type: TypeContentScan, Executor: exec})
-	task, _, err := manager.Enqueue(NewTask{Type: TypeContentScan, VideoID: 8})
+	manager, _ := testManager(t, ExecutorSpec{Type: TypeHighlight, Executor: exec})
+	task, _, err := manager.Enqueue(NewTask{Type: TypeHighlight, VideoID: 8})
 	if err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}

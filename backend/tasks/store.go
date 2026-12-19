@@ -181,8 +181,6 @@ func defaultTitle(kind Type) string {
 		return "翻译中文片名"
 	case TypeActorFill:
 		return "补全演员资料"
-	case TypeContentScan:
-		return "计算内容指纹"
 	case TypeHighlight:
 		return "生成精彩时刻"
 	default:

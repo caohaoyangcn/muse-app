@@ -1,7 +1,7 @@
-// Package tasks is the control plane for every background unit of work in
-// Muse. Domain packages still own their business results; this package owns
-// queueing, leases, retries, cancellation, history and the one state machine
-// every task type shares.
+// Package tasks is the control plane for persistent, user-visible background
+// tasks in Muse. Domain packages still own their business results; this package
+// owns queueing, leases, retries, cancellation, history and the one state
+// machine every task type shares.
 package tasks
 
 import (
@@ -19,7 +19,6 @@ const (
 	TypeScrape           Type = "scrape"
 	TypeTitleTranslation Type = "title_translation"
 	TypeActorFill        Type = "actor_fill"
-	TypeContentScan      Type = "content_scan"
 	TypeHighlight        Type = "highlight"
 )
 

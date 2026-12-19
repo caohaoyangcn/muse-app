@@ -18,7 +18,6 @@ import (
 
 // VideoService is the subset of video.Service used by the video executors.
 type VideoService interface {
-	FingerprintVideoTask(ctx context.Context, videoID int64) video.FingerprintTaskResult
 	ExecuteHighlightTask(ctx context.Context, id int64) video.HighlightTaskResult
 	FinishHighlightAsCancelled(id int64)
 }
@@ -37,20 +36,13 @@ type Enqueuer interface {
 	Enqueue(req tasks.NewTask) (tasks.Task, bool, error)
 }
 
-// RegisterAll registers the five built-in executors and their resource pools.
+// RegisterAll registers the four built-in executors and their resource pools.
 // The concurrency numbers mirror the domain services' former worker counts.
 func RegisterAll(manager *tasks.Manager, videos VideoService, javSvc JavService) error {
 	if videos == nil {
 		return fmt.Errorf("video service is required")
 	}
 	specs := []tasks.ExecutorSpec{
-		{
-			Type:        tasks.TypeContentScan,
-			Name:        "content-scan",
-			Executor:    &ContentScanExecutor{Videos: videos},
-			Concurrency: 2,
-			Pausable:    true,
-		},
 		{
 			Type:        tasks.TypeHighlight,
 			Name:        "highlight-worker",
@@ -209,36 +201,6 @@ func (e *ActorFillExecutor) Run(ctx context.Context, execution tasks.Execution, 
 	}
 	done, total := 1, 1
 	_ = reporter.Progress(tasks.ProgressUpdate{Done: &done, Total: &total, Unit: "位", Message: result.Message})
-	return tasks.Result{Outcome: tasks.OutcomeSucceeded, Message: result.Message}
-}
-
-// ContentScanExecutor fingerprints one local favorite.
-type ContentScanExecutor struct {
-	Videos VideoService
-}
-
-func (e *ContentScanExecutor) Run(ctx context.Context, execution tasks.Execution, reporter tasks.Reporter) tasks.Result {
-	_ = reporter.Progress(tasks.ProgressUpdate{
-		Done: intPtr(0), Total: intPtr(1), Unit: "个文件", Step: "读取文件信息",
-	})
-	result := e.Videos.FingerprintVideoTask(ctx, execution.Task.VideoID)
-	if ctx.Err() != nil {
-		return tasks.Result{}
-	}
-	if result.Status == "failed" {
-		return tasks.Result{
-			Outcome:   tasks.OutcomeFailed,
-			ErrorCode: "fingerprint_failed",
-			Error:     firstNonEmpty(result.Error, result.Message),
-			Message:   result.Message,
-			Retryable: result.Retryable,
-		}
-	}
-	done, total := 1, 1
-	_ = reporter.Progress(tasks.ProgressUpdate{Done: &done, Total: &total, Unit: "个文件", Step: "写入指纹记录", Message: result.Message})
-	if result.Retryable {
-		return tasks.Result{Outcome: tasks.OutcomePartial, Message: result.Message, Retryable: true}
-	}
 	return tasks.Result{Outcome: tasks.OutcomeSucceeded, Message: result.Message}
 }
 

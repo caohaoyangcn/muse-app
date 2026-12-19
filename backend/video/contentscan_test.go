@@ -254,6 +254,32 @@ func TestContentScanRescanSkipsCurrentFingerprints(t *testing.T) {
 	}
 }
 
+// Remote favorites keep their own source health and never hold a local
+// content fingerprint, so the local pass must leave them out of every counter.
+func TestContentScanSkipsRemoteFavorites(t *testing.T) {
+	svc, repo, _, dir := newContentScanFixture(t)
+	addFingerprintTarget(t, repo, writeFakeVideo(t, dir, "local.mp4", 100))
+	remote := sampleVideo("cloud://7/remote")
+	remote.SourceID = 7
+	remote.RemotePath = "/Media/remote.mp4"
+	remote.Status = StatusAvailable
+	if err := repo.Create(remote); err != nil {
+		t.Fatalf("create remote favorite: %v", err)
+	}
+
+	status := startScan(t, svc)
+	if status.ExamineTotal != 1 || status.Examined != 1 || status.Total != 1 || status.Failed != 0 {
+		t.Errorf("status = %+v, want only the local favorite scanned", status)
+	}
+	got, err := repo.Get(remote.ID)
+	if err != nil {
+		t.Fatalf("get remote favorite: %v", err)
+	}
+	if got.ContentHash != "" || got.HashState.Error != "" {
+		t.Errorf("remote favorite acquired local fingerprint state: %+v", got)
+	}
+}
+
 // TestContentScanReportsUnreadableFiles is the honest-reporting rule: a favorite
 // whose file cannot be read is counted, not quietly treated as duplicate-free.
 func TestContentScanReportsUnreadableFiles(t *testing.T) {

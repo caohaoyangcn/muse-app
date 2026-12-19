@@ -13,7 +13,6 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/debug"
-	"strconv"
 	"strings"
 	"time"
 
@@ -165,19 +164,6 @@ func main() {
 	// two megabytes per file, so the disks are the limit and not the CPU, and
 	// hashing must not compete with thumbnail extraction for workers.
 	fingerprinter := video.NewFingerprinter(repo, app.Emit, log, 2)
-	fingerprinter.SetDispatcher(func(videoID int64) {
-		_, _, err := taskManager.Enqueue(tasks.NewTask{
-			Type:        tasks.TypeContentScan,
-			SubjectKind: tasks.SubjectVideo,
-			SubjectID:   strconv.FormatInt(videoID, 10),
-			VideoID:     videoID,
-			Trigger:     tasks.TriggerRule,
-			DedupeKey:   "content_scan:" + strconv.FormatInt(videoID, 10),
-		})
-		if err != nil {
-			log.Warn("queue content scan failed", "videoId", videoID, "err", err)
-		}
-	})
 	videoSvc.SetFingerprinter(fingerprinter)
 	app.SetService(videoSvc)
 	// Single business façade shared by the desktop bindings and the LAN server.
@@ -429,7 +415,7 @@ func main() {
 			// scans the library. Later startups leave the library alone: new
 			// imports hash themselves, and a scan would wake every drive up.
 			if mig.BackfillFingerprints {
-				if err := lib.QueueContentScan(tasks.TriggerStartup); err != nil {
+				if _, err := lib.ScanContentDuplicates(); err != nil {
 					log.Warn("content scan not started", "err", err)
 				}
 			}

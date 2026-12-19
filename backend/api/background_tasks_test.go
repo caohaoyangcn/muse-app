@@ -408,3 +408,50 @@ func TestFileScanRunsOutsideTaskKernel(t *testing.T) {
 		t.Fatalf("file scan created %d persisted tasks, want none", len(rows))
 	}
 }
+
+func TestContentScanRunsOutsideTaskKernel(t *testing.T) {
+	lib, _, manager, db, videoID := newBackgroundLibrary(t)
+	var mediaPath string
+	if err := db.QueryRow(`SELECT path FROM videos WHERE id = ?`, videoID).Scan(&mediaPath); err != nil {
+		t.Fatalf("read video path: %v", err)
+	}
+	if err := os.WriteFile(mediaPath, []byte("video!!"), 0o644); err != nil {
+		t.Fatalf("write media fixture: %v", err)
+	}
+	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
+	fp := video.NewFingerprinter(video.NewSQLiteRepository(db), nil, discard, 1)
+	t.Cleanup(fp.Close)
+	lib.videos.SetFingerprinter(fp)
+	lib.tasks = nil
+
+	started, err := lib.ScanContentDuplicates()
+	if err != nil {
+		t.Fatalf("start content scan: %v", err)
+	}
+	if !started.Running || started.StartedAt == 0 {
+		t.Fatalf("started = %+v, want a running pass", started)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		status := lib.ContentScanStatus()
+		if !status.Running {
+			if status.ExamineTotal != 1 || status.Examined != 1 ||
+				status.Total != 1 || status.Done != 1 || status.Hashed != 1 || status.Failed != 0 {
+				t.Fatalf("status = %+v, want a clean one-file pass", status)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("content scan did not finish")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	rows, err := manager.List(tasks.Query{Types: []tasks.Type{"content_scan"}})
+	if err != nil {
+		t.Fatalf("list tasks: %v", err)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("content scan created %d persisted tasks, want none", len(rows))
+	}
+}

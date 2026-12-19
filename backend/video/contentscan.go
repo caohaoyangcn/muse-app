@@ -21,7 +21,7 @@ const contentExaminedProgressEvery = 32
 // Scan phases. A pass reads every favorite's size first and only then knows
 // which files need their content compared, so the two phases keep their own
 // counters and the second phase's total does not exist until the first ends.
-// They are exported because the 后台任务 dashboard reports the running phase.
+// They are exported because the 查重 panel reports the running phase.
 const (
 	PhaseExamining = "examining"
 	PhaseComparing = "comparing"
@@ -125,7 +125,7 @@ func (s *Service) runContentScan() {
 
 	available := make([]*Video, 0, len(videos))
 	for i := range videos {
-		if videos[i].Status == StatusAvailable {
+		if !videos[i].IsRemote() && videos[i].Status == StatusAvailable {
 			available = append(available, &videos[i])
 		}
 	}

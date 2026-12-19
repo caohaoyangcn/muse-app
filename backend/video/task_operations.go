@@ -8,16 +8,6 @@ import (
 	"strings"
 )
 
-// FingerprintTaskResult is the executor-facing outcome of fingerprinting one
-// favorite.
-type FingerprintTaskResult struct {
-	Status    string
-	Digest    string
-	Message   string
-	Error     string
-	Retryable bool
-}
-
 // HighlightTaskResult is the executor-facing outcome of generating one
 // highlight row.
 type HighlightTaskResult struct {
@@ -25,43 +15,6 @@ type HighlightTaskResult struct {
 	Message   string
 	Error     string
 	Retryable bool
-}
-
-// FingerprintVideoTask computes or revalidates one favorite's content hash.
-// The fingerprinter's own process is already idempotent; this wrapper only maps
-// its outcome onto the executor contract and respects cancellation between
-// steps.
-func (s *Service) FingerprintVideoTask(ctx context.Context, videoID int64) FingerprintTaskResult {
-	if err := ctx.Err(); err != nil {
-		return FingerprintTaskResult{Status: "cancelled", Message: "已取消"}
-	}
-	if s.fingerprinter == nil {
-		return FingerprintTaskResult{
-			Status:  "failed",
-			Message: ErrFingerprinterUnavailable.Error(),
-		}
-	}
-	out := s.fingerprinter.Process(videoID)
-	if err := ctx.Err(); err != nil {
-		return FingerprintTaskResult{Status: "cancelled", Message: "已取消"}
-	}
-	switch out.Status {
-	case FingerprintHashed:
-		return FingerprintTaskResult{Status: "hashed", Digest: out.Digest, Message: "内容指纹已更新"}
-	case FingerprintSkipped:
-		return FingerprintTaskResult{Status: "skipped", Digest: out.Digest, Message: "内容指纹已是最新"}
-	default:
-		message := out.Message
-		if message == "" {
-			message = "无法读取源文件"
-		}
-		return FingerprintTaskResult{
-			Status:    "failed",
-			Error:     message,
-			Message:   message,
-			Retryable: strings.Contains(strings.ToLower(message), "volume not attached"),
-		}
-	}
 }
 
 // RecoverHighlightsForTasks runs the same persisted recovery as the legacy
