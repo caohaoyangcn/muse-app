@@ -8,7 +8,7 @@ import (
 // currentSchemaVersion is the highest applied schema version. It is tracked in
 // PRAGMA user_version. Bump it whenever a migration adds a column/table that
 // requires (or could benefit from) re-extracting data for pre-existing rows.
-const currentSchemaVersion = 32
+const currentSchemaVersion = 33
 
 // RequiredSchemaVersion is the schema version this build reads and writes.
 func RequiredSchemaVersion() int { return currentSchemaVersion }
@@ -555,6 +555,24 @@ func Migrate(db *sql.DB) (MigrationResult, error) {
 		version = 32
 	}
 
+	if version < 33 {
+		// File-existence checks are an in-memory maintenance pass, not work
+		// that belongs in the persistent task center. Remove the history the
+		// previous task-based implementation accumulated.
+		tx, err := db.Begin()
+		if err != nil {
+			return res, fmt.Errorf("migrate database v33: %w", err)
+		}
+		if _, err := tx.Exec(schemaV33); err != nil {
+			_ = tx.Rollback()
+			return res, fmt.Errorf("migrate database v33 file scans: %w", err)
+		}
+		if err := tx.Commit(); err != nil {
+			return res, fmt.Errorf("migrate database v33 commit: %w", err)
+		}
+		version = 33
+	}
+
 	res.SchemaVersion = version
 	if err := setUserVersion(db, version); err != nil {
 		return res, err
@@ -800,6 +818,15 @@ CREATE TABLE IF NOT EXISTS task_work_items (
     finished_at  INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_task_work_items_task ON task_work_items(task_id, id);
+`
+
+// schemaV33 removes retired file-scan tasks. The file-existence pass is now
+// an in-memory maintenance job, so its persisted rows would otherwise linger
+// as orphaned history in the task center.
+const schemaV33 = `
+DELETE FROM task_work_items WHERE task_id IN (SELECT id FROM tasks WHERE type = 'file_scan');
+DELETE FROM task_attempts WHERE task_id IN (SELECT id FROM tasks WHERE type = 'file_scan');
+DELETE FROM tasks WHERE type = 'file_scan';
 `
 
 // userVersion reads PRAGMA user_version.
