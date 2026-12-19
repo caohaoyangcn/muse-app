@@ -6,7 +6,6 @@ export type TaskTypeKey =
   | "scrape"
   | "title_translation"
   | "actor_fill"
-  | "content_scan"
   | "highlight";
 
 export type TaskStatusKey =
@@ -52,7 +51,6 @@ export const TASK_TYPE_ORDER: TaskTypeKey[] = [
   "scrape",
   "title_translation",
   "actor_fill",
-  "content_scan",
   "highlight",
 ];
 
@@ -83,15 +81,6 @@ export const TASK_TYPE_META: Record<TaskTypeKey, TaskTypeMeta> = {
     background: "rgba(122, 217, 162, 0.12)",
     border: "rgba(122, 217, 162, 0.24)",
     steps: ["读取演员名", "查询演员资料", "保存头像与档案"],
-  },
-  content_scan: {
-    label: "内容指纹",
-    taskName: "计算内容指纹",
-    icon: "hash",
-    color: "#e0b64f",
-    background: "rgba(224, 182, 79, 0.12)",
-    border: "rgba(224, 182, 79, 0.24)",
-    steps: ["读取文件信息", "计算部分指纹", "写入指纹记录"],
   },
   highlight: {
     label: "精彩时刻",
@@ -190,7 +179,7 @@ export function taskTriggerLabel(trigger: string): string {
 }
 
 export function taskCanPause(task: TaskRecord): boolean {
-  if (task.type !== "content_scan" && task.type !== "highlight") return false;
+  if (task.type !== "highlight") return false;
   return task.state === "queued" || task.state === "running";
 }
 

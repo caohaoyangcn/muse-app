@@ -6,6 +6,8 @@ import {
   buildTaskQuery,
   EMPTY_TASK_FILTERS,
   groupTasksByVideo,
+  TASK_TYPE_ORDER,
+  taskCanPause,
   taskDisplayStatus,
   taskProgressPercent,
 } from "./taskCenter";
@@ -125,5 +127,19 @@ describe("taskProgressPercent", () => {
     expect(
       taskProgressPercent(makeTask({ progress: { done: 1, total: 3, failed: 0 } })),
     ).toBe(33);
+  });
+});
+
+describe("TASK_TYPE_ORDER", () => {
+  it("does not surface content fingerprints as a task type", () => {
+    expect(TASK_TYPE_ORDER).not.toContain("content_scan");
+  });
+});
+
+describe("taskCanPause", () => {
+  it("only offers pause for highlight tasks", () => {
+    expect(taskCanPause(makeTask({ type: "highlight", state: "running" }))).toBe(true);
+    expect(taskCanPause(makeTask({ type: "content_scan", state: "running" }))).toBe(false);
+    expect(taskCanPause(makeTask({ type: "scrape", state: "running" }))).toBe(false);
   });
 });

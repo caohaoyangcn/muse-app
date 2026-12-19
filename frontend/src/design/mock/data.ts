@@ -587,25 +587,6 @@ export const TASK_CENTER_ITEMS: TaskCenterItem[] = [
   },
   {
     task: mockTask({
-      id: 104,
-      type: "content_scan",
-      title: "计算内容指纹",
-      videoId: VIDEOS[1].id,
-      subjectKind: "video",
-      subjectId: String(VIDEOS[1].id),
-      subjectTitle: VIDEOS[1].javTitleZh,
-      state: "finished",
-      outcome: "succeeded",
-      progress: { done: 1, total: 1, failed: 0, unit: "个文件", current: "写入指纹记录" },
-      attempts: 1,
-      startedAt: NOW - 3 * HOUR,
-      finishedAt: NOW - 3 * HOUR + 5_000,
-      updatedAt: NOW - 3 * HOUR + 5_000,
-    }),
-    video: VIDEOS[1],
-  },
-  {
-    task: mockTask({
       id: 105,
       type: "actor_fill",
       title: "补全演员资料",
@@ -624,11 +605,11 @@ export const TASK_CENTER_PAGE = {
   items: TASK_CENTER_ITEMS,
   total: TASK_CENTER_ITEMS.length,
   facets: {
-    types: { scrape: 1, title_translation: 1, highlight: 1, content_scan: 1, actor_fill: 1 },
-    states: { queued: 1, running: 1, paused: 1, cancelling: 0, finished: 2 },
-    outcomes: { succeeded: 1, failed: 1 },
-    triggers: { manual: 3, rule: 1, watcher: 1 },
-    statuses: { queued: 1, running: 1, paused: 1, succeeded: 1, failed: 1 },
+    types: { scrape: 1, title_translation: 1, highlight: 1, actor_fill: 1 },
+    states: { queued: 1, running: 1, paused: 1, cancelling: 0, finished: 1 },
+    outcomes: { succeeded: 0, failed: 1 },
+    triggers: { manual: 2, rule: 1, watcher: 1 },
+    statuses: { queued: 1, running: 1, paused: 1, succeeded: 0, failed: 1 },
   },
 } as unknown as TaskCenterPage;
 
