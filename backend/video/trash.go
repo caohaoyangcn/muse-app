@@ -131,6 +131,11 @@ func (s *Service) GetAny(id int64) (*Video, error) {
 	return s.repo.GetAny(id)
 }
 
+// ListAny returns every row regardless of its recycle-bin state.
+func (s *Service) ListAny() ([]Video, error) {
+	return s.repo.ListAny()
+}
+
 // ListTrash returns every trashed favorite, newest removal first. It is a pure
 // database read: a drive being unplugged is not a reason to hide the trash, and
 // the view must not wait on a disk.

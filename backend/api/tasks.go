@@ -75,18 +75,30 @@ func (l *Library) QueryTasks(query tasks.Query) (TaskCenterPage, error) {
 		return TaskCenterPage{}, err
 	}
 
-	videos := l.loadTaskVideos(matched)
-	items := make([]TaskCenterItem, 0, len(matched))
-	keyword := strings.ToLower(strings.TrimSpace(query.Keyword))
+	selected := make([]tasks.Task, 0, len(matched))
 	for _, task := range matched {
 		if len(query.Statuses) > 0 && !taskStatusSelected(task, query.Statuses) {
 			continue
 		}
-		linked := videos[task.VideoID]
-		if keyword != "" && !taskMatchesKeyword(task, linked, keyword) {
-			continue
+		selected = append(selected, task)
+	}
+
+	keyword := strings.ToLower(strings.TrimSpace(query.Keyword))
+	needsVideosBeforePage := keyword != "" || strings.TrimSpace(query.Sort) == "code"
+	items := make([]TaskCenterItem, 0, len(selected))
+	if needsVideosBeforePage {
+		videos := l.loadTaskVideos(selected)
+		for _, task := range selected {
+			linked := videos[task.VideoID]
+			if keyword != "" && !taskMatchesKeyword(task, linked, keyword) {
+				continue
+			}
+			items = append(items, TaskCenterItem{Task: task, Video: linked})
 		}
-		items = append(items, TaskCenterItem{Task: task, Video: linked})
+	} else {
+		for _, task := range selected {
+			items = append(items, TaskCenterItem{Task: task})
+		}
 	}
 	sortTaskItems(items, query.Sort)
 
@@ -103,8 +115,19 @@ func (l *Library) QueryTasks(query tasks.Query) (TaskCenterPage, error) {
 		offset = total
 	}
 	end := min(offset+limit, total)
+	pageItems := items[offset:end]
+	if !needsVideosBeforePage && len(pageItems) > 0 {
+		pageTasks := make([]tasks.Task, len(pageItems))
+		for i := range pageItems {
+			pageTasks[i] = pageItems[i].Task
+		}
+		videos := l.loadTaskVideos(pageTasks)
+		for i := range pageItems {
+			pageItems[i].Video = videos[pageItems[i].Task.VideoID]
+		}
+	}
 	page := TaskCenterPage{
-		Items:  items[offset:end],
+		Items:  pageItems,
 		Total:  total,
 		Facets: taskFacets(all),
 	}
@@ -194,24 +217,59 @@ func (l *Library) loadTaskVideos(taskRows []tasks.Task) map[int64]*video.Video {
 	if l.videos == nil || len(taskRows) == 0 {
 		return out
 	}
-	seen := make(map[int64]bool)
-	rows := make([]video.Video, 0)
+	seen := make(map[int64]struct{}, len(taskRows))
+	ids := make([]int64, 0, len(taskRows))
 	for _, task := range taskRows {
-		if task.VideoID <= 0 || seen[task.VideoID] {
+		if task.VideoID <= 0 {
 			continue
 		}
-		seen[task.VideoID] = true
-		v, err := l.videos.GetAny(task.VideoID)
+		if _, ok := seen[task.VideoID]; ok {
+			continue
+		}
+		seen[task.VideoID] = struct{}{}
+		ids = append(ids, task.VideoID)
+	}
+	if len(ids) == 0 {
+		return out
+	}
+
+	rows := make([]video.Video, 0, len(ids))
+	if len(ids) <= 8 {
+		for _, id := range ids {
+			v, err := l.videos.GetAny(id)
+			if err != nil {
+				continue
+			}
+			rows = append(rows, *v)
+		}
+	} else {
+		all, err := l.videos.ListAny()
 		if err != nil {
-			continue
+			if l.log != nil {
+				l.log.Warn("list task videos failed", "err", err)
+			}
+			return out
 		}
-		rows = append(rows, *v)
+		for i := range all {
+			if _, ok := seen[all[i].ID]; ok {
+				rows = append(rows, all[i])
+			}
+		}
 	}
 	l.attachReadModel(rows)
 	for i := range rows {
 		out[rows[i].ID] = &rows[i]
 	}
 	return out
+}
+
+func taskTitleForVideo(v video.Video) string {
+	for _, candidate := range []string{v.JavTitleZh, v.JavTitle, v.Title} {
+		if strings.TrimSpace(candidate) != "" {
+			return candidate
+		}
+	}
+	return v.FileName
 }
 
 func taskFacets(all []tasks.Task) TaskCenterFacets {
@@ -400,12 +458,7 @@ func (l *Library) taskVideoTitle(videoID int64) string {
 	if err != nil {
 		return ""
 	}
-	for _, candidate := range []string{v.JavTitleZh, v.JavTitle, v.Title} {
-		if strings.TrimSpace(candidate) != "" {
-			return candidate
-		}
-	}
-	return v.FileName
+	return taskTitleForVideo(*v)
 }
 
 func (l *Library) finishHighlightTaskSubject(task tasks.Task) {
@@ -459,7 +512,7 @@ func (l *Library) QueueContentScan(trigger tasks.Trigger) error {
 			Type:         tasks.TypeContentScan,
 			SubjectKind:  tasks.SubjectVideo,
 			SubjectID:    strconv.FormatInt(v.ID, 10),
-			SubjectTitle: l.taskVideoTitle(v.ID),
+			SubjectTitle: taskTitleForVideo(v),
 			VideoID:      v.ID,
 			Trigger:      trigger,
 			DedupeKey:    "content_scan:" + strconv.FormatInt(v.ID, 10),
@@ -488,7 +541,7 @@ func (l *Library) QueueFileScan(trigger tasks.Trigger) error {
 			Type:         tasks.TypeFileScan,
 			SubjectKind:  tasks.SubjectVideo,
 			SubjectID:    strconv.FormatInt(v.ID, 10),
-			SubjectTitle: l.taskVideoTitle(v.ID),
+			SubjectTitle: taskTitleForVideo(v),
 			VideoID:      v.ID,
 			Trigger:      trigger,
 			DedupeKey:    "file_scan:" + strconv.FormatInt(v.ID, 10),

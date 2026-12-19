@@ -133,10 +133,21 @@ func TestQueryTasksKeepsIndependentRowsLinkedToVideo(t *testing.T) {
 		t.Fatalf("facets = %+v", page.Facets)
 	}
 
+	paged, err := lib.QueryTasks(tasks.Query{Sort: "updated_desc", Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if paged.Total != 2 || len(paged.Items) != 1 {
+		t.Fatalf("paged = %+v, want one returned row out of two", paged)
+	}
+	if paged.Items[0].Video == nil || paged.Items[0].Video.JavCode != "IPX-633" {
+		t.Fatalf("paged video = %+v, want the linked favorite", paged.Items[0].Video)
+	}
+
 	filtered, err := lib.QueryTasks(tasks.Query{
 		Types:   []tasks.Type{tasks.TypeScrape},
 		Keyword: "ipx-633",
-		Limit:   100,
+		Limit:   1,
 	})
 	if err != nil {
 		t.Fatal(err)

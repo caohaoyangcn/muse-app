@@ -13,8 +13,12 @@ type VideoRepository interface {
 	// read paths use GetAny/ListTrashed.
 	Get(id int64) (*Video, error)
 	// GetAny returns a row in either state. Only the recycle bin and the
-	// permanent-delete path use it, because they are about the record itself.
+	// permanent-delete path and task history use it, because they are about
+	// the record itself.
 	GetAny(id int64) (*Video, error)
+	// ListAny returns every row in either state. Task history uses it to
+	// hydrate a page of linked favorites without one query per row.
+	ListAny() ([]Video, error)
 	// GetByPath includes trashed rows: the unique path index belongs to the
 	// favorite while it sits in the trash, so an add has to see it and restore
 	// the existing record instead of inserting a duplicate.
@@ -265,6 +269,11 @@ func (r *sqliteRepository) GetAny(id int64) (*Video, error) {
 		return nil, fmt.Errorf("get video: %w", err)
 	}
 	return v, nil
+}
+
+// ListAny returns every favorite row regardless of its recycle-bin state.
+func (r *sqliteRepository) ListAny() ([]Video, error) {
+	return r.query(`SELECT ` + videoColumns + ` FROM videos ORDER BY id`)
 }
 
 func (r *sqliteRepository) GetByPath(path string) (*Video, error) {

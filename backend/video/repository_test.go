@@ -401,6 +401,13 @@ func TestRepositoryTrashSoftDelete(t *testing.T) {
 	if len(all) != 0 {
 		t.Errorf("active list = %d rows, want 0", len(all))
 	}
+	allRows, err := repo.ListAny()
+	if err != nil {
+		t.Fatalf("list any: %v", err)
+	}
+	if len(allRows) != 1 || allRows[0].ID != v.ID {
+		t.Errorf("all rows = %+v, want the trashed row", allRows)
+	}
 	found, err := repo.Search("trash")
 	if err != nil {
 		t.Fatalf("search: %v", err)

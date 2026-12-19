@@ -51,6 +51,9 @@ func (r *memVideoRepo) GetAny(id int64) (*video.Video, error) {
 	}
 	return nil, video.ErrNotFound
 }
+func (r *memVideoRepo) ListAny() ([]video.Video, error) {
+	return append([]video.Video(nil), r.all...), nil
+}
 func (r *memVideoRepo) GetByPath(path string) (*video.Video, error) {
 	for i := range r.all {
 		if r.all[i].Path == path {
