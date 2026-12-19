@@ -7,6 +7,8 @@ import {
   EMPTY_TASK_FILTERS,
   groupTasksByVideo,
   TASK_TYPE_ORDER,
+  taskCanRetry,
+  taskFilterCount,
   taskDisplayStatus,
   taskProgressPercent,
 } from "./taskCenter";
@@ -66,6 +68,23 @@ describe("taskDisplayStatus", () => {
   });
 });
 
+describe("taskCanRetry", () => {
+  it.each([
+    [{ state: "queued" }, false],
+    [{ state: "running" }, false],
+    [{ state: "paused" }, false],
+    [{ state: "cancelling" }, false],
+    [{ state: "finished" }, false],
+    [{ state: "finished", outcome: "" }, false],
+    [{ state: "finished", outcome: "succeeded" }, false],
+    [{ state: "finished", outcome: "partial" }, true],
+    [{ state: "finished", outcome: "failed" }, true],
+    [{ state: "finished", outcome: "cancelled" }, true],
+  ] as const)("maps %o to %s", (overrides, expected) => {
+    expect(taskCanRetry(makeTask(overrides))).toBe(expected);
+  });
+});
+
 describe("buildTaskQuery", () => {
   it("omits empty filters and carries pagination", () => {
     expect(buildTaskQuery({ ...EMPTY_TASK_FILTERS, keyword: "   " }, 200, 40)).toEqual({
@@ -73,6 +92,7 @@ describe("buildTaskQuery", () => {
       types: undefined,
       statuses: undefined,
       triggers: undefined,
+      retryable: undefined,
       sort: "updated_desc",
       limit: 200,
       offset: 40,
@@ -86,6 +106,7 @@ describe("buildTaskQuery", () => {
         types: ["scrape"],
         statuses: ["failed", "running"],
         triggers: ["rule"],
+        retryable: true,
         sort: "failed",
       },
       50,
@@ -96,10 +117,31 @@ describe("buildTaskQuery", () => {
       types: ["scrape"],
       statuses: ["failed", "running"],
       triggers: ["rule"],
+      retryable: true,
       sort: "failed",
       limit: 50,
       offset: 0,
     });
+  });
+
+  it("sends the retryable filter only when it is enabled", () => {
+    expect(buildTaskQuery(EMPTY_TASK_FILTERS, 200).retryable).toBeUndefined();
+    expect(
+      buildTaskQuery({ ...EMPTY_TASK_FILTERS, retryable: true }, 200).retryable,
+    ).toBe(true);
+  });
+});
+
+describe("taskFilterCount", () => {
+  it("counts the retryable toggle with the other active conditions", () => {
+    expect(taskFilterCount(EMPTY_TASK_FILTERS)).toBe(0);
+    expect(
+      taskFilterCount({
+        ...EMPTY_TASK_FILTERS,
+        statuses: ["failed"],
+        retryable: true,
+      }),
+    ).toBe(2);
   });
 });
 

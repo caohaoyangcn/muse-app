@@ -603,6 +603,7 @@ export default function App() {
           onFiltersChange={setTaskFilters}
           onFilterOpenChange={setTaskFilterOpen}
           onOpenLibrary={() => selectTab("library")}
+          onNotify={(message, kind) => toast(message, kind)}
           onOpenTask={openTask}
           onOpenVideo={openVideo}
           selectedTaskId={route.taskId}
@@ -648,6 +649,7 @@ export default function App() {
           onFiltersChange={setTaskFilters}
           onFilterOpenChange={setTaskFilterOpen}
           onOpenLibrary={() => selectTab("library")}
+          onNotify={(message, kind) => toast(message, kind)}
           onOpenTask={openTask}
           onOpenVideo={openVideo}
           selectedTaskId={null}

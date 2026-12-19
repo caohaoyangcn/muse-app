@@ -6,6 +6,7 @@
 // the same refresh path a real backend event would.
 import type { MuseClient } from "../../services/client";
 import { invalidate } from "../../services/live";
+import { taskCanRetry } from "../../utils/taskCenter";
 import type {
   TaskCenterPage,
   TaskQuery,
@@ -45,6 +46,7 @@ function queryTaskPage(query: TaskQuery): TaskCenterPage {
     if (query.types?.length && !query.types.includes(task.type)) return false;
     if (query.statuses?.length && !query.statuses.includes(taskDisplayStatus(task))) return false;
     if (query.triggers?.length && !query.triggers.includes(task.trigger)) return false;
+    if (query.retryable && !taskCanRetry(task)) return false;
     if (!keyword) return true;
     const text = [
       task.title,

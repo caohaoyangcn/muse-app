@@ -38,6 +38,7 @@ const SORT_KEYS: TaskSortKey[] = ["updated_desc", "code", "failed"];
 export function TaskCenterView({
   onOpenVideo,
   onOpenLibrary,
+  onNotify,
   selectedTaskId,
   onOpenTask,
   onCloseTask,
@@ -48,6 +49,7 @@ export function TaskCenterView({
 }: {
   onOpenVideo: (video: Video) => void;
   onOpenLibrary: () => void;
+  onNotify?: (message: string, kind: "success" | "error") => void;
   selectedTaskId: number | null;
   onOpenTask: (taskId: number) => void;
   onCloseTask: () => void;
@@ -159,8 +161,9 @@ export function TaskCenterView({
         <TaskTypeChips
           facets={facets}
           filters={center.filters}
-          onClear={center.clearTypes}
+          onClear={center.clearQuickFilters}
           onToggle={center.toggleType}
+          onToggleRetryable={center.toggleRetryable}
           total={totalAll}
         />
       </div>
@@ -169,6 +172,7 @@ export function TaskCenterView({
         filters={center.filters}
         onClear={center.clearFilters}
         onRemoveKeyword={center.clearKeyword}
+        onRemoveRetryable={center.toggleRetryable}
         onRemoveStatus={center.toggleStatus}
         onRemoveTrigger={center.toggleTrigger}
         onRemoveType={center.toggleType}
@@ -222,6 +226,7 @@ export function TaskCenterView({
                       compact
                       item={item}
                       key={item.task.id}
+                      onNotify={onNotify}
                       onSelect={onOpenTask}
                       selected={selectedTaskId === item.task.id}
                     />
@@ -301,6 +306,7 @@ export function TaskCenterView({
               facets={facets}
               filters={center.filters}
               onToggleStatus={center.toggleStatus}
+              onToggleRetryable={center.toggleRetryable}
               onToggleTrigger={center.toggleTrigger}
             />
           </div>

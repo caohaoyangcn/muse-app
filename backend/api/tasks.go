@@ -27,11 +27,12 @@ type TaskCenterItem struct {
 
 // TaskCenterFacets carries unfiltered counts for the task-center quick filters.
 type TaskCenterFacets struct {
-	Types    map[string]int `json:"types"`
-	States   map[string]int `json:"states"`
-	Outcomes map[string]int `json:"outcomes"`
-	Triggers map[string]int `json:"triggers"`
-	Statuses map[string]int `json:"statuses"`
+	Types     map[string]int `json:"types"`
+	States    map[string]int `json:"states"`
+	Outcomes  map[string]int `json:"outcomes"`
+	Triggers  map[string]int `json:"triggers"`
+	Statuses  map[string]int `json:"statuses"`
+	Retryable int            `json:"retryable"`
 }
 
 // TaskCenterPage is the paginated task-center read result.
@@ -78,6 +79,9 @@ func (l *Library) QueryTasks(query tasks.Query) (TaskCenterPage, error) {
 	selected := make([]tasks.Task, 0, len(matched))
 	for _, task := range matched {
 		if len(query.Statuses) > 0 && !taskStatusSelected(task, query.Statuses) {
+			continue
+		}
+		if query.Retryable && !taskCanRetry(task) {
 			continue
 		}
 		selected = append(selected, task)
@@ -277,6 +281,9 @@ func taskFacets(all []tasks.Task) TaskCenterFacets {
 		if task.Trigger != "" {
 			facets.Triggers[string(task.Trigger)]++
 		}
+		if taskCanRetry(task) {
+			facets.Retryable++
+		}
 	}
 	return facets
 }
@@ -301,6 +308,14 @@ func taskStatusSelected(task tasks.Task, selected []string) bool {
 		}
 	}
 	return false
+}
+
+// taskCanRetry mirrors the frontend's taskCanRetry predicate so the retry
+// filter and retry button agree on which terminal tasks are offerable.
+func taskCanRetry(task tasks.Task) bool {
+	return task.State == tasks.StateFinished &&
+		task.Outcome != "" &&
+		task.Outcome != tasks.OutcomeSucceeded
 }
 
 func taskMatchesKeyword(task tasks.Task, linked *video.Video, keyword string) bool {

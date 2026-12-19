@@ -82,6 +82,18 @@ export function useTaskCenter({
     updateFilters((current) => (current.types.length === 0 ? current : { ...current, types: [] }));
   }, [updateFilters]);
 
+  const toggleRetryable = useCallback(() => {
+    updateFilters((current) => ({ ...current, retryable: !current.retryable }));
+  }, [updateFilters]);
+
+  const clearQuickFilters = useCallback(() => {
+    updateFilters((current) =>
+      current.types.length === 0 && !current.retryable
+        ? current
+        : { ...current, types: [], retryable: false },
+    );
+  }, [updateFilters]);
+
   const toggleStatus = useCallback((value: TaskStatusKey) => {
     updateFilters((current) => ({
       ...current,
@@ -126,6 +138,8 @@ export function useTaskCenter({
     clearKeyword,
     toggleType,
     clearTypes,
+    toggleRetryable,
+    clearQuickFilters,
     toggleStatus,
     toggleTrigger,
     setSort,

@@ -190,6 +190,7 @@ function taskQueryString(query: TaskQuery): string {
   addAll("outcome", query.outcomes);
   addAll("trigger", query.triggers);
   addAll("status", query.statuses);
+  if (query.retryable) params.set("retryable", "true");
   for (const id of query.videoIds ?? []) params.append("videoId", String(id));
   if (query.keyword) params.set("keyword", query.keyword);
   if (query.sort) params.set("sort", query.sort);

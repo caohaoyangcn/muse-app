@@ -9,6 +9,7 @@ import {
   taskCanRetry,
 } from "../../utils/taskCenter";
 import { cn } from "../../lib/utils";
+import { Spinner } from "../../ui/astryx";
 import { Button } from "../../ui/button";
 import { Icon } from "../../ui/icon";
 
@@ -106,5 +107,62 @@ export function TaskActions({
         </span>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Row-level retry entry for the task center list. It deliberately renders only
+ * the retry command: resume/cancel stay in the detail panel, while terminal
+ * failed/partial/cancelled rows get a direct path back into the queue.
+ */
+export function TaskRetryButton({
+  task,
+  onNotify,
+  className,
+}: {
+  task: TaskRecord;
+  onNotify?: (message: string, kind: "success" | "error") => void;
+  className?: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  if (!taskCanRetry(task)) return null;
+
+  const run = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await client.retryTask(task.id);
+      invalidate();
+      onNotify?.(SUCCESS_MESSAGE.retry, "success");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const text = `${SUCCESS_MESSAGE.retry.replace(/^已/, "")}失败：${message}`;
+      onNotify?.(text, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Button
+      aria-label={`重试任务：${task.title}`}
+      className={cn(
+        "h-8 w-[72px] shrink-0 justify-center px-0 text-[11px]",
+        className,
+      )}
+      disabled={busy}
+      icon={
+        busy ? (
+          <Spinner aria-hidden shade="inherit" size="sm" />
+        ) : (
+          <Icon className="size-3.5" name="history" />
+        )
+      }
+      onClick={() => void run()}
+      size="sm"
+      variant="default"
+    >
+      {busy ? "创建中…" : "重试"}
+    </Button>
   );
 }

@@ -204,11 +204,15 @@ type Query struct {
 	// (succeeded/partial/failed/cancelled). It is evaluated by the façade so
 	// one multi-select can span control states and terminal outcomes.
 	Statuses []string `json:"statuses,omitempty"`
-	VideoIDs []int64  `json:"videoIds,omitempty"`
-	Keyword  string   `json:"keyword,omitempty"`
-	Sort     string   `json:"sort,omitempty"`
-	Limit    int      `json:"limit,omitempty"`
-	Offset   int      `json:"offset,omitempty"`
+	// Retryable keeps only terminal non-succeeded tasks (failed, partial,
+	// cancelled), matching the retry action in the task center. Like Statuses,
+	// it is a façade-level composite filter rather than a stored column.
+	Retryable bool    `json:"retryable,omitempty"`
+	VideoIDs  []int64 `json:"videoIds,omitempty"`
+	Keyword   string  `json:"keyword,omitempty"`
+	Sort      string  `json:"sort,omitempty"`
+	Limit     int     `json:"limit,omitempty"`
+	Offset    int     `json:"offset,omitempty"`
 }
 
 // Page is the paginated task read result. Items are hydrated by the façade

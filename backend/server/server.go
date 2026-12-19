@@ -565,6 +565,13 @@ func parseTaskQuery(r *http.Request) (tasks.Query, error) {
 		Sort:    q.Get("sort"),
 	}
 	out.Statuses = splitQueryList(q["status"])
+	if raw := strings.TrimSpace(q.Get("retryable")); raw != "" {
+		value, err := strconv.ParseBool(raw)
+		if err != nil {
+			return tasks.Query{}, fmt.Errorf("retryable 必须是布尔值")
+		}
+		out.Retryable = value
+	}
 	for _, raw := range splitQueryList(q["videoId"]) {
 		value, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || value <= 0 {

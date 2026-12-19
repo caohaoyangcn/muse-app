@@ -1630,6 +1630,7 @@ export default function Library({
             />
           ) : filter.kind === "tasks" ? (
             <TaskBoard
+              onNotify={(message, kind) => pushNotice({ kind, message })}
               onOpen={openDetail}
               onOpenLibrary={() => selectFilter({ kind: "all" })}
             />

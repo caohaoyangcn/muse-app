@@ -22,15 +22,18 @@ import {
 import { useTaskCenter, useTaskDetail } from "../views/tasks/useTaskCenter";
 import {
   groupTasksByVideo,
+  taskFilterCount,
   totalTaskCount,
 } from "../utils/taskCenter";
 
 export default function TaskBoard({
   onOpen,
   onOpenLibrary,
+  onNotify,
 }: {
   onOpen: (video: Video) => void;
   onOpenLibrary?: () => void;
+  onNotify?: (message: string, kind: "success" | "error") => void;
 }) {
   const [filterOpen, setFilterOpen] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
@@ -41,11 +44,7 @@ export default function TaskBoard({
   const groups = useMemo(() => groupTasksByVideo(items), [items]);
   const selectedItem = items.find((item) => item.task.id === selectedTaskId) ?? null;
   const detail = useTaskDetail(selectedItem?.task.id ?? null);
-  const filterCount =
-    center.filters.types.length +
-    center.filters.statuses.length +
-    center.filters.triggers.length +
-    (center.filters.keyword.trim() ? 1 : 0);
+  const filterCount = taskFilterCount(center.filters);
   const hasFilter = filterCount > 0;
   const totalAll = totalTaskCount(facets);
   const runningCount = facets?.statuses?.running ?? 0;
@@ -113,6 +112,7 @@ export default function TaskBoard({
                 facets={facets}
                 filters={center.filters}
                 onToggleStatus={center.toggleStatus}
+                onToggleRetryable={center.toggleRetryable}
                 onToggleTrigger={center.toggleTrigger}
               />
               <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
@@ -137,14 +137,16 @@ export default function TaskBoard({
       <TaskTypeChips
         facets={facets}
         filters={center.filters}
-        onClear={center.clearTypes}
+        onClear={center.clearQuickFilters}
         onToggle={center.toggleType}
+        onToggleRetryable={center.toggleRetryable}
         total={totalAll}
       />
       <TaskAppliedFilters
         filters={center.filters}
         onClear={center.clearFilters}
         onRemoveKeyword={center.clearKeyword}
+        onRemoveRetryable={center.toggleRetryable}
         onRemoveStatus={center.toggleStatus}
         onRemoveTrigger={center.toggleTrigger}
         onRemoveType={center.toggleType}
@@ -195,6 +197,7 @@ export default function TaskBoard({
                     <TaskRow
                       item={item}
                       key={item.task.id}
+                      onNotify={onNotify}
                       onSelect={selectTask}
                       selected={selectedItem?.task.id === item.task.id}
                     />

@@ -56,26 +56,46 @@ export function TaskTypeChips({
   total,
   onToggle,
   onClear,
+  onToggleRetryable,
 }: {
   filters: TaskCenterFilters;
   facets?: TaskCenterFacets;
   total: number;
   onToggle: (type: TaskTypeKey) => void;
   onClear: () => void;
+  onToggleRetryable: () => void;
 }) {
   return (
     <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <Button
-        aria-pressed={filters.types.length === 0}
+        aria-pressed={filters.types.length === 0 && !filters.retryable}
         className={cn(
           "h-7 shrink-0 rounded-full px-3 text-[11px]",
           filters.types.length === 0 &&
+            !filters.retryable &&
             "border-transparent bg-[var(--accent)] text-white hover:bg-[var(--accent)]",
         )}
         onClick={onClear}
         variant="ghost"
       >
         全部 <span className="tabular-nums opacity-70">{total}</span>
+      </Button>
+      <Button
+        aria-pressed={filters.retryable}
+        className={cn(
+          "h-7 shrink-0 rounded-full border px-3 text-[11px]",
+          filters.retryable
+            ? "border-transparent bg-[var(--accent)] text-white hover:bg-[var(--accent)]"
+            : "bg-[var(--panel-2)] text-[var(--muted)]",
+        )}
+        onClick={onToggleRetryable}
+        variant="ghost"
+      >
+        <span className="inline-flex items-center gap-1.5">
+          <Icon className="size-3.5" name="history" />
+          可重试
+          <span className="tabular-nums opacity-60">{facets?.retryable ?? 0}</span>
+        </span>
       </Button>
       {TASK_TYPE_ORDER.map((type) => {
         const meta = TASK_TYPE_META[type];
@@ -141,6 +161,7 @@ export function TaskAppliedFilters({
   onRemoveType,
   onRemoveStatus,
   onRemoveTrigger,
+  onRemoveRetryable,
   onClear,
   className,
 }: {
@@ -149,6 +170,7 @@ export function TaskAppliedFilters({
   onRemoveType: (value: TaskTypeKey) => void;
   onRemoveStatus: (value: TaskStatusKey) => void;
   onRemoveTrigger: (value: TaskTriggerKey) => void;
+  onRemoveRetryable: () => void;
   onClear: () => void;
   className?: string;
 }) {
@@ -165,6 +187,7 @@ export function TaskAppliedFilters({
       {filters.keyword.trim() ? (
         <FilterChip label={`搜索：${filters.keyword.trim()}`} onRemove={onRemoveKeyword} />
       ) : null}
+      {filters.retryable ? <FilterChip label="可重试" onRemove={onRemoveRetryable} /> : null}
       {filters.types.map((value) => (
         <FilterChip
           key={`type:${value}`}
@@ -214,38 +237,52 @@ export function TaskFilterSections({
   facets,
   onToggleStatus,
   onToggleTrigger,
+  onToggleRetryable,
 }: {
   filters: TaskCenterFilters;
   facets?: TaskCenterFacets;
   onToggleStatus: (status: TaskStatusKey) => void;
   onToggleTrigger: (trigger: TaskTriggerKey) => void;
+  onToggleRetryable: () => void;
 }) {
   return (
-    <div className="grid gap-5 sm:grid-cols-2">
-      <FilterSection title="任务状态">
-        {TASK_STATUS_ORDER.map((status) => (
-          <CheckboxInput
-            className="min-h-8"
-            key={status}
-            label={`${TASK_STATUS_META[status].label}（${facets?.statuses?.[status] ?? 0}）`}
-            onChange={() => onToggleStatus(status)}
-            size="sm"
-            value={filters.statuses.includes(status)}
-          />
-        ))}
+    <div className="flex flex-col gap-5">
+      <FilterSection title="快捷筛选">
+        <CheckboxInput
+          className="min-h-8"
+          description="仅显示失败、部分完成或已取消的任务"
+          label={`可重试（${facets?.retryable ?? 0}）`}
+          onChange={onToggleRetryable}
+          size="sm"
+          value={filters.retryable}
+        />
       </FilterSection>
-      <FilterSection title="触发来源">
-        {TASK_TRIGGER_ORDER.map((trigger) => (
-          <CheckboxInput
-            className="min-h-8"
-            key={trigger}
-            label={`${TASK_TRIGGER_LABEL[trigger]}（${facets?.triggers?.[trigger] ?? 0}）`}
-            onChange={() => onToggleTrigger(trigger)}
-            size="sm"
-            value={filters.triggers.includes(trigger)}
-          />
-        ))}
-      </FilterSection>
+      <div className="grid gap-5 sm:grid-cols-2">
+        <FilterSection title="任务状态">
+          {TASK_STATUS_ORDER.map((status) => (
+            <CheckboxInput
+              className="min-h-8"
+              key={status}
+              label={`${TASK_STATUS_META[status].label}（${facets?.statuses?.[status] ?? 0}）`}
+              onChange={() => onToggleStatus(status)}
+              size="sm"
+              value={filters.statuses.includes(status)}
+            />
+          ))}
+        </FilterSection>
+        <FilterSection title="触发来源">
+          {TASK_TRIGGER_ORDER.map((trigger) => (
+            <CheckboxInput
+              className="min-h-8"
+              key={trigger}
+              label={`${TASK_TRIGGER_LABEL[trigger]}（${facets?.triggers?.[trigger] ?? 0}）`}
+              onChange={() => onToggleTrigger(trigger)}
+              size="sm"
+              value={filters.triggers.includes(trigger)}
+            />
+          ))}
+        </FilterSection>
+      </div>
     </div>
   );
 }

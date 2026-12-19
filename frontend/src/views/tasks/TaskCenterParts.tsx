@@ -12,6 +12,7 @@ import { formatDateTime } from "../../utils/datetime";
 import { formatDuration, videoCoverURL } from "../../utils/format";
 import {
   taskCurrentText,
+  taskCanRetry,
   taskDisplayStatus,
   taskProgressPercent,
   taskProgressText,
@@ -27,7 +28,7 @@ import { Badge, EmptyState, ProgressBar, Spinner } from "../../ui/astryx";
 import { Button } from "../../ui/button";
 import { CoverImage } from "../../ui/cover";
 import { Icon } from "../../ui/icon";
-import { TaskActions } from "./TaskActions";
+import { TaskActions, TaskRetryButton } from "./TaskActions";
 
 type BadgeTone = "neutral" | "purple" | "success" | "warning" | "error";
 
@@ -210,61 +211,72 @@ export function TaskRow({
   selected = false,
   compact = false,
   onSelect,
+  onNotify,
 }: {
   item: TaskCenterItem;
   selected?: boolean;
   compact?: boolean;
   onSelect: (taskId: number) => void;
+  onNotify?: (message: string, kind: "success" | "error") => void;
 }) {
   const task = item.task;
   const meta = taskTypeMeta(task.type);
   const failed = taskDisplayStatus(task) === "failed";
+  const retryable = taskCanRetry(task);
+  const progressKnown = taskProgressPercent(task) !== null;
   return (
-    <Button
-      aria-pressed={selected}
+    <div
       className={cn(
-        "group h-auto min-h-12 w-full justify-start gap-2.5 rounded-[var(--radius)] border px-2.5 py-2 text-left",
+        "group flex min-h-12 w-full min-w-0 items-center gap-2.5 rounded-[var(--radius)] border px-2.5 py-2 transition-colors",
         selected
           ? "border-[var(--accent)] bg-[var(--accent-bg)]"
           : "border-[var(--border)] bg-[var(--card)] hover:border-[var(--accent)]/50",
       )}
-      onClick={() => onSelect(task.id)}
-      variant="ghost"
     >
-      <span
-        className="flex size-7 shrink-0 items-center justify-center rounded-[7px]"
-        style={{ backgroundColor: meta.background, color: meta.color }}
+      <Button
+        aria-pressed={selected}
+        className="h-auto min-h-0 min-w-0 flex-1 justify-start gap-2.5 rounded-none border-0 bg-transparent px-0 py-0 text-left hover:bg-transparent"
+        onClick={() => onSelect(task.id)}
+        variant="ghost"
       >
-        <Icon className="size-3.5" name={meta.icon} />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className={cn("min-w-0 truncate font-medium", compact ? "text-[12px]" : "text-[13px]")}>
-            {meta.taskName}
-          </span>
-          <TaskStatusBadge task={task} />
-        </span>
         <span
-          className={cn(
-            "truncate text-[11px] leading-4",
-            failed ? "text-[var(--danger)]" : "text-[var(--muted)]",
-          )}
+          className="flex size-7 shrink-0 items-center justify-center rounded-[7px]"
+          style={{ backgroundColor: meta.background, color: meta.color }}
         >
-          {taskCurrentText(task)}
+          <Icon className="size-3.5" name={meta.icon} />
         </span>
-        {compact ? null : <TaskProgressBar className="mt-1" task={task} />}
-      </span>
-      {compact ? (
-        <Icon className="size-3.5 shrink-0 text-[var(--faint)]" name="chevron-right" />
-      ) : (
-        <span className="flex w-[92px] shrink-0 flex-col items-end gap-1">
-          <span className="text-[11px] tabular-nums text-[var(--muted)]">
-            {taskProgressText(task)}
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className={cn("min-w-0 truncate font-medium", compact ? "text-[12px]" : "text-[13px]")}>
+              {meta.taskName}
+            </span>
+            <TaskStatusBadge task={task} />
           </span>
-          <TaskProgressBar className="w-full" task={task} />
+          <span
+            className={cn(
+              "truncate text-[11px] leading-4",
+              failed ? "text-[var(--danger)]" : "text-[var(--muted)]",
+            )}
+          >
+            {taskCurrentText(task)}
+          </span>
+          {compact ? null : <TaskProgressBar className="mt-1" task={task} />}
         </span>
-      )}
-    </Button>
+        {compact ? (
+          retryable ? null : (
+            <Icon className="size-3.5 shrink-0 text-[var(--faint)]" name="chevron-right" />
+          )
+        ) : retryable && !progressKnown ? null : (
+          <span className="flex w-[92px] shrink-0 flex-col items-end gap-1">
+            <span className="text-[11px] tabular-nums text-[var(--muted)]">
+              {taskProgressText(task)}
+            </span>
+            <TaskProgressBar className="w-full" task={task} />
+          </span>
+        )}
+      </Button>
+      {retryable ? <TaskRetryButton onNotify={onNotify} task={task} /> : null}
+    </div>
   );
 }
 

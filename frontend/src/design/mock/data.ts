@@ -565,6 +565,27 @@ export const TASK_CENTER_ITEMS: TaskCenterItem[] = [
   },
   {
     task: mockTask({
+      id: 103,
+      type: "scrape",
+      title: "刮削影片信息",
+      videoId: VIDEOS[1].id,
+      subjectKind: "video",
+      subjectId: String(VIDEOS[1].id),
+      subjectTitle: VIDEOS[1].javTitleZh,
+      state: "finished",
+      outcome: "failed",
+      errorCode: "network",
+      error: "网络超时 · 已达最大重试次数",
+      progress: { done: 1, total: 3, failed: 1, unit: "步", current: "网络超时 · 已达最大重试次数" },
+      attempts: 4,
+      maxAttempts: 4,
+      updatedAt: NOW - 8 * MIN,
+      trigger: "manual",
+    }),
+    video: VIDEOS[1],
+  },
+  {
+    task: mockTask({
       id: 105,
       type: "actor_fill",
       title: "补全演员资料",
@@ -577,17 +598,43 @@ export const TASK_CENTER_ITEMS: TaskCenterItem[] = [
       updatedAt: NOW - 12 * MIN,
     }),
   },
+  {
+    task: mockTask({
+      id: 106,
+      type: "actor_fill",
+      title: "补全演员资料",
+      subjectKind: "actor",
+      subjectId: "水野あかり",
+      subjectTitle: "水野あかり",
+      state: "finished",
+      outcome: "partial",
+      progress: { done: 2, total: 5, failed: 1, unit: "位", current: "部分完成，可重试剩余内容" },
+      attempts: 1,
+      maxAttempts: 3,
+      updatedAt: NOW - 18 * MIN,
+    }),
+  },
 ];
 
 export const TASK_CENTER_PAGE = {
   items: TASK_CENTER_ITEMS,
   total: TASK_CENTER_ITEMS.length,
   facets: {
-    types: { scrape: 1, title_translation: 1, actor_fill: 1 },
-    states: { queued: 1, running: 1, paused: 1, cancelling: 0, finished: 0 },
-    outcomes: { succeeded: 0, failed: 0 },
-    triggers: { manual: 1, rule: 1, watcher: 1 },
-    statuses: { queued: 1, running: 1, paused: 1, succeeded: 0, failed: 0 },
+    types: { scrape: 2, title_translation: 1, actor_fill: 2 },
+    states: { queued: 1, running: 1, paused: 1, cancelling: 0, finished: 2 },
+    outcomes: { succeeded: 0, failed: 1, partial: 1 },
+    triggers: { manual: 2, rule: 1, watcher: 1 },
+    statuses: {
+      queued: 1,
+      running: 1,
+      paused: 1,
+      cancelling: 0,
+      succeeded: 0,
+      partial: 1,
+      failed: 1,
+      cancelled: 0,
+    },
+    retryable: 2,
   },
 } as unknown as TaskCenterPage;
 

@@ -25,6 +25,7 @@ export interface TaskCenterFilters {
   types: TaskTypeKey[];
   statuses: TaskStatusKey[];
   triggers: TaskTriggerKey[];
+  retryable: boolean;
   sort: TaskSortKey;
 }
 
@@ -33,6 +34,7 @@ export const EMPTY_TASK_FILTERS: TaskCenterFilters = {
   types: [],
   statuses: [],
   triggers: [],
+  retryable: false,
   sort: "updated_desc",
 };
 
@@ -178,8 +180,9 @@ export function taskCanCancel(task: TaskRecord): boolean {
 export function taskCanRetry(task: TaskRecord): boolean {
   return (
     task.state === "finished" &&
-    task.outcome !== "succeeded" &&
-    task.outcome !== undefined
+    task.outcome !== undefined &&
+    task.outcome !== "" &&
+    task.outcome !== "succeeded"
   );
 }
 
@@ -229,6 +232,7 @@ export function buildTaskQuery(
     types: filters.types.length ? filters.types : undefined,
     statuses: filters.statuses.length ? filters.statuses : undefined,
     triggers: filters.triggers.length ? filters.triggers : undefined,
+    retryable: filters.retryable || undefined,
     sort: filters.sort,
     limit,
     offset,
@@ -240,6 +244,7 @@ export function taskFilterCount(filters: TaskCenterFilters): number {
     filters.types.length +
     filters.statuses.length +
     filters.triggers.length +
+    (filters.retryable ? 1 : 0) +
     (filters.keyword.trim() ? 1 : 0)
   );
 }

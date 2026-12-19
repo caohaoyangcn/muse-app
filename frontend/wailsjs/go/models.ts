@@ -120,6 +120,7 @@ export namespace api {
 	    outcomes: Record<string, number>;
 	    triggers: Record<string, number>;
 	    statuses: Record<string, number>;
+	    retryable: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new TaskCenterFacets(source);
@@ -132,6 +133,7 @@ export namespace api {
 	        this.outcomes = source["outcomes"];
 	        this.triggers = source["triggers"];
 	        this.statuses = source["statuses"];
+	        this.retryable = source["retryable"];
 	    }
 	}
 	export class TaskCenterItem {
@@ -919,6 +921,7 @@ export namespace tasks {
 	    outcomes?: string[];
 	    triggers?: string[];
 	    statuses?: string[];
+	    retryable?: boolean;
 	    videoIds?: number[];
 	    keyword?: string;
 	    sort?: string;
@@ -936,6 +939,7 @@ export namespace tasks {
 	        this.outcomes = source["outcomes"];
 	        this.triggers = source["triggers"];
 	        this.statuses = source["statuses"];
+	        this.retryable = source["retryable"];
 	        this.videoIds = source["videoIds"];
 	        this.keyword = source["keyword"];
 	        this.sort = source["sort"];

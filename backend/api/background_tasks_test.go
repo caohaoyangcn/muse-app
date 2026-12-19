@@ -198,6 +198,51 @@ func TestTaskDisplayStatusMapsControlPlaneAndOutcome(t *testing.T) {
 	}
 }
 
+func TestTaskCanRetryMatchesTerminalNonSuccessOutcomes(t *testing.T) {
+	cases := []struct {
+		name string
+		task tasks.Task
+		want bool
+	}{
+		{name: "queued", task: tasks.Task{State: tasks.StateQueued}, want: false},
+		{name: "running", task: tasks.Task{State: tasks.StateRunning}, want: false},
+		{name: "paused", task: tasks.Task{State: tasks.StatePaused}, want: false},
+		{name: "cancelling", task: tasks.Task{State: tasks.StateCancelling}, want: false},
+		{
+			name: "finished without outcome",
+			task: tasks.Task{State: tasks.StateFinished},
+			want: false,
+		},
+		{
+			name: "succeeded",
+			task: tasks.Task{State: tasks.StateFinished, Outcome: tasks.OutcomeSucceeded},
+			want: false,
+		},
+		{
+			name: "partial",
+			task: tasks.Task{State: tasks.StateFinished, Outcome: tasks.OutcomePartial},
+			want: true,
+		},
+		{
+			name: "failed",
+			task: tasks.Task{State: tasks.StateFinished, Outcome: tasks.OutcomeFailed},
+			want: true,
+		},
+		{
+			name: "cancelled",
+			task: tasks.Task{State: tasks.StateFinished, Outcome: tasks.OutcomeCancelled},
+			want: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := taskCanRetry(tc.task); got != tc.want {
+				t.Fatalf("taskCanRetry(%+v) = %v, want %v", tc.task, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestQueryTasksFiltersCompositeStatusWithUnfilteredFacets(t *testing.T) {
 	lib, _, _, _, videoID := newBackgroundLibrary(t)
 	if _, _, err := lib.queueScrapeTask(videoID, false, tasks.TriggerManual); err != nil {
@@ -230,6 +275,49 @@ func TestQueryTasksFiltersCompositeStatusWithUnfilteredFacets(t *testing.T) {
 	if page.Facets.Types[string(tasks.TypeScrape)] != 1 ||
 		page.Facets.Types[string(tasks.TypeTitleTranslation)] != 1 {
 		t.Fatalf("type facets = %+v, want unfiltered counts", page.Facets.Types)
+	}
+}
+
+func TestQueryTasksFiltersRetryableWithUnfilteredFacet(t *testing.T) {
+	lib, _, _, _, videoID := newBackgroundLibrary(t)
+	if _, _, err := lib.queueScrapeTask(videoID, false, tasks.TriggerManual); err != nil {
+		t.Fatal(err)
+	}
+	cancelled, _, err := lib.queueTitleTranslationTask(videoID, tasks.TriggerRule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.CancelTask(cancelled.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := lib.QueryTasks(tasks.Query{Retryable: true, Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 1 || len(page.Items) != 1 {
+		t.Fatalf("filtered page = %+v, want only the cancelled task", page)
+	}
+	if page.Items[0].Task.ID != cancelled.ID || page.Items[0].Task.Outcome != tasks.OutcomeCancelled {
+		t.Fatalf("filtered item = %+v, want cancelled task %d", page.Items[0], cancelled.ID)
+	}
+	if page.Facets.Retryable != 1 {
+		t.Fatalf("retryable facet = %d, want 1", page.Facets.Retryable)
+	}
+	if page.Facets.Statuses["queued"] != 1 || page.Facets.Statuses["cancelled"] != 1 {
+		t.Fatalf("facets = %+v, want unfiltered queued and cancelled counts", page.Facets)
+	}
+
+	intersected, err := lib.QueryTasks(tasks.Query{
+		Statuses:  []string{"queued"},
+		Retryable: true,
+		Limit:     100,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if intersected.Total != 0 {
+		t.Fatalf("intersected page = %+v, want no queued retryable task", intersected)
 	}
 }
 
