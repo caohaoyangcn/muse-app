@@ -11,7 +11,6 @@
 // (media URLs, `getVideo`) or platform-specific playback bookkeeping.
 import type {
   ActorSummary,
-  BackgroundTasks,
   ContentDuplicateGroup,
   ContentScanStatus,
   Highlight,
@@ -21,6 +20,10 @@ import type {
   JavTask,
   JavTaskOverview,
   SimilarVideo,
+  TaskCenterDetail,
+  TaskCenterPage,
+  TaskQuery,
+  TaskRecord,
   TrashSnapshot,
   Video,
 } from "../types";
@@ -177,9 +180,47 @@ export function listJavTasks(): Promise<JavTaskOverview[]> {
   return request<JavTaskOverview[]>(`${API}/jav/tasks`);
 }
 
-/** 后台任务看板：刮削、片名翻译、内容扫描等任务的只读进度快照。 */
-export function backgroundTasks(): Promise<BackgroundTasks> {
-  return request<BackgroundTasks>(`${API}/tasks`);
+function taskQueryString(query: TaskQuery): string {
+  const params = new URLSearchParams();
+  const addAll = (key: string, values?: string[]) => {
+    for (const value of values ?? []) params.append(key, value);
+  };
+  addAll("type", query.types);
+  addAll("state", query.states);
+  addAll("outcome", query.outcomes);
+  addAll("trigger", query.triggers);
+  addAll("status", query.statuses);
+  for (const id of query.videoIds ?? []) params.append("videoId", String(id));
+  if (query.keyword) params.set("keyword", query.keyword);
+  if (query.sort) params.set("sort", query.sort);
+  if (query.limit) params.set("limit", String(query.limit));
+  if (query.offset) params.set("offset", String(query.offset));
+  const raw = params.toString();
+  return raw ? `?${raw}` : "";
+}
+
+export function queryTasks(query: TaskQuery): Promise<TaskCenterPage> {
+  return request<TaskCenterPage>(`${API}/tasks${taskQueryString(query)}`);
+}
+
+export function taskDetail(id: number): Promise<TaskCenterDetail> {
+  return request<TaskCenterDetail>(`${API}/tasks/${id}`);
+}
+
+export function pauseTask(id: number): Promise<void> {
+  return jsonRequest<void>(`${API}/tasks/${id}/pause`, "POST");
+}
+
+export function resumeTask(id: number): Promise<void> {
+  return jsonRequest<void>(`${API}/tasks/${id}/resume`, "POST");
+}
+
+export function cancelTask(id: number): Promise<void> {
+  return jsonRequest<void>(`${API}/tasks/${id}/cancel`, "POST");
+}
+
+export function retryTask(id: number): Promise<TaskRecord> {
+  return jsonRequest<TaskRecord>(`${API}/tasks/${id}/retry`, "POST");
 }
 
 export function listActors(): Promise<ActorSummary[]> {

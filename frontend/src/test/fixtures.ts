@@ -1,4 +1,4 @@
-import type { Highlight, HighlightItem, HighlightPreview, Video } from "../types";
+import type { Highlight, HighlightItem, HighlightPreview, TaskRecord, Video } from "../types";
 
 /**
  * Test fixtures for the view-model layer.
@@ -107,5 +107,24 @@ export function makeHighlightItem(
   return {
     highlight: makeHighlight({ videoId: video.id, ...highlightOverrides }),
     video,
+  };
+}
+
+/** One unified background task, queued by default. */
+export function makeTask(overrides: Partial<TaskRecord> = {}): TaskRecord {
+  return {
+    id: 1,
+    type: "scrape",
+    title: "刮削影片信息",
+    trigger: "manual",
+    priority: 0,
+    executor: "scrape",
+    state: "queued",
+    progress: { done: 0, total: 0, failed: 0 },
+    attempts: 0,
+    maxAttempts: 4,
+    createdAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_000_000,
+    ...overrides,
   };
 }

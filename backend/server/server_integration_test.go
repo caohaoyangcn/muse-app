@@ -19,7 +19,9 @@ import (
 	"time"
 
 	"muse-app/backend/api"
+	"muse-app/backend/database"
 	"muse-app/backend/jav"
+	"muse-app/backend/taskexec"
 	"muse-app/backend/tasks"
 	"muse-app/backend/video"
 )
@@ -263,6 +265,31 @@ func (r *stubVideoRepo) ListVideoIDs() ([]int64, error) {
 	return ids, nil
 }
 
+func attachVideoTaskManager(
+	t *testing.T,
+	lib *api.Library,
+	svc *video.Service,
+	dir string,
+	log *slog.Logger,
+) {
+	t.Helper()
+	db, _, err := database.Open(dir)
+	if err != nil {
+		t.Fatalf("open task database: %v", err)
+	}
+	manager := tasks.NewManager(tasks.NewSQLiteStore(db), log)
+	if err := taskexec.RegisterAll(manager, svc, nil); err != nil {
+		_ = db.Close()
+		t.Fatalf("register task executors: %v", err)
+	}
+	lib.SetTaskManager(manager)
+	manager.Start()
+	t.Cleanup(func() {
+		manager.Close()
+		_ = db.Close()
+	})
+}
+
 func newTestServer(t *testing.T) (*Server, string /*dataDir*/, string /*base url*/) {
 	t.Helper()
 	dir := t.TempDir()
@@ -286,9 +313,11 @@ func newTestServer(t *testing.T) (*Server, string /*dataDir*/, string /*base url
 	// Wire the map used by Get() to the slice element the test relies on.
 	repo.byID[1] = &repo.all[0]
 	svc := video.NewService(repo, nil, dir, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
-	lib := api.New(svc, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	lib := api.New(svc, log)
+	attachVideoTaskManager(t, lib, svc, dir, log)
 
-	srv := New(lib, dir, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	srv := New(lib, dir, log)
 	listenLoopback(srv)
 	info, err := srv.Start(0) // free port
 	if err != nil {
@@ -897,6 +926,18 @@ func (r *stubJavRepo) ListCodes() (map[int64]string, error) {
 	}
 	return codes, nil
 }
+func (r *stubJavRepo) ListDetails() (map[int64]jav.Detail, error) {
+	details := make(map[int64]jav.Detail)
+	for id, detail := range r.details {
+		if detail != nil {
+			details[id] = *detail
+		}
+	}
+	if r.detail != nil {
+		details[r.detail.VideoID] = *r.detail
+	}
+	return details, nil
+}
 func (r *stubJavRepo) PrepareTask(int64, bool) error { return nil }
 func (r *stubJavRepo) ClaimTask(int64, string, int64, int64) (*jav.Task, bool, error) {
 	return nil, false, nil
@@ -948,6 +989,16 @@ func newJavTestServer(t *testing.T, repo *stubJavRepo) string {
 	javSvc := jav.NewService(repo, vrepo, nil, filepath.Join(dir, "covers", "jav"), nil, log, 1)
 	t.Cleanup(javSvc.Close)
 	lib.SetJavService(javSvc)
+	db, _, err := database.Open(dir)
+	if err != nil {
+		t.Fatalf("open task database: %v", err)
+	}
+	manager := tasks.NewManager(tasks.NewSQLiteStore(db), log)
+	lib.SetTaskManager(manager)
+	t.Cleanup(func() {
+		manager.Close()
+		_ = db.Close()
+	})
 
 	srv := New(lib, dir, log)
 	listenLoopback(srv)
@@ -1119,11 +1170,10 @@ func TestAPIJavTasks(t *testing.T) {
 	}
 }
 
-// The 后台任务 dashboard endpoint is read-only and must answer a JSON object
-// even when nothing is running, so the phone can render an empty screen.
-func TestAPIBackgroundTasks(t *testing.T) {
-	repo := &stubJavRepo{task: &jav.Task{ID: 5, VideoID: 1, Status: jav.StatusQueued}}
-	base := newJavTestServer(t, repo)
+// The unified task center must answer a complete empty page even when no task
+// has been recorded, and accept the same filters the mobile client sends.
+func TestAPITasksCenter(t *testing.T) {
+	base := newJavTestServer(t, &stubJavRepo{})
 
 	res, err := http.Get(base + "/api/tasks")
 	if err != nil {
@@ -1133,25 +1183,33 @@ func TestAPIBackgroundTasks(t *testing.T) {
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", res.StatusCode)
 	}
-	var snapshot tasks.Snapshot
-	if err := json.NewDecoder(res.Body).Decode(&snapshot); err != nil {
+	var page api.TaskCenterPage
+	if err := json.NewDecoder(res.Body).Decode(&page); err != nil {
 		t.Fatal(err)
 	}
-	if snapshot.Tasks == nil {
-		t.Fatal("tasks = nil, want an array")
+	if page.Items == nil || page.Total != 0 {
+		t.Fatalf("page = %+v, want an empty page with an items array", page)
 	}
-	found := false
-	for _, task := range snapshot.Tasks {
-		if task.ID != "scrape" {
-			continue
-		}
-		found = true
-		if task.State != tasks.StateRunning || task.Message == "" {
-			t.Errorf("scrape row = %+v, want a running queue with a breakdown", task)
-		}
+	if page.Facets.Types == nil || page.Facets.Statuses == nil || page.Facets.Triggers == nil {
+		t.Fatalf("facets = %+v, want initialized maps", page.Facets)
 	}
-	if !found {
-		t.Fatalf("snapshot = %+v, want a scrape row", snapshot)
+
+	res, err = http.Get(base + "/api/tasks?status=cancelled,running&type=scrape&trigger=manual&videoId=1&sort=failed&limit=20&offset=0&keyword=sample")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("filtered status = %d, want 200", res.StatusCode)
+	}
+
+	res, err = http.Get(base + "/api/tasks?videoId=0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid videoId status = %d, want 400", res.StatusCode)
 	}
 }
 
@@ -1300,6 +1358,7 @@ func newContentDedupServer(t *testing.T) string {
 	svc.SetFingerprinter(fp)
 
 	lib := api.New(svc, log)
+	attachVideoTaskManager(t, lib, svc, dir, log)
 	srv := New(lib, dir, log)
 	listenLoopback(srv)
 	info, err := srv.Start(0)

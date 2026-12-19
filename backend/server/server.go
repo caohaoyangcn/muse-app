@@ -20,6 +20,7 @@ import (
 	"muse-app/backend/jav"
 	"muse-app/backend/platform"
 	"muse-app/backend/streaming"
+	"muse-app/backend/tasks"
 	"muse-app/backend/video"
 )
 
@@ -292,9 +293,14 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/highlights", s.handleListHighlights)
 	mux.HandleFunc("GET /api/videos/{id}/highlights", s.handleVideoHighlights)
 	mux.HandleFunc("GET /api/jav/tasks", s.handleJavTasks)
-	// 后台任务 dashboard: read-only aggregation of the tasks that own progress
-	// state. The phone polls it while something is running.
-	mux.HandleFunc("GET /api/tasks", s.handleBackgroundTasks)
+	// Unified task center: filtered/paginated reads, detail history and the
+	// same lifecycle commands the desktop uses.
+	mux.HandleFunc("GET /api/tasks", s.handleTasks)
+	mux.HandleFunc("GET /api/tasks/{id}", s.handleTaskDetail)
+	mux.HandleFunc("POST /api/tasks/{id}/pause", s.handlePauseTask)
+	mux.HandleFunc("POST /api/tasks/{id}/resume", s.handleResumeTask)
+	mux.HandleFunc("POST /api/tasks/{id}/cancel", s.handleCancelTask)
+	mux.HandleFunc("POST /api/tasks/{id}/retry", s.handleRetryTask)
 	mux.HandleFunc("GET /api/jav/duplicates", s.handleJavDuplicates)
 	mux.HandleFunc("GET /api/duplicates/content", s.handleContentDuplicates)
 	mux.HandleFunc("GET /api/duplicates/content/scan", s.handleContentScanStatus)
@@ -459,10 +465,161 @@ func (s *Server) handleJavTasks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, overviews)
 }
 
-// handleBackgroundTasks returns the read-only 后台任务 snapshot. The dashboard
-// owns no actions: stopping or starting a task stays where that task lives.
-func (s *Server) handleBackgroundTasks(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, s.lib.BackgroundTasks())
+func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
+	query, err := parseTaskQuery(r)
+	if err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	page, err := s.lib.QueryTasks(query)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, "无法读取任务")
+		return
+	}
+	writeJSON(w, page)
+}
+
+func (s *Server) handleTaskDetail(w http.ResponseWriter, r *http.Request) {
+	id, ok := taskID(w, r)
+	if !ok {
+		return
+	}
+	detail, err := s.lib.TaskDetail(id)
+	if errors.Is(err, tasks.ErrNotFound) {
+		httpError(w, http.StatusNotFound, "任务不存在")
+		return
+	}
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, "无法读取任务详情")
+		return
+	}
+	writeJSON(w, detail)
+}
+
+func (s *Server) handlePauseTask(w http.ResponseWriter, r *http.Request) {
+	id, ok := taskID(w, r)
+	if !ok {
+		return
+	}
+	if err := s.lib.PauseTask(id); err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleResumeTask(w http.ResponseWriter, r *http.Request) {
+	id, ok := taskID(w, r)
+	if !ok {
+		return
+	}
+	if err := s.lib.ResumeTask(id); err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleCancelTask(w http.ResponseWriter, r *http.Request) {
+	id, ok := taskID(w, r)
+	if !ok {
+		return
+	}
+	if err := s.lib.CancelTask(id); err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleRetryTask(w http.ResponseWriter, r *http.Request) {
+	id, ok := taskID(w, r)
+	if !ok {
+		return
+	}
+	task, err := s.lib.RetryTask(id)
+	if errors.Is(err, tasks.ErrNotFound) {
+		httpError(w, http.StatusNotFound, "任务不存在")
+		return
+	}
+	if err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, task)
+}
+
+func taskID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		httpError(w, http.StatusBadRequest, "无效的任务 ID")
+		return 0, false
+	}
+	return id, true
+}
+
+func parseTaskQuery(r *http.Request) (tasks.Query, error) {
+	q := r.URL.Query()
+	out := tasks.Query{
+		Keyword: q.Get("keyword"),
+		Sort:    q.Get("sort"),
+	}
+	out.Statuses = splitQueryList(q["status"])
+	for _, raw := range splitQueryList(q["videoId"]) {
+		value, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || value <= 0 {
+			return tasks.Query{}, fmt.Errorf("videoId 必须是正整数")
+		}
+		out.VideoIDs = append(out.VideoIDs, value)
+	}
+	for _, key := range []string{"type", "state", "outcome", "trigger"} {
+		values := splitQueryList(q[key])
+		switch key {
+		case "type":
+			for _, value := range values {
+				out.Types = append(out.Types, tasks.Type(value))
+			}
+		case "state":
+			for _, value := range values {
+				out.States = append(out.States, tasks.State(value))
+			}
+		case "outcome":
+			for _, value := range values {
+				out.Outcomes = append(out.Outcomes, tasks.Outcome(value))
+			}
+		case "trigger":
+			for _, value := range values {
+				out.Triggers = append(out.Triggers, tasks.Trigger(value))
+			}
+		}
+	}
+	if raw := strings.TrimSpace(q.Get("limit")); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value <= 0 {
+			return tasks.Query{}, fmt.Errorf("limit 必须是正整数")
+		}
+		out.Limit = value
+	}
+	if raw := strings.TrimSpace(q.Get("offset")); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 0 {
+			return tasks.Query{}, fmt.Errorf("offset 必须是非负整数")
+		}
+		out.Offset = value
+	}
+	return out, nil
+}
+
+func splitQueryList(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, raw := range values {
+		for _, value := range strings.Split(raw, ",") {
+			if trimmed := strings.TrimSpace(value); trimmed != "" {
+				out = append(out, trimmed)
+			}
+		}
+	}
+	return out
 }
 
 // handleJavDuplicates returns the recognized works (番号) the library holds more

@@ -3,11 +3,11 @@
 import {jav} from '../models';
 import {video} from '../models';
 import {watch} from '../models';
-import {tasks} from '../models';
 import {cloud} from '../models';
 import {context} from '../models';
 import {main} from '../models';
 import {api} from '../models';
+import {tasks} from '../models';
 import {server} from '../models';
 import {settings} from '../models';
 
@@ -29,9 +29,9 @@ export function AddWatchDir(arg1:string):Promise<watch.WatchedDir>;
 
 export function ArchiveCloudConnection(arg1:number):Promise<number>;
 
-export function BackgroundTasks():Promise<tasks.Snapshot>;
-
 export function BrowseCloud(arg1:number,arg2:string):Promise<Array<cloud.Entry>>;
+
+export function CancelTask(arg1:number):Promise<void>;
 
 export function CheckJavCodes(arg1:Array<string>):Promise<Array<jav.JavCodeCheck>>;
 
@@ -127,6 +127,8 @@ export function OpenContainingFolder(arg1:number):Promise<void>;
 
 export function OpenVideo(arg1:number):Promise<void>;
 
+export function PauseTask(arg1:number):Promise<void>;
+
 export function PickVideoFiles():Promise<Array<string>>;
 
 export function PickWatchDir():Promise<string>;
@@ -134,6 +136,8 @@ export function PickWatchDir():Promise<string>;
 export function PreviewVideoHighlight(arg1:number,arg2:number,arg3:number):Promise<video.HighlightPreview>;
 
 export function PurgeExpiredTrash():Promise<number>;
+
+export function QueryTasks(arg1:tasks.Query):Promise<api.TaskCenterPage>;
 
 export function RefreshStatus(arg1:number):Promise<video.Video>;
 
@@ -149,7 +153,11 @@ export function ResetVideoCover(arg1:number):Promise<video.Video>;
 
 export function RestoreVideo(arg1:number):Promise<void>;
 
+export function ResumeTask(arg1:number):Promise<void>;
+
 export function RetranslateAllTitles():Promise<number>;
+
+export function RetryTask(arg1:number):Promise<tasks.Task>;
 
 export function RetryVideoHighlight(arg1:number,arg2:number):Promise<void>;
 
@@ -208,6 +216,8 @@ export function StartActorFill():Promise<number>;
 export function StartServer(arg1:number):Promise<server.StartInfo>;
 
 export function StopServer():Promise<void>;
+
+export function TaskDetail(arg1:number):Promise<api.TaskCenterDetail>;
 
 export function TestCloudConnection(arg1:cloud.ConnectionInput):Promise<cloud.TestResult>;
 

@@ -25,7 +25,12 @@ export const httpClient: MuseClient = {
   videoJav: (id) => http.javDetail(id),
   videoJavTask: (id) => http.javTask(id),
   listJavTaskOverviews: () => http.listJavTasks(),
-  backgroundTasks: () => http.backgroundTasks(),
+  queryTasks: (query) => http.queryTasks(query),
+  taskDetail: (id) => http.taskDetail(id),
+  pauseTask: (id) => http.pauseTask(id),
+  resumeTask: (id) => http.resumeTask(id),
+  cancelTask: (id) => http.cancelTask(id),
+  retryTask: (id) => http.retryTask(id),
 
   listJavDuplicates: (includeIgnored) => http.listJavDuplicates(includeIgnored),
   listContentDuplicates: (includeIgnored) => http.listContentDuplicates(includeIgnored),

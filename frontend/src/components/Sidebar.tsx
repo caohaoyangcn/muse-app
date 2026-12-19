@@ -126,10 +126,10 @@ export default function Sidebar({ filter, totalCount, actorCount, footNote, onSe
         <NavRow
           icon="list-checks"
           label="任务"
-          active={filter.kind === "tasks" || filter.kind === "scrapeTasks"}
+          active={filter.kind === "tasks"}
           dataTour="tasks"
           onClick={() => onSelect({ kind: "tasks" })}
-          title="刮削队列与后台任务"
+          title="统一查看所有后台任务"
         />
         <NavRow
           icon="duplicate"

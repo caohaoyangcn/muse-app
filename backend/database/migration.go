@@ -8,7 +8,7 @@ import (
 // currentSchemaVersion is the highest applied schema version. It is tracked in
 // PRAGMA user_version. Bump it whenever a migration adds a column/table that
 // requires (or could benefit from) re-extracting data for pre-existing rows.
-const currentSchemaVersion = 31
+const currentSchemaVersion = 32
 
 // RequiredSchemaVersion is the schema version this build reads and writes.
 func RequiredSchemaVersion() int { return currentSchemaVersion }
@@ -545,6 +545,16 @@ func Migrate(db *sql.DB) (MigrationResult, error) {
 		version = 31
 	}
 
+	if version < 32 {
+		// v32 adds the unified background-task kernel. History from the first
+		// per-domain queues is deliberately not imported: the product contract
+		// starts with an empty task center and only new work enters this model.
+		if _, err := db.Exec(schemaV32); err != nil {
+			return res, fmt.Errorf("migrate database v32 tasks: %w", err)
+		}
+		version = 32
+	}
+
 	res.SchemaVersion = version
 	if err := setUserVersion(db, version); err != nil {
 		return res, err
@@ -702,6 +712,94 @@ CREATE TABLE IF NOT EXISTS video_highlights (
 );
 CREATE INDEX IF NOT EXISTS idx_video_highlights_video ON video_highlights(video_id);
 CREATE INDEX IF NOT EXISTS idx_video_highlights_status ON video_highlights(status);
+`
+
+// schemaV32 is the unified background-task kernel. A task is one user- or
+// system-initiated unit of work, an attempt is one executor lease over that
+// task, and a work item is the optional retryable unit inside an attempt.
+//
+// The domain row remains the source of truth for its result; these tables own
+// only control-plane state (queueing, leases, progress, retry and history).
+// Subject identifiers are stored as text so a task can point at a favorite, an
+// actor name or the library without introducing cross-domain foreign keys.
+const schemaV32 = `
+CREATE TABLE IF NOT EXISTS tasks (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    type            TEXT NOT NULL,
+    title           TEXT NOT NULL,
+    description     TEXT NOT NULL DEFAULT '',
+    subject_kind    TEXT NOT NULL DEFAULT '',
+    subject_id      TEXT NOT NULL DEFAULT '',
+    subject_title   TEXT NOT NULL DEFAULT '',
+    video_id        INTEGER NOT NULL DEFAULT 0,
+    trigger         TEXT NOT NULL DEFAULT 'manual',
+    priority        INTEGER NOT NULL DEFAULT 50,
+    executor        TEXT NOT NULL DEFAULT '',
+    state           TEXT NOT NULL DEFAULT 'queued'
+                    CHECK (state IN ('queued','running','paused','cancelling','finished')),
+    outcome         TEXT NOT NULL DEFAULT ''
+                    CHECK (outcome IN ('','succeeded','partial','failed','cancelled')),
+    progress_done   INTEGER NOT NULL DEFAULT 0,
+    progress_total  INTEGER NOT NULL DEFAULT 0,
+    progress_failed INTEGER NOT NULL DEFAULT 0,
+    progress_unit   TEXT NOT NULL DEFAULT '',
+    current_step    TEXT NOT NULL DEFAULT '',
+    message         TEXT NOT NULL DEFAULT '',
+    error_code      TEXT NOT NULL DEFAULT '',
+    error           TEXT NOT NULL DEFAULT '',
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    max_attempts    INTEGER NOT NULL DEFAULT 3,
+    worker_token    TEXT NOT NULL DEFAULT '',
+    lease_until     INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at INTEGER NOT NULL DEFAULT 0,
+    started_at      INTEGER NOT NULL DEFAULT 0,
+    finished_at     INTEGER NOT NULL DEFAULT 0,
+    created_at      INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL,
+    batch_id        TEXT NOT NULL DEFAULT '',
+    retry_of        INTEGER NOT NULL DEFAULT 0,
+    dedupe_key      TEXT NOT NULL DEFAULT '',
+    payload         TEXT NOT NULL DEFAULT '{}',
+    version         INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_queue ON tasks(type, state, next_attempt_at, priority DESC, created_at);
+CREATE INDEX IF NOT EXISTS idx_tasks_video ON tasks(video_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tasks_state ON tasks(state, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tasks_updated ON tasks(updated_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_tasks_batch ON tasks(batch_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_dedupe ON tasks(dedupe_key, state);
+
+CREATE TABLE IF NOT EXISTS task_attempts (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id      INTEGER NOT NULL,
+    number       INTEGER NOT NULL,
+    worker_token TEXT NOT NULL DEFAULT '',
+    state        TEXT NOT NULL DEFAULT 'running'
+                 CHECK (state IN ('running','succeeded','partial','failed','retryable','interrupted','cancelled')),
+    error_code   TEXT NOT NULL DEFAULT '',
+    error        TEXT NOT NULL DEFAULT '',
+    message      TEXT NOT NULL DEFAULT '',
+    started_at   INTEGER NOT NULL,
+    finished_at  INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_task_attempts_task ON task_attempts(task_id, number DESC);
+
+CREATE TABLE IF NOT EXISTS task_work_items (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id      INTEGER NOT NULL,
+    attempt_id   INTEGER NOT NULL,
+    item_key     TEXT NOT NULL,
+    state        TEXT NOT NULL DEFAULT 'queued'
+                 CHECK (state IN ('queued','running','succeeded','failed','cancelled')),
+    attempts     INTEGER NOT NULL DEFAULT 0,
+    next_run_at  INTEGER NOT NULL DEFAULT 0,
+    result       TEXT NOT NULL DEFAULT '',
+    error        TEXT NOT NULL DEFAULT '',
+    created_at   INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL,
+    finished_at  INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_task_work_items_task ON task_work_items(task_id, id);
 `
 
 // userVersion reads PRAGMA user_version.

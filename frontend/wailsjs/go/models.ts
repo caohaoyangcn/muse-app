@@ -78,6 +78,128 @@ export namespace api {
 		    return a;
 		}
 	}
+	export class TaskCenterDetail {
+	    task: tasks.Task;
+	    video?: video.Video;
+	    attempts: tasks.Attempt[];
+	    workItems: tasks.WorkItem[];
+	
+	    static createFrom(source: any = {}) {
+	        return new TaskCenterDetail(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.task = this.convertValues(source["task"], tasks.Task);
+	        this.video = this.convertValues(source["video"], video.Video);
+	        this.attempts = this.convertValues(source["attempts"], tasks.Attempt);
+	        this.workItems = this.convertValues(source["workItems"], tasks.WorkItem);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class TaskCenterFacets {
+	    types: Record<string, number>;
+	    states: Record<string, number>;
+	    outcomes: Record<string, number>;
+	    triggers: Record<string, number>;
+	    statuses: Record<string, number>;
+	
+	    static createFrom(source: any = {}) {
+	        return new TaskCenterFacets(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.types = source["types"];
+	        this.states = source["states"];
+	        this.outcomes = source["outcomes"];
+	        this.triggers = source["triggers"];
+	        this.statuses = source["statuses"];
+	    }
+	}
+	export class TaskCenterItem {
+	    task: tasks.Task;
+	    video?: video.Video;
+	
+	    static createFrom(source: any = {}) {
+	        return new TaskCenterItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.task = this.convertValues(source["task"], tasks.Task);
+	        this.video = this.convertValues(source["video"], video.Video);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class TaskCenterPage {
+	    items: TaskCenterItem[];
+	    total: number;
+	    facets: TaskCenterFacets;
+	
+	    static createFrom(source: any = {}) {
+	        return new TaskCenterPage(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.items = this.convertValues(source["items"], TaskCenterItem);
+	        this.total = source["total"];
+	        this.facets = this.convertValues(source["facets"], TaskCenterFacets);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class TrashSnapshot {
 	    videos: video.Video[];
 	    retentionDays: number;
@@ -741,21 +863,112 @@ export namespace settings {
 
 export namespace tasks {
 	
-	export class Task {
-	    id: string;
-	    title: string;
-	    kind: string;
+	export class Attempt {
+	    id: number;
+	    taskId: number;
+	    number: number;
 	    state: string;
+	    errorCode?: string;
+	    error?: string;
+	    message?: string;
+	    startedAt: number;
+	    finishedAt?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Attempt(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.taskId = source["taskId"];
+	        this.number = source["number"];
+	        this.state = source["state"];
+	        this.errorCode = source["errorCode"];
+	        this.error = source["error"];
+	        this.message = source["message"];
+	        this.startedAt = source["startedAt"];
+	        this.finishedAt = source["finishedAt"];
+	    }
+	}
+	export class Progress {
 	    done: number;
 	    total: number;
 	    failed: number;
-	    unit: string;
+	    unit?: string;
 	    current?: string;
 	    message?: string;
-	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Progress(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.done = source["done"];
+	        this.total = source["total"];
+	        this.failed = source["failed"];
+	        this.unit = source["unit"];
+	        this.current = source["current"];
+	        this.message = source["message"];
+	    }
+	}
+	export class Query {
+	    types?: string[];
+	    states?: string[];
+	    outcomes?: string[];
+	    triggers?: string[];
+	    statuses?: string[];
+	    videoIds?: number[];
+	    keyword?: string;
+	    sort?: string;
+	    limit?: number;
+	    offset?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Query(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.types = source["types"];
+	        this.states = source["states"];
+	        this.outcomes = source["outcomes"];
+	        this.triggers = source["triggers"];
+	        this.statuses = source["statuses"];
+	        this.videoIds = source["videoIds"];
+	        this.keyword = source["keyword"];
+	        this.sort = source["sort"];
+	        this.limit = source["limit"];
+	        this.offset = source["offset"];
+	    }
+	}
+	export class Task {
+	    id: number;
+	    type: string;
+	    title: string;
+	    description?: string;
+	    subjectKind?: string;
+	    subjectId?: string;
+	    subjectTitle?: string;
+	    videoId?: number;
+	    trigger: string;
+	    priority: number;
+	    executor: string;
+	    state: string;
+	    outcome?: string;
+	    progress: Progress;
+	    attempts: number;
+	    maxAttempts: number;
+	    nextAttemptAt?: number;
 	    startedAt?: number;
-	    updatedAt?: number;
-	    detail?: string;
+	    finishedAt?: number;
+	    createdAt: number;
+	    updatedAt: number;
+	    errorCode?: string;
+	    error?: string;
+	    batchId?: string;
+	    retryOf?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Task(source);
@@ -764,31 +977,30 @@ export namespace tasks {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
+	        this.type = source["type"];
 	        this.title = source["title"];
-	        this.kind = source["kind"];
+	        this.description = source["description"];
+	        this.subjectKind = source["subjectKind"];
+	        this.subjectId = source["subjectId"];
+	        this.subjectTitle = source["subjectTitle"];
+	        this.videoId = source["videoId"];
+	        this.trigger = source["trigger"];
+	        this.priority = source["priority"];
+	        this.executor = source["executor"];
 	        this.state = source["state"];
-	        this.done = source["done"];
-	        this.total = source["total"];
-	        this.failed = source["failed"];
-	        this.unit = source["unit"];
-	        this.current = source["current"];
-	        this.message = source["message"];
-	        this.error = source["error"];
+	        this.outcome = source["outcome"];
+	        this.progress = this.convertValues(source["progress"], Progress);
+	        this.attempts = source["attempts"];
+	        this.maxAttempts = source["maxAttempts"];
+	        this.nextAttemptAt = source["nextAttemptAt"];
 	        this.startedAt = source["startedAt"];
+	        this.finishedAt = source["finishedAt"];
+	        this.createdAt = source["createdAt"];
 	        this.updatedAt = source["updatedAt"];
-	        this.detail = source["detail"];
-	    }
-	}
-	export class Snapshot {
-	    tasks: Task[];
-	
-	    static createFrom(source: any = {}) {
-	        return new Snapshot(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.tasks = this.convertValues(source["tasks"], Task);
+	        this.errorCode = source["errorCode"];
+	        this.error = source["error"];
+	        this.batchId = source["batchId"];
+	        this.retryOf = source["retryOf"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -808,6 +1020,40 @@ export namespace tasks {
 		    }
 		    return a;
 		}
+	}
+	export class WorkItem {
+	    id: number;
+	    taskId: number;
+	    attemptId: number;
+	    key: string;
+	    state: string;
+	    attempts: number;
+	    nextRunAt?: number;
+	    result?: string;
+	    error?: string;
+	    createdAt: number;
+	    updatedAt: number;
+	    finishedAt?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new WorkItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.taskId = source["taskId"];
+	        this.attemptId = source["attemptId"];
+	        this.key = source["key"];
+	        this.state = source["state"];
+	        this.attempts = source["attempts"];
+	        this.nextRunAt = source["nextRunAt"];
+	        this.result = source["result"];
+	        this.error = source["error"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	        this.finishedAt = source["finishedAt"];
+	    }
 	}
 
 }

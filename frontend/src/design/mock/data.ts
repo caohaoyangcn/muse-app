@@ -7,7 +7,6 @@
 import type {
   ActorProfile,
   ActorSummary,
-  BackgroundTasks,
   ContentDuplicateGroup,
   ContentScanStatus,
   Highlight,
@@ -15,6 +14,11 @@ import type {
   JavDuplicateGroup,
   JavTaskOverview,
   SimilarVideo,
+  TaskCenterDetail,
+  TaskCenterItem,
+  TaskCenterPage,
+  TaskAttempt,
+  TaskRecord,
   TrashSnapshot,
   Video,
 } from "../../types";
@@ -266,6 +270,7 @@ const STUDIOS: Record<string, string> = {
   LUMI: "LUMI Pictures",
 };
 
+const MIN = 60_000;
 const HOUR = 3_600_000;
 const NOW = 1_760_000_000_000;
 
@@ -507,49 +512,146 @@ export const CONTENT_SCAN_STATUS: ContentScanStatus = {
   finishedAt: NOW - 19 * HOUR,
 } as ContentScanStatus;
 
-export const BACKGROUND: BackgroundTasks = {
-  tasks: [
-    {
-      id: "scrape-queue",
-      title: "刮削队列",
-      kind: "scrape",
+function mockTask(overrides: Partial<TaskRecord> & Pick<TaskRecord, "id" | "type" | "title">): TaskRecord {
+  return {
+    priority: 50,
+    executor: `${overrides.type}-worker`,
+    state: "queued",
+    progress: { done: 0, total: 0, failed: 0 },
+    attempts: 0,
+    maxAttempts: 3,
+    trigger: "manual",
+    createdAt: NOW - HOUR,
+    updatedAt: NOW - 30 * MIN,
+    ...overrides,
+  } as unknown as TaskRecord;
+}
+
+export const TASK_CENTER_ITEMS: TaskCenterItem[] = [
+  {
+    task: mockTask({
+      id: 101,
+      type: "scrape",
+      title: "刮削影片信息",
+      videoId: VIDEOS[0].id,
+      subjectKind: "video",
+      subjectId: String(VIDEOS[0].id),
+      subjectTitle: VIDEOS[0].javTitleZh,
       state: "running",
-      done: 12,
-      total: 18,
-      failed: 1,
-      unit: "部",
-      current: "AURA-256 遠い街のホテル",
-      message: "正在抓取详情",
-      startedAt: NOW - 6 * 60_000,
-      updatedAt: NOW - 1_200,
-    },
-    {
-      id: "translate-titles",
-      title: "片名翻译",
-      kind: "translate",
-      state: "running",
-      done: 34,
-      total: 51,
-      failed: 0,
-      unit: "条",
-      current: "NOCT-073 終電のあと",
-      startedAt: NOW - 22 * 60_000,
-      updatedAt: NOW - 4_000,
-    },
-    {
-      id: "content-scan",
-      title: "内容指纹扫描",
-      kind: "hash",
-      state: "done",
-      done: 42,
-      total: 42,
-      failed: 0,
-      unit: "个文件",
-      startedAt: NOW - 20 * HOUR,
-      updatedAt: NOW - 19 * HOUR,
-    },
-  ],
-} as BackgroundTasks;
+      progress: { done: 1, total: 3, failed: 0, unit: "步", current: "写入收藏库" },
+      attempts: 1,
+      maxAttempts: 4,
+      startedAt: NOW - 2 * MIN,
+      updatedAt: NOW - 30_000,
+      trigger: "watcher",
+    }),
+    video: VIDEOS[0],
+  },
+  {
+    task: mockTask({
+      id: 102,
+      type: "title_translation",
+      title: "翻译中文片名",
+      videoId: VIDEOS[0].id,
+      subjectKind: "video",
+      subjectId: String(VIDEOS[0].id),
+      subjectTitle: VIDEOS[0].javTitleZh,
+      state: "queued",
+      progress: { done: 0, total: 1, failed: 0, unit: "条", current: "等待执行器调度" },
+      updatedAt: NOW - 5 * MIN,
+      trigger: "rule",
+    }),
+    video: VIDEOS[0],
+  },
+  {
+    task: mockTask({
+      id: 103,
+      type: "highlight",
+      title: "生成精彩时刻",
+      videoId: VIDEOS[1].id,
+      subjectKind: "highlight",
+      subjectId: "9103",
+      subjectTitle: VIDEOS[1].javTitleZh,
+      state: "finished",
+      outcome: "failed",
+      progress: { done: 1, total: 3, failed: 1, unit: "步", current: "校验时间点", message: "ffmpeg 无法读取源影片" },
+      attempts: 3,
+      maxAttempts: 3,
+      errorCode: "highlight_failed",
+      error: "生成精彩时刻失败：源文件不可读",
+      startedAt: NOW - 20 * MIN,
+      finishedAt: NOW - 18 * MIN,
+      updatedAt: NOW - 18 * MIN,
+    }),
+    video: VIDEOS[1],
+  },
+  {
+    task: mockTask({
+      id: 104,
+      type: "content_scan",
+      title: "计算内容指纹",
+      videoId: VIDEOS[1].id,
+      subjectKind: "video",
+      subjectId: String(VIDEOS[1].id),
+      subjectTitle: VIDEOS[1].javTitleZh,
+      state: "finished",
+      outcome: "succeeded",
+      progress: { done: 1, total: 1, failed: 0, unit: "个文件", current: "写入指纹记录" },
+      attempts: 1,
+      startedAt: NOW - 3 * HOUR,
+      finishedAt: NOW - 3 * HOUR + 5_000,
+      updatedAt: NOW - 3 * HOUR + 5_000,
+    }),
+    video: VIDEOS[1],
+  },
+  {
+    task: mockTask({
+      id: 105,
+      type: "actor_fill",
+      title: "补全演员资料",
+      subjectKind: "actor",
+      subjectId: "水野あかり",
+      subjectTitle: "水野あかり",
+      state: "paused",
+      progress: { done: 0, total: 1, failed: 0, unit: "位", current: "查询演员资料" },
+      attempts: 1,
+      updatedAt: NOW - 12 * MIN,
+    }),
+  },
+];
+
+export const TASK_CENTER_PAGE = {
+  items: TASK_CENTER_ITEMS,
+  total: TASK_CENTER_ITEMS.length,
+  facets: {
+    types: { scrape: 1, title_translation: 1, highlight: 1, content_scan: 1, actor_fill: 1 },
+    states: { queued: 1, running: 1, paused: 1, cancelling: 0, finished: 2 },
+    outcomes: { succeeded: 1, failed: 1 },
+    triggers: { manual: 3, rule: 1, watcher: 1 },
+    statuses: { queued: 1, running: 1, paused: 1, succeeded: 1, failed: 1 },
+  },
+} as unknown as TaskCenterPage;
+
+export function taskDetailFor(id: number): TaskCenterDetail {
+  const item = TASK_CENTER_ITEMS.find((row) => row.task.id === id) ?? TASK_CENTER_ITEMS[0];
+  const attempts: TaskAttempt[] = Array.from({ length: Math.max(1, item.task.attempts) }, (_, index) => ({
+    id: id * 10 + index + 1,
+    taskId: id,
+    number: index + 1,
+    state: index + 1 === item.task.attempts ? (item.task.outcome ?? item.task.state) : "failed",
+    errorCode: index + 1 === item.task.attempts ? item.task.errorCode : "network",
+    error: index + 1 === item.task.attempts ? item.task.error : "临时网络错误",
+    message: index + 1 === item.task.attempts ? item.task.progress.current : "等待重试",
+    startedAt: item.task.createdAt + index * 60_000,
+    finishedAt: item.task.updatedAt,
+  })) as unknown as TaskAttempt[];
+  return {
+    task: item.task,
+    video: item.video,
+    attempts,
+    workItems: [],
+  } as unknown as TaskCenterDetail;
+}
 
 /**
  * 详情页「精彩时刻」，也是侧栏 / 移动端「精彩时刻」聚合视图的预览数据源。预览里给两部片

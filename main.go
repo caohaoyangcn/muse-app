@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,6 +31,8 @@ import (
 	"muse-app/backend/platform"
 	"muse-app/backend/server"
 	"muse-app/backend/settings"
+	"muse-app/backend/taskexec"
+	"muse-app/backend/tasks"
 	"muse-app/backend/video"
 	"muse-app/backend/watch"
 )
@@ -142,6 +145,7 @@ func main() {
 	}
 	defer func() { _ = db.Close() }()
 	repo := video.NewSQLiteRepository(db)
+	taskManager := tasks.NewManager(tasks.NewSQLiteStore(db), log)
 
 	// ffmpeg/ffprobe: bundled next to the exe first, then PATH (platform.FindTool).
 	ffprobeBin, err := platform.FindTool("ffprobe")
@@ -154,12 +158,26 @@ func main() {
 	}
 
 	app := NewApp(dataDir, log)
+	taskManager.SetEmitter(app.Emit)
 	processor := video.NewProcessor(repo, ffprobeBin, ffmpegBin, thumbDir, app.Emit, log, 1)
 	videoSvc := video.NewService(repo, processor, dataDir, log, app.Emit)
 	// Content fingerprints (部分哈希) run on their own small pool: a pass reads
 	// two megabytes per file, so the disks are the limit and not the CPU, and
 	// hashing must not compete with thumbnail extraction for workers.
 	fingerprinter := video.NewFingerprinter(repo, app.Emit, log, 2)
+	fingerprinter.SetDispatcher(func(videoID int64) {
+		_, _, err := taskManager.Enqueue(tasks.NewTask{
+			Type:        tasks.TypeContentScan,
+			SubjectKind: tasks.SubjectVideo,
+			SubjectID:   strconv.FormatInt(videoID, 10),
+			VideoID:     videoID,
+			Trigger:     tasks.TriggerRule,
+			DedupeKey:   "content_scan:" + strconv.FormatInt(videoID, 10),
+		})
+		if err != nil {
+			log.Warn("queue content scan failed", "videoId", videoID, "err", err)
+		}
+	})
 	videoSvc.SetFingerprinter(fingerprinter)
 	app.SetService(videoSvc)
 	// Single business façade shared by the desktop bindings and the LAN server.
@@ -293,11 +311,17 @@ func main() {
 	javSvc.SetTitleResumeOnStart(settingsStore.LLMResumeMissingTitles)
 	app.setLLMClient(llmClient)
 	lib.SetJavService(javSvc)
+	lib.SetTaskManager(taskManager)
+	if err := taskexec.RegisterAll(taskManager, videoSvc, javSvc); err != nil {
+		log.Error("register task executors failed", "err", err)
+		fatalExit(dataDir)
+	}
+	javSvc.SetExternalTaskManagement(true)
 	javSvc.Start()
-	// 精彩时刻: one background worker renders the user's saved moments into
-	// images. Starting it here also re-queues whatever the last process left
-	// queued or interrupted.
-	videoSvc.StartHighlights()
+	taskManager.Start()
+	if err := lib.RecoverHighlightTasks(); err != nil {
+		log.Warn("recover highlight tasks failed", "err", err)
+	}
 	// LAN web server: exposes the library + streaming to devices on the same
 	// network. It starts with the app so the phone URL is ready without opening
 	// the header toggle every session; the toggle still stops and restarts it.
@@ -358,6 +382,7 @@ func main() {
 		shutdownStep{"volume watch", stopVolumeWatch},
 		shutdownStep{"image sweep", stopImageSweep},
 		shutdownStep{"trash purge", stopTrashPurge},
+		shutdownStep{"task manager", taskManager.Close},
 		// Before the thumbnail processor: both drive ffmpeg, and the highlight
 		// worker owns its own context, so stopping it first means the shrink of
 		// running commands is orderly rather than simultaneous.
@@ -404,7 +429,7 @@ func main() {
 			// scans the library. Later startups leave the library alone: new
 			// imports hash themselves, and a scan would wake every drive up.
 			if mig.BackfillFingerprints {
-				if _, err := videoSvc.ScanContentDuplicates(); err != nil {
+				if err := lib.QueueContentScan(tasks.TriggerStartup); err != nil {
 					log.Warn("content scan not started", "err", err)
 				}
 			}

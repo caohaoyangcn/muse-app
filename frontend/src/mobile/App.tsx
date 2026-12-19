@@ -16,7 +16,7 @@ import { EditInfoSheet } from "./components/EditInfoSheet";
 import { ExternalPlayerSheet } from "./components/ExternalPlayerSheet";
 import { HighlightsGalleryView } from "./components/HighlightsGalleryView";
 import { LibraryView } from "./components/LibraryView";
-import { ScrapeTaskView } from "./components/ScrapeTaskView";
+import { TaskCenterView } from "./components/TaskCenterView";
 import { TrashView } from "./components/TrashView";
 import { ConfirmSheet } from "../ui/sheet";
 import { ToastStack, type ToastItem } from "../ui/toast";
@@ -35,6 +35,7 @@ import { parseRoute, routeHref, type Route, type Tab } from "./router";
 import { newScrollKey, rememberScroll, restoreScroll } from "./scrollMemory";
 import { videoName } from "./videoDisplay";
 import type { HighlightKindFilter } from "../views/highlights/useHighlightGallery";
+import { EMPTY_TASK_FILTERS, type TaskCenterFilters } from "../utils/taskCenter";
 
 /** The browser-history payload each entry carries. */
 type NavState = { museDepth: number; museModal?: boolean; museKey?: string };
@@ -109,6 +110,8 @@ export default function App() {
   const [highlightFilters, setHighlightFilters] = useState<LibraryFilters>(NO_FILTERS);
   const [highlightFilterOpen, setHighlightFilterOpen] = useState(false);
   const [highlightKind, setHighlightKind] = useState<HighlightKindFilter>("all");
+  const [taskFilters, setTaskFilters] = useState<TaskCenterFilters>(EMPTY_TASK_FILTERS);
+  const [taskFilterOpen, setTaskFilterOpen] = useState(false);
   // The slide-out drawer is an overlay like the sheets: open while the user is
   // choosing a section, closed by a tap outside, Escape, or the back gesture.
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -254,6 +257,7 @@ export default function App() {
       setDrawerOpen(false);
       setFilterOpen(false);
       setHighlightFilterOpen(false);
+      setTaskFilterOpen(false);
 
       if (state?.museModal) {
         // Forward can land on a sheet entry, but the sheet's data is gone.
@@ -280,7 +284,8 @@ export default function App() {
     removeTarget !== null ||
     drawerOpen ||
     filterOpen ||
-    highlightFilterOpen;
+    highlightFilterOpen ||
+    taskFilterOpen;
   useEffect(() => {
     const state = navState();
     if (overlayOpen && !state.museModal) {
@@ -417,6 +422,10 @@ export default function App() {
     (video: Video) => navigate({ kind: "detail", videoId: video.id }),
     [navigate],
   );
+  const openTask = useCallback(
+    (taskId: number) => navigate({ kind: "task", taskId }),
+    [navigate],
+  );
   const openActor = useCallback(
     (name: string) => navigate({ kind: "actor", name }),
     [navigate],
@@ -511,6 +520,7 @@ export default function App() {
       setDrawerOpen(false);
       setFilterOpen(false);
       setHighlightFilterOpen(false);
+      setTaskFilterOpen(false);
       setKeyword("");
       setSearch("");
       navigate({ kind: "tab", tab: next });
@@ -525,7 +535,9 @@ export default function App() {
       ? `detail:${route.videoId}`
       : route.kind === "actor"
         ? `actor:${route.name}`
-        : `tab:${activeTab}`;
+        : route.kind === "task"
+          ? `task:${route.taskId}`
+          : `tab:${activeTab}`;
 
   return (
     <div className="flex h-[100dvh] flex-col pb-[var(--safe-bottom)] pt-[var(--safe-top)]">
@@ -583,6 +595,18 @@ export default function App() {
           onOpenVideo={openVideo}
           openMenuId={menuVideo?.id ?? null}
         />
+      ) : route.kind === "task" ? (
+        <TaskCenterView
+          filters={taskFilters}
+          filterOpen={taskFilterOpen}
+          onCloseTask={() => goBack({ kind: "tab", tab: "scrape" })}
+          onFiltersChange={setTaskFilters}
+          onFilterOpenChange={setTaskFilterOpen}
+          onOpenLibrary={() => selectTab("library")}
+          onOpenTask={openTask}
+          onOpenVideo={openVideo}
+          selectedTaskId={route.taskId}
+        />
       ) : activeTab === "library" ? (
         <LibraryView
           filterOpen={filterOpen}
@@ -617,7 +641,17 @@ export default function App() {
       ) : activeTab === "trash" ? (
         <TrashView onToast={toast} />
       ) : (
-        <ScrapeTaskView onOpenVideo={openVideo} />
+        <TaskCenterView
+          filters={taskFilters}
+          filterOpen={taskFilterOpen}
+          onCloseTask={() => undefined}
+          onFiltersChange={setTaskFilters}
+          onFilterOpenChange={setTaskFilterOpen}
+          onOpenLibrary={() => selectTab("library")}
+          onOpenTask={openTask}
+          onOpenVideo={openVideo}
+          selectedTaskId={null}
+        />
       )}
       </ErrorBoundary>
 

@@ -10,10 +10,12 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -51,6 +53,7 @@ type Library struct {
 	watch  *watch.Service
 	jav    *jav.Service
 	cloud  *cloud.Service
+	tasks  *tasks.Manager
 	log    *slog.Logger
 	// trashRetention reads the configured retention in days. nil falls back to
 	// DefaultTrashRetentionDays.
@@ -85,6 +88,11 @@ func (l *Library) SetJavService(svc *jav.Service) { l.jav = svc }
 
 // SetCloudService wires optional WebDAV sources into the façade.
 func (l *Library) SetCloudService(svc *cloud.Service) { l.cloud = svc }
+
+// SetTaskManager wires the unified background-task kernel. Production always
+// sets it before exposing the façade; tests that predate the kernel can omit
+// it and still exercise pure read/write methods.
+func (l *Library) SetTaskManager(manager *tasks.Manager) { l.tasks = manager }
 
 // scrapedCodes loads the authoritative 番号 per favorite for the video read
 // model. It is deliberately best effort: a scrape result that cannot be read
@@ -420,18 +428,13 @@ func (l *Library) RefreshVolumes() []video.VolumeChange {
 	return l.videos.RefreshVolumes()
 }
 
-// ScanFileStatuses starts a 文件检测 pass: the startup file-existence check,
-// on demand, so a file deleted or moved while the app runs does not have to wait
-// for the next launch to be noticed. It returns immediately; the pass reports
-// progress and its outcome through FileScanStatus (and, on the desktop, through
-// the video:filescan events).
+// ScanFileStatuses queues one file-existence task per active favorite and
+// returns the status derived from the unified task history.
 func (l *Library) ScanFileStatuses() video.FileScanStatus {
-	return l.videos.ScanFileStatuses()
-}
-
-// FileScanStatus returns the current or last 文件检测 pass.
-func (l *Library) FileScanStatus() video.FileScanStatus {
-	return l.videos.FileScanStatus()
+	if err := l.QueueFileScan(tasks.TriggerManual); err != nil && l.log != nil {
+		l.log.Warn("queue file scan failed", "err", err)
+	}
+	return l.FileScanStatus()
 }
 
 // ---- Writes (shared write model; the Web front-end simply does not expose
@@ -472,7 +475,9 @@ func (l *Library) AddVideo(path string) (*video.Video, error) {
 		v.MosaicRestored = true
 	}
 	if l.jav != nil {
-		l.jav.Enqueue(v.ID)
+		if _, _, err := l.queueScrapeTask(v.ID, false, tasks.TriggerManual); err != nil && l.log != nil {
+			l.log.Warn("queue scrape after add failed", "id", v.ID, "err", err)
+		}
 	}
 	l.attachReadModelOne(v)
 	return v, nil
@@ -493,7 +498,9 @@ func (l *Library) AddVideos(paths []string) []video.AddVideoResult {
 			l.markMosaicRestored(r.VideoID, r.Path)
 		}
 		if l.jav != nil {
-			l.jav.Enqueue(r.VideoID)
+			if _, _, err := l.queueScrapeTask(r.VideoID, false, tasks.TriggerManual); err != nil && l.log != nil {
+				l.log.Warn("queue scrape after batch add failed", "id", r.VideoID, "err", err)
+			}
 		}
 	}
 	return results
@@ -1035,15 +1042,14 @@ func (l *Library) ConfirmContentDuplicate(hash string) error {
 	return l.videos.ConfirmContentDuplicate(hash)
 }
 
-// ScanContentDuplicates starts the library-wide fingerprint pass and returns its
-// initial status; calling it while a pass runs joins that pass.
+// ScanContentDuplicates queues one fingerprint task per eligible local
+// favorite. Active rows with the same dedupe key are joined rather than
+// duplicated by the task kernel.
 func (l *Library) ScanContentDuplicates() (video.ContentScanStatus, error) {
-	return l.videos.ScanContentDuplicates()
-}
-
-// ContentScanStatus returns the current or last fingerprint pass.
-func (l *Library) ContentScanStatus() video.ContentScanStatus {
-	return l.videos.ContentScanStatus()
+	if err := l.QueueContentScan(tasks.TriggerManual); err != nil {
+		return video.ContentScanStatus{}, err
+	}
+	return l.ContentScanStatus(), nil
 }
 
 // ListActors returns the aggregated cast index (演员): one entry per actor with
@@ -1120,7 +1126,26 @@ func (l *Library) StartActorFill() (int, error) {
 	if l.jav == nil {
 		return 0, fmt.Errorf("jav service not configured")
 	}
-	return l.jav.StartActorFill()
+	names, err := l.jav.MissingActorNames()
+	if err != nil {
+		return 0, err
+	}
+	manager, err := l.taskManager()
+	if err != nil {
+		return 0, err
+	}
+	requests := make([]tasks.NewTask, 0, len(names))
+	for _, name := range names {
+		requests = append(requests, tasks.NewTask{
+			Type:         tasks.TypeActorFill,
+			SubjectKind:  tasks.SubjectActor,
+			SubjectID:    name,
+			SubjectTitle: name,
+			Trigger:      tasks.TriggerManual,
+			DedupeKey:    "actor_fill:" + name,
+		})
+	}
+	return manager.EnqueueMany(requests, "")
 }
 
 // ActorFillStatus reports the background profile backfill's progress.
@@ -1128,17 +1153,16 @@ func (l *Library) ActorFillStatus() (jav.ActorFillStatus, error) {
 	if l.jav == nil {
 		return jav.ActorFillStatus{}, fmt.Errorf("jav service not configured")
 	}
-	return l.jav.ActorFillStatus()
+	return l.actorFillStatus(), nil
 }
 
 func (l *Library) ScrapeVideoJav(videoID int64, force bool) error {
 	if l.jav == nil {
 		return fmt.Errorf("jav service not configured")
 	}
-	if force {
-		l.jav.EnqueueForce(videoID)
-	} else {
-		l.jav.Enqueue(videoID)
+	_, _, err := l.queueScrapeTask(videoID, force, tasks.TriggerManual)
+	if err != nil {
+		return err
 	}
 	return nil
 }
@@ -1157,7 +1181,30 @@ func (l *Library) ScrapeVideosJav(force bool) (int, error) {
 	for _, v := range videos {
 		ids = append(ids, v.ID)
 	}
-	return l.jav.EnqueueVideos(ids, !force)
+	candidates, err := l.jav.ScrapeCandidateIDs(ids, !force)
+	if err != nil {
+		return 0, err
+	}
+	manager, err := l.taskManager()
+	if err != nil {
+		return 0, err
+	}
+	requests := make([]tasks.NewTask, 0, len(candidates))
+	payload, _ := json.Marshal(map[string]bool{"force": force})
+	for _, id := range candidates {
+		requests = append(requests, tasks.NewTask{
+			Type:         tasks.TypeScrape,
+			SubjectKind:  tasks.SubjectVideo,
+			SubjectID:    strconv.FormatInt(id, 10),
+			SubjectTitle: l.taskVideoTitle(id),
+			VideoID:      id,
+			Trigger:      tasks.TriggerManual,
+			Payload:      payload,
+			DedupeKey:    "scrape:" + strconv.FormatInt(id, 10),
+			MaxAttempts:  4,
+		})
+	}
+	return manager.EnqueueMany(requests, "")
 }
 
 func (l *Library) SetVideoJavOverride(videoID int64, mode, code string) error {
@@ -1174,7 +1221,11 @@ func (l *Library) TranslateJavTitle(videoID int64) error {
 	if l.jav == nil {
 		return fmt.Errorf("jav service not configured")
 	}
-	return l.jav.TranslateTitle(videoID)
+	if err := l.jav.ValidateTitleTranslationTask(videoID); err != nil {
+		return err
+	}
+	_, _, err := l.queueTitleTranslationTask(videoID, tasks.TriggerManual)
+	return err
 }
 
 // TranslateMissingJavTitles queues every successfully scraped favorite without
@@ -1183,7 +1234,14 @@ func (l *Library) TranslateMissingJavTitles() (int, error) {
 	if l.jav == nil {
 		return 0, fmt.Errorf("jav service not configured")
 	}
-	return l.jav.TranslateMissingTitles()
+	if !l.jav.TitleTranslationAvailable() {
+		return 0, fmt.Errorf("尚未配置 LLM 片名翻译，请先在「设置 → 片名翻译」中填写接口地址、模型与 API Key")
+	}
+	ids, err := l.jav.TitleTranslationCandidateIDs()
+	if err != nil {
+		return 0, err
+	}
+	return l.enqueueTranslationIDs(ids)
 }
 
 // RetranslateAllJavTitles queues every successfully scraped favorite's title
@@ -1193,274 +1251,14 @@ func (l *Library) RetranslateAllJavTitles() (int, error) {
 	if l.jav == nil {
 		return 0, fmt.Errorf("jav service not configured")
 	}
-	return l.jav.RetranslateAllTitles()
-}
-
-// BackgroundTasks returns the 后台任务 dashboard: one row per task owner that
-// has something to report. Each row is a projection of that service's own
-// status — the dashboard never starts, pauses or retries work — and a source
-// that cannot be read is skipped instead of failing the whole screen.
-func (l *Library) BackgroundTasks() tasks.Snapshot {
-	list := make([]tasks.Task, 0, 5)
-	if l.jav != nil {
-		list = append(list, l.titleTranslationTask()...)
-		list = append(list, l.scrapeTask()...)
-		list = append(list, l.actorFillTask()...)
+	if !l.jav.TitleTranslationAvailable() {
+		return 0, fmt.Errorf("尚未配置 LLM 片名翻译，请先在「设置 → 片名翻译」中填写接口地址、模型与 API Key")
 	}
-	if l.videos != nil {
-		list = append(list, l.contentScanTask()...)
-		list = append(list, l.fileScanTask()...)
-		list = append(list, l.highlightTask()...)
-	}
-	tasks.Sort(list)
-	return tasks.Snapshot{Tasks: list}
-}
-
-// titleTranslationTask reports the in-memory 中文译名 run. A finished run stays
-// on the dashboard until the next one starts, which is how "上次补齐" needs no
-// table.
-func (l *Library) titleTranslationTask() []tasks.Task {
-	st := l.jav.TitleTranslationStatus()
-	if st.Total == 0 && !st.Active {
-		return nil
-	}
-	state := tasks.StateDone
-	message := ""
-	if st.Active {
-		state = tasks.StateRunning
-		if st.InFlight > 1 {
-			message = fmt.Sprintf("%d 个请求并发", st.InFlight)
-		}
-	}
-	return []tasks.Task{{
-		ID:        "title-translation",
-		Title:     "片名翻译",
-		Kind:      tasks.KindBatch,
-		State:     state,
-		Done:      st.Done,
-		Total:     st.Total,
-		Failed:    st.Failed,
-		Unit:      "条",
-		Current:   st.Current,
-		Message:   message,
-		StartedAt: st.StartedAt,
-		UpdatedAt: st.UpdatedAt,
-	}}
-}
-
-// scrapeTask reports the queue depth of the scrape workers. It deliberately
-// carries no percentage: a scrape pass has no batch boundary (the candidate set
-// can grow while it runs), so a denominator would move under the user. The
-// board behind Detail is the per-work detail view.
-func (l *Library) scrapeTask() []tasks.Task {
-	counts, err := l.jav.ScrapeTaskCounts()
+	ids, err := l.jav.TitleTranslationRefreshCandidateIDs()
 	if err != nil {
-		if l.log != nil {
-			l.log.Warn("background tasks: read scrape counts", "err", err)
-		}
-		return nil
+		return 0, err
 	}
-	active := counts.Queued + counts.Running + counts.Retryable
-	if active == 0 && counts.LastFinishedAt == 0 {
-		return nil
-	}
-	t := tasks.Task{
-		ID:        "scrape",
-		Title:     "刮削任务",
-		Kind:      tasks.KindBatch,
-		State:     tasks.StateDone,
-		Unit:      "部",
-		Detail:    "scrapeTasks",
-		UpdatedAt: counts.LastFinishedAt,
-	}
-	if active == 0 {
-		return []tasks.Task{t}
-	}
-	t.State = tasks.StateRunning
-	parts := make([]string, 0, 3)
-	if counts.Running > 0 {
-		parts = append(parts, fmt.Sprintf("刮削中 %d", counts.Running))
-	}
-	if counts.Queued > 0 {
-		parts = append(parts, fmt.Sprintf("排队 %d", counts.Queued))
-	}
-	if counts.Retryable > 0 {
-		parts = append(parts, fmt.Sprintf("待重试 %d", counts.Retryable))
-	}
-	t.Message = strings.Join(parts, " · ")
-	return []tasks.Task{t}
-}
-
-// contentScanTask reports the 内容查重 fingerprint pass. The two phases keep
-// their own counters: only the running phase's numbers mean anything, and the
-// comparing phase's total does not exist until examining ends.
-func (l *Library) contentScanTask() []tasks.Task {
-	st := l.videos.ContentScanStatus()
-	if st.StartedAt == 0 {
-		return nil
-	}
-	updated := st.FinishedAt
-	if updated == 0 {
-		updated = st.StartedAt
-	}
-	t := tasks.Task{
-		ID:        "content-scan",
-		Title:     "内容查重扫描",
-		Kind:      tasks.KindScan,
-		Unit:      "个文件",
-		Detail:    "duplicates",
-		StartedAt: st.StartedAt,
-		UpdatedAt: updated,
-	}
-	if st.Running {
-		t.State = tasks.StateRunning
-		if st.Phase == video.PhaseExamining {
-			t.Done, t.Total, t.Message = st.Examined, st.ExamineTotal, "正在检查文件大小"
-		} else {
-			t.Done, t.Total, t.Message = st.Done, st.Total, "正在计算内容指纹"
-		}
-		return []tasks.Task{t}
-	}
-	t.State = tasks.StateDone
-	if st.Total > 0 {
-		t.Done, t.Total = st.Done, st.Total
-	} else {
-		t.Done, t.Total = st.Examined, st.ExamineTotal
-	}
-	return []tasks.Task{t}
-}
-
-// fileScanTask reports the 文件检测 pass. Removed rows are results, not
-// failures (they went to the recycle bin and can be restored), so the failure
-// count here only reflects a pass that could not read the library at all.
-func (l *Library) fileScanTask() []tasks.Task {
-	st := l.videos.FileScanStatus()
-	if st.StartedAt == 0 {
-		return nil
-	}
-	updated := st.FinishedAt
-	if updated == 0 {
-		updated = st.StartedAt
-	}
-	t := tasks.Task{
-		ID:        "file-scan",
-		Title:     "文件检测",
-		Kind:      tasks.KindScan,
-		Unit:      "个文件",
-		Done:      st.Checked,
-		Total:     st.Total,
-		StartedAt: st.StartedAt,
-		UpdatedAt: updated,
-	}
-	if st.Running {
-		t.State = tasks.StateRunning
-		if st.Offline > 0 {
-			t.Message = fmt.Sprintf("未接入 %d", st.Offline)
-		}
-		return []tasks.Task{t}
-	}
-	if st.Error != "" {
-		t.State = tasks.StateFailed
-		t.Error = st.Error
-		return []tasks.Task{t}
-	}
-	t.State = tasks.StateDone
-	parts := make([]string, 0, 3)
-	if st.Removed > 0 {
-		parts = append(parts, fmt.Sprintf("移入回收站 %d", st.Removed))
-	}
-	if st.Revived > 0 {
-		parts = append(parts, fmt.Sprintf("恢复 %d", st.Revived))
-	}
-	if st.Skipped > 0 {
-		parts = append(parts, fmt.Sprintf("跳过 %d", st.Skipped))
-	}
-	t.Message = strings.Join(parts, " · ")
-	return []tasks.Task{t}
-}
-
-// highlightTask reports the 精彩时刻 generator. Its executor is video.Service,
-// not this dashboard: the board only projects the counters the worker keeps, the
-// same way every other row works.
-//
-// A finished round stays on the board until the next one starts or the app
-// restarts — there is no checkpoints table for it, and "上次生成" needs none.
-func (l *Library) highlightTask() []tasks.Task {
-	st := l.videos.HighlightTaskStatus()
-	if st.Total == 0 && !st.Active {
-		return nil
-	}
-	state := tasks.StateDone
-	message := ""
-	if st.Active {
-		state = tasks.StateRunning
-		// One worker, so at most one row is being generated; the rest wait.
-		running := 0
-		if st.Current != "" {
-			running = 1
-		}
-		parts := make([]string, 0, 2)
-		if running > 0 {
-			parts = append(parts, fmt.Sprintf("生成中 %d", running))
-		}
-		if queued := st.Pending() - running; queued > 0 {
-			parts = append(parts, fmt.Sprintf("排队 %d", queued))
-		}
-		message = strings.Join(parts, " · ")
-	} else {
-		parts := []string{fmt.Sprintf("完成 %d", st.Done)}
-		if st.Failed > 0 {
-			parts = append(parts, fmt.Sprintf("失败 %d", st.Failed))
-		}
-		if st.Canceled > 0 {
-			parts = append(parts, fmt.Sprintf("取消 %d", st.Canceled))
-		}
-		message = strings.Join(parts, " · ")
-	}
-	return []tasks.Task{{
-		ID:        "highlight-moments",
-		Title:     "精彩时刻生成",
-		Kind:      tasks.KindBatch,
-		State:     state,
-		Done:      st.Done,
-		Total:     st.Total,
-		Failed:    st.Failed,
-		Unit:      "条",
-		Current:   st.Current,
-		Message:   message,
-		StartedAt: st.StartedAt,
-		UpdatedAt: st.UpdatedAt,
-	}}
-}
-
-// actorFillTask reports the 演员资料补齐 backfill.
-func (l *Library) actorFillTask() []tasks.Task {
-	st, err := l.jav.ActorFillStatus()
-	if err != nil {
-		if l.log != nil {
-			l.log.Warn("background tasks: read actor fill status", "err", err)
-		}
-		return nil
-	}
-	if st.Total == 0 && !st.Active {
-		return nil
-	}
-	state := tasks.StateDone
-	if st.Active {
-		state = tasks.StateRunning
-	}
-	return []tasks.Task{{
-		ID:      "actor-fill",
-		Title:   "演员资料补齐",
-		Kind:    tasks.KindBatch,
-		State:   state,
-		Done:    st.Succeeded + st.NotFound + st.Failed,
-		Total:   st.Total,
-		Failed:  st.Failed,
-		Unit:    "位演员",
-		Current: st.Current,
-		Detail:  "actors",
-	}}
+	return l.enqueueTranslationIDs(ids)
 }
 
 // ---- Video info editing (编辑影片信息) ----
@@ -1596,7 +1394,15 @@ func (l *Library) AddVideoHighlight(videoID, startMs, endMs int64) (*video.Highl
 	if l.videos == nil {
 		return nil, fmt.Errorf("视频服务未初始化")
 	}
-	return l.videos.AddHighlight(videoID, startMs, endMs)
+	h, err := l.videos.AddHighlightDeferred(videoID, startMs, endMs)
+	if err != nil {
+		return nil, err
+	}
+	if _, _, err := l.queueHighlightTask(h, tasks.TriggerManual); err != nil {
+		_ = l.videos.DeleteHighlight(videoID, h.ID)
+		return nil, err
+	}
+	return h, nil
 }
 
 // RetryVideoHighlight re-queues one highlight whose last generation failed.
@@ -1604,7 +1410,12 @@ func (l *Library) RetryVideoHighlight(videoID, highlightID int64) error {
 	if l.videos == nil {
 		return fmt.Errorf("视频服务未初始化")
 	}
-	return l.videos.RetryHighlight(videoID, highlightID)
+	h, err := l.videos.RetryHighlightDeferred(videoID, highlightID)
+	if err != nil {
+		return err
+	}
+	_, _, err = l.queueHighlightTask(h, tasks.TriggerManual)
+	return err
 }
 
 // DeleteVideoHighlight removes one highlight and the image it generated. The
@@ -1612,6 +1423,15 @@ func (l *Library) RetryVideoHighlight(videoID, highlightID int64) error {
 func (l *Library) DeleteVideoHighlight(videoID, highlightID int64) error {
 	if l.videos == nil {
 		return fmt.Errorf("视频服务未初始化")
+	}
+	if l.tasks != nil {
+		if _, err := l.tasks.CancelBySubject(
+			tasks.TypeHighlight,
+			tasks.SubjectHighlight,
+			strconv.FormatInt(highlightID, 10),
+		); err != nil && l.log != nil {
+			l.log.Warn("cancel highlight task before delete failed", "id", highlightID, "err", err)
+		}
 	}
 	return l.videos.DeleteHighlight(videoID, highlightID)
 }
@@ -1730,7 +1550,9 @@ func (l *Library) AddCloudVideos(sourceID int64, paths []string) []video.AddVide
 		result.Success = true
 		result.VideoID = v.ID
 		if l.jav != nil {
-			l.jav.Enqueue(v.ID)
+			if _, _, err := l.queueScrapeTask(v.ID, false, tasks.TriggerManual); err != nil && l.log != nil {
+				l.log.Warn("queue scrape after cloud add failed", "id", v.ID, "err", err)
+			}
 		}
 		results = append(results, result)
 	}

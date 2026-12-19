@@ -38,12 +38,12 @@ export function ArchiveCloudConnection(arg1) {
   return window['go']['main']['App']['ArchiveCloudConnection'](arg1);
 }
 
-export function BackgroundTasks() {
-  return window['go']['main']['App']['BackgroundTasks']();
-}
-
 export function BrowseCloud(arg1, arg2) {
   return window['go']['main']['App']['BrowseCloud'](arg1, arg2);
+}
+
+export function CancelTask(arg1) {
+  return window['go']['main']['App']['CancelTask'](arg1);
 }
 
 export function CheckJavCodes(arg1) {
@@ -234,6 +234,10 @@ export function OpenVideo(arg1) {
   return window['go']['main']['App']['OpenVideo'](arg1);
 }
 
+export function PauseTask(arg1) {
+  return window['go']['main']['App']['PauseTask'](arg1);
+}
+
 export function PickVideoFiles() {
   return window['go']['main']['App']['PickVideoFiles']();
 }
@@ -248,6 +252,10 @@ export function PreviewVideoHighlight(arg1, arg2, arg3) {
 
 export function PurgeExpiredTrash() {
   return window['go']['main']['App']['PurgeExpiredTrash']();
+}
+
+export function QueryTasks(arg1) {
+  return window['go']['main']['App']['QueryTasks'](arg1);
 }
 
 export function RefreshStatus(arg1) {
@@ -278,8 +286,16 @@ export function RestoreVideo(arg1) {
   return window['go']['main']['App']['RestoreVideo'](arg1);
 }
 
+export function ResumeTask(arg1) {
+  return window['go']['main']['App']['ResumeTask'](arg1);
+}
+
 export function RetranslateAllTitles() {
   return window['go']['main']['App']['RetranslateAllTitles']();
+}
+
+export function RetryTask(arg1) {
+  return window['go']['main']['App']['RetryTask'](arg1);
 }
 
 export function RetryVideoHighlight(arg1, arg2) {
@@ -396,6 +412,10 @@ export function StartServer(arg1) {
 
 export function StopServer() {
   return window['go']['main']['App']['StopServer']();
+}
+
+export function TaskDetail(arg1) {
+  return window['go']['main']['App']['TaskDetail'](arg1);
 }
 
 export function TestCloudConnection(arg1) {

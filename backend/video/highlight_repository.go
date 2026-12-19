@@ -161,6 +161,24 @@ func (r *sqliteRepository) ClaimHighlight(id int64) (bool, error) {
 	return n > 0, err
 }
 
+// PrepareHighlightForExecution gives the unified task kernel a clean queued
+// row for (re)execution. It is intentionally not part of VideoRepository yet:
+// production uses the SQLite repository, while older test doubles keep their
+// smaller interface and the legacy queue fallback.
+func (r *sqliteRepository) PrepareHighlightForExecution(id int64) (bool, error) {
+	res, err := r.db.Exec(`
+		UPDATE video_highlights
+		SET status = ?, error = '', finished_at = 0, updated_at = ?
+		WHERE id = ? AND status IN (?, ?, ?)`,
+		HighlightStatusQueued, nowMillis(), id,
+		HighlightStatusQueued, HighlightStatusRunning, HighlightStatusFailed)
+	if err != nil {
+		return false, fmt.Errorf("prepare highlight execution: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 func (r *sqliteRepository) FinishHighlight(id int64, status, errMsg string, finishedAt int64) (bool, error) {
 	res, err := r.db.Exec(
 		`UPDATE video_highlights SET status = ?, error = ?, finished_at = ?, updated_at = ? WHERE id = ?`,

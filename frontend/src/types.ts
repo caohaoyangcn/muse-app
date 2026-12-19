@@ -47,9 +47,27 @@ export type VolumeChange = video.VolumeChange;
 
 export type JavTaskOverview = jav.TaskOverview;
 
-/** 后台任务看板：刮削、片名翻译、内容扫描等任务的只读进度快照。 */
-export type BackgroundTasks = tasks.Snapshot;
-export type BackgroundTask = tasks.Task;
+/** Unified task control-plane record and its immutable history rows. */
+export type TaskRecord = Omit<tasks.Task, "convertValues">;
+export type TaskAttempt = Omit<tasks.Attempt, "convertValues">;
+export type TaskWorkItem = Omit<tasks.WorkItem, "convertValues">;
+export type TaskQuery = Omit<tasks.Query, "convertValues">;
+export type TaskCenterItem = Omit<api.TaskCenterItem, "convertValues" | "task"> & {
+  task: TaskRecord;
+};
+export type TaskCenterPage = Omit<api.TaskCenterPage, "convertValues" | "items" | "facets"> & {
+  items: TaskCenterItem[];
+  facets: TaskCenterFacets;
+};
+export type TaskCenterFacets = Omit<api.TaskCenterFacets, "convertValues">;
+export type TaskCenterDetail = Omit<
+  api.TaskCenterDetail,
+  "convertValues" | "task" | "attempts" | "workItems"
+> & {
+  task: TaskRecord;
+  attempts: TaskAttempt[];
+  workItems: TaskWorkItem[];
+};
 
 export type JavBusCookieStatus = {
   configured: boolean;
@@ -69,8 +87,8 @@ export type VideoStatus = "available" | "missing";
 export const STATUS_AVAILABLE: VideoStatus = "available";
 export const STATUS_MISSING: VideoStatus = "missing";
 
-// A library view is either all favorites, the scrape-task board, the 后台任务
-// dashboard, the aggregated actor index, the 查重 (duplicate) worklist, the
+// A library view is either all favorites, the unified task center, the
+// aggregated actor index, the 查重 (duplicate) worklist, the
 // recently-played history, or the search results. Tags/actors/disks are
 // conditions on that list, not separate views. An individual actor's film list
 // is not a filter — it opens as its own workspace tab.
@@ -78,7 +96,6 @@ export type ViewFilter =
   | { kind: "all" }
   | { kind: "highlights" }
   | { kind: "recent" }
-  | { kind: "scrapeTasks"; status: "queued" | "succeeded" | "failed" }
   | { kind: "tasks" }
   | { kind: "actors" }
   | { kind: "duplicates" }

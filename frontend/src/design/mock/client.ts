@@ -6,22 +6,96 @@
 // the same refresh path a real backend event would.
 import type { MuseClient } from "../../services/client";
 import { invalidate } from "../../services/live";
-import type { TrashSnapshot, Video } from "../../types";
+import type {
+  TaskCenterPage,
+  TaskQuery,
+  TaskRecord,
+  TrashSnapshot,
+  Video,
+} from "../../types";
 import {
   ACTORS,
-  BACKGROUND,
   CONTENT_DUPLICATES,
   HIGHLIGHTS,
   CONTENT_SCAN_STATUS,
   JAV_DUPLICATES,
   JAV_TASK_OVERVIEWS,
   SIMILAR,
+  TASK_CENTER_PAGE,
   TRASH_SNAPSHOT,
   VIDEOS,
   javDetailFor,
+  taskDetailFor,
 } from "./data";
 
 let videos: Video[] = VIDEOS.map((video) => ({ ...video }));
+let taskItems = TASK_CENTER_PAGE.items.map((item) => ({
+  ...item,
+  task: { ...item.task, progress: { ...item.task.progress } },
+}));
+
+function taskDisplayStatus(task: TaskRecord): string {
+  if (task.state === "finished") return task.outcome || "finished";
+  return task.state;
+}
+
+function queryTaskPage(query: TaskQuery): TaskCenterPage {
+  const keyword = (query.keyword ?? "").trim().toLowerCase();
+  let items = taskItems.filter(({ task, video }) => {
+    if (query.types?.length && !query.types.includes(task.type)) return false;
+    if (query.statuses?.length && !query.statuses.includes(taskDisplayStatus(task))) return false;
+    if (query.triggers?.length && !query.triggers.includes(task.trigger)) return false;
+    if (!keyword) return true;
+    const text = [
+      task.title,
+      task.subjectTitle,
+      task.progress.current,
+      task.error,
+      video?.fileName,
+      video?.javCode,
+      video?.javTitle,
+      video?.javTitleZh,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return text.includes(keyword);
+  });
+  if (query.sort === "code") {
+    items = [...items].sort((left, right) =>
+      (left.video?.javCode ?? left.video?.fileName ?? "").localeCompare(
+        right.video?.javCode ?? right.video?.fileName ?? "",
+      ),
+    );
+  } else if (query.sort === "failed") {
+    items = [...items].sort(
+      (left, right) =>
+        Number(right.task.outcome === "failed") - Number(left.task.outcome === "failed") ||
+        right.task.updatedAt - left.task.updatedAt,
+    );
+  } else {
+    items = [...items].sort((left, right) => right.task.updatedAt - left.task.updatedAt);
+  }
+  const total = items.length;
+  const offset = Math.max(0, query.offset ?? 0);
+  const limit = Math.max(1, query.limit ?? 200);
+  return {
+    ...TASK_CENTER_PAGE,
+    items: items.slice(offset, offset + limit),
+    total,
+  };
+}
+
+function patchTask(id: number, changes: Partial<TaskRecord>): TaskRecord {
+  taskItems = taskItems.map((item) =>
+    item.task.id === id
+      ? { ...item, task: { ...item.task, ...changes, updatedAt: Date.now() } }
+      : item,
+  );
+  const found = taskItems.find((item) => item.task.id === id);
+  if (!found) throw new Error(`mock: 没有任务 ${id}`);
+  return found.task;
+}
 
 function byId(id: number): Video {
   const found = videos.find((video) => video.id === id);
@@ -81,7 +155,51 @@ export const mockClient: MuseClient = {
       JAV_TASK_OVERVIEWS.find((task) => task.videoId === id) ?? null,
     ),
   listJavTaskOverviews: () => Promise.resolve(JAV_TASK_OVERVIEWS),
-  backgroundTasks: () => Promise.resolve(BACKGROUND),
+  queryTasks: (query) => Promise.resolve(queryTaskPage(query)),
+  taskDetail: (id) => {
+    const item = taskItems.find((row) => row.task.id === id);
+    const base = taskDetailFor(id);
+    return Promise.resolve(item ? { ...base, task: item.task, video: item.video } : base);
+  },
+  pauseTask: (id) => {
+    patchTask(id, { state: "paused" });
+    return afterWrite(undefined);
+  },
+  resumeTask: (id) => {
+    patchTask(id, { state: "queued" });
+    return afterWrite(undefined);
+  },
+  cancelTask: (id) => {
+    const current = patchTask(id, {});
+    patchTask(id, {
+      state: "finished",
+      outcome: "cancelled",
+      progress: { ...current.progress, message: "已取消" },
+    });
+    return afterWrite(undefined);
+  },
+  retryTask: (id) => {
+    const original = patchTask(id, {});
+    const retried: TaskRecord = {
+      ...original,
+      id: Math.max(...taskItems.map((item) => item.task.id)) + 1,
+      state: "queued",
+      outcome: undefined,
+      attempts: 0,
+      error: undefined,
+      errorCode: undefined,
+      retryOf: id,
+      trigger: "manual",
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      startedAt: undefined,
+      finishedAt: undefined,
+      nextAttemptAt: undefined,
+    } as TaskRecord;
+    const source = taskItems.find((item) => item.task.id === id);
+    if (source) taskItems = [...taskItems, { ...source, task: retried }];
+    return afterWrite(retried);
+  },
 
   listJavDuplicates: () => Promise.resolve(JAV_DUPLICATES),
   listContentDuplicates: () => Promise.resolve(CONTENT_DUPLICATES),

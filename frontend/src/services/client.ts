@@ -15,7 +15,6 @@
 import type {
   ActorProfile,
   ActorSummary,
-  BackgroundTasks,
   ContentDuplicateGroup,
   ContentScanStatus,
   Highlight,
@@ -25,6 +24,10 @@ import type {
   JavTask,
   JavTaskOverview,
   SimilarVideo,
+  TaskCenterDetail,
+  TaskCenterPage,
+  TaskQuery,
+  TaskRecord,
   TrashSnapshot,
   Video,
 } from "../types";
@@ -54,9 +57,13 @@ export interface MuseClient {
   videoJavTask(id: number): Promise<JavTask | null>;
   listJavTaskOverviews(): Promise<JavTaskOverview[]>;
 
-  // ---- background work ----
-  /** 后台任务看板：刮削、片名翻译、内容扫描等任务的进度（只读）。 */
-  backgroundTasks(): Promise<BackgroundTasks>;
+  // ---- unified task center ----
+  queryTasks(query: TaskQuery): Promise<TaskCenterPage>;
+  taskDetail(id: number): Promise<TaskCenterDetail>;
+  pauseTask(id: number): Promise<void>;
+  resumeTask(id: number): Promise<void>;
+  cancelTask(id: number): Promise<void>;
+  retryTask(id: number): Promise<TaskRecord>;
 
   // ---- duplicate reads ----
   listJavDuplicates(includeIgnored?: boolean): Promise<JavDuplicateGroup[]>;
@@ -119,7 +126,12 @@ export const client: MuseClient = {
   videoJav: (id) => bound().videoJav(id),
   videoJavTask: (id) => bound().videoJavTask(id),
   listJavTaskOverviews: () => bound().listJavTaskOverviews(),
-  backgroundTasks: () => bound().backgroundTasks(),
+  queryTasks: (query) => bound().queryTasks(query),
+  taskDetail: (id) => bound().taskDetail(id),
+  pauseTask: (id) => bound().pauseTask(id),
+  resumeTask: (id) => bound().resumeTask(id),
+  cancelTask: (id) => bound().cancelTask(id),
+  retryTask: (id) => bound().retryTask(id),
 
   listJavDuplicates: (includeIgnored) => bound().listJavDuplicates(includeIgnored),
   listContentDuplicates: (includeIgnored) => bound().listContentDuplicates(includeIgnored),

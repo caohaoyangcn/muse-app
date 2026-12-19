@@ -1,22 +1,244 @@
 package tasks
 
-import "testing"
+import (
+	"context"
+	"database/sql"
+	"io"
+	"log/slog"
+	"testing"
+	"time"
 
-// Running rows lead, oldest first, so a long pass stays where the user found
-// it; finished rows follow by most recent update.
-func TestSortRunningFirstThenRecent(t *testing.T) {
-	list := []Task{
-		{ID: "done-old", State: StateDone, UpdatedAt: 10},
-		{ID: "run-new", State: StateRunning, StartedAt: 200},
-		{ID: "done-new", State: StateDone, UpdatedAt: 30},
-		{ID: "run-old", State: StateRunning, StartedAt: 100},
+	"muse-app/backend/database"
+)
+
+func openTaskStore(t *testing.T) (*SQLiteStore, *sql.DB) {
+	t.Helper()
+	db, _, err := database.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("open database: %v", err)
 	}
-	Sort(list)
+	t.Cleanup(func() { _ = db.Close() })
+	return NewSQLiteStore(db), db
+}
 
-	want := []string{"run-old", "run-new", "done-new", "done-old"}
-	for i, id := range want {
-		if list[i].ID != id {
-			t.Fatalf("row %d = %q, want %q (list = %+v)", i, list[i].ID, id, list)
+func testManager(t *testing.T, specs ...ExecutorSpec) (*Manager, *SQLiteStore) {
+	t.Helper()
+	store, _ := openTaskStore(t)
+	manager := NewManager(store, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	for _, spec := range specs {
+		if err := manager.Register(spec); err != nil {
+			t.Fatalf("register: %v", err)
+		}
+	}
+	manager.Start()
+	t.Cleanup(manager.Close)
+	return manager, store
+}
+
+func waitTask(t *testing.T, manager *Manager, id int64, want func(Task) bool) Task {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		task, err := manager.Get(id)
+		if err != nil {
+			t.Fatalf("get task: %v", err)
+		}
+		if want(task) {
+			return task
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	task, _ := manager.Get(id)
+	t.Fatalf("task did not reach expected state: %+v", task)
+	return Task{}
+}
+
+type progressExecutor struct{}
+
+func (e *progressExecutor) Run(_ context.Context, _ Execution, reporter Reporter) Result {
+	done, total := 1, 1
+	_ = reporter.Progress(ProgressUpdate{Done: &done, Total: &total, Unit: "部", Step: "写入结果", Message: "完成"})
+	return Result{Outcome: OutcomeSucceeded, Message: "完成"}
+}
+
+func TestManagerRunsTaskAndReportsProgress(t *testing.T) {
+	manager, _ := testManager(t, ExecutorSpec{Type: TypeFileScan, Name: "file-scan", Executor: &progressExecutor{}})
+
+	task, created, err := manager.Enqueue(NewTask{Type: TypeFileScan, VideoID: 7, SubjectTitle: "测试影片"})
+	if err != nil || !created {
+		t.Fatalf("enqueue: task=%+v created=%v err=%v", task, created, err)
+	}
+	finished := waitTask(t, manager, task.ID, func(task Task) bool {
+		return task.State == StateFinished
+	})
+	if finished.Outcome != OutcomeSucceeded {
+		t.Fatalf("outcome = %q, want succeeded", finished.Outcome)
+	}
+	if finished.Progress.Done != 1 || finished.Progress.Total != 1 || finished.Progress.Unit != "部" {
+		t.Fatalf("progress = %+v, want 1/1 部", finished.Progress)
+	}
+	attempts, err := manager.Attempts(task.ID)
+	if err != nil {
+		t.Fatalf("attempts: %v", err)
+	}
+	if len(attempts) != 1 || attempts[0].State != AttemptSucceeded || attempts[0].Number != 1 {
+		t.Fatalf("attempts = %+v, want one succeeded attempt", attempts)
+	}
+}
+
+func TestManagerDeduplicatesActiveTask(t *testing.T) {
+	block := make(chan struct{})
+	exec := executorFunc(func(ctx context.Context, _ Execution, _ Reporter) Result {
+		select {
+		case <-ctx.Done():
+		case <-block:
+		}
+		return Result{Outcome: OutcomeSucceeded}
+	})
+	manager, _ := testManager(t, ExecutorSpec{Type: TypeScrape, Executor: exec})
+	t.Cleanup(func() { close(block) })
+
+	req := NewTask{Type: TypeScrape, VideoID: 9, DedupeKey: "scrape:9"}
+	first, created, err := manager.Enqueue(req)
+	if err != nil || !created {
+		t.Fatalf("first enqueue: %+v %v %v", first, created, err)
+	}
+	second, created, err := manager.Enqueue(req)
+	if err != nil || created {
+		t.Fatalf("second enqueue: created=%v err=%v", created, err)
+	}
+	if second.ID != first.ID {
+		t.Fatalf("second id = %d, want %d", second.ID, first.ID)
+	}
+}
+
+type failingExecutor struct {
+	calls int
+}
+
+func (e *failingExecutor) Run(context.Context, Execution, Reporter) Result {
+	e.calls++
+	return Result{Outcome: OutcomeFailed, Error: "boom"}
+}
+
+func TestRetryCreatesNewTaskAndKeepsTerminalHistory(t *testing.T) {
+	exec := &failingExecutor{}
+	manager, _ := testManager(t, ExecutorSpec{Type: TypeHighlight, Executor: exec})
+	first, _, err := manager.Enqueue(NewTask{
+		Type: TypeHighlight, VideoID: 3, DedupeKey: "highlight:3",
+		Payload: []byte(`{"highlightId":11}`),
+	})
+	if err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	finished := waitTask(t, manager, first.ID, func(task Task) bool { return task.State == StateFinished })
+	if finished.Outcome != OutcomeFailed {
+		t.Fatalf("outcome = %q, want failed", finished.Outcome)
+	}
+	second, err := manager.Retry(first.ID)
+	if err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if second.ID == first.ID || second.RetryOf != first.ID {
+		t.Fatalf("retry task = %+v, want a new row pointing at %d", second, first.ID)
+	}
+	waitTask(t, manager, second.ID, func(task Task) bool { return task.State == StateFinished })
+	if exec.calls != 2 {
+		t.Fatalf("executor calls = %d, want 2", exec.calls)
+	}
+	original, err := manager.Get(first.ID)
+	if err != nil {
+		t.Fatalf("get original: %v", err)
+	}
+	if original.State != StateFinished || original.Outcome != OutcomeFailed {
+		t.Fatalf("original changed after retry: %+v", original)
+	}
+}
+
+type interruptOnceExecutor struct {
+	calls int
+}
+
+func (e *interruptOnceExecutor) Run(ctx context.Context, _ Execution, _ Reporter) Result {
+	e.calls++
+	if e.calls == 1 {
+		<-ctx.Done()
+		return Result{}
+	}
+	return Result{Outcome: OutcomeSucceeded, Message: "完成"}
+}
+
+func TestPauseAndResumeQueuesTaskAgain(t *testing.T) {
+	exec := &interruptOnceExecutor{}
+	manager, _ := testManager(t, ExecutorSpec{Type: TypeContentScan, Executor: exec, Pausable: true})
+	task, _, err := manager.Enqueue(NewTask{Type: TypeContentScan, VideoID: 4})
+	if err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	waitTask(t, manager, task.ID, func(task Task) bool { return task.State == StateRunning })
+	if err := manager.Pause(task.ID); err != nil {
+		t.Fatalf("pause: %v", err)
+	}
+	paused := waitTask(t, manager, task.ID, func(task Task) bool { return task.State == StatePaused })
+	if paused.Outcome != "" {
+		t.Fatalf("paused task outcome = %q, want empty", paused.Outcome)
+	}
+	if err := manager.Resume(task.ID); err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+	finished := waitTask(t, manager, task.ID, func(task Task) bool { return task.State == StateFinished })
+	if finished.Outcome != OutcomeSucceeded {
+		t.Fatalf("outcome after resume = %q, want succeeded", finished.Outcome)
+	}
+	if exec.calls != 2 {
+		t.Fatalf("executor calls = %d, want 2", exec.calls)
+	}
+}
+
+func TestCancelRunningTaskFinishesCancelled(t *testing.T) {
+	exec := executorFunc(func(ctx context.Context, _ Execution, _ Reporter) Result {
+		<-ctx.Done()
+		return Result{}
+	})
+	manager, _ := testManager(t, ExecutorSpec{Type: TypeFileScan, Executor: exec})
+	task, _, err := manager.Enqueue(NewTask{Type: TypeFileScan, VideoID: 8})
+	if err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	waitTask(t, manager, task.ID, func(task Task) bool { return task.State == StateRunning })
+	if err := manager.Cancel(task.ID); err != nil {
+		t.Fatalf("cancel: %v", err)
+	}
+	finished := waitTask(t, manager, task.ID, func(task Task) bool { return task.State == StateFinished })
+	if finished.Outcome != OutcomeCancelled {
+		t.Fatalf("outcome = %q, want cancelled", finished.Outcome)
+	}
+}
+
+type executorFunc func(context.Context, Execution, Reporter) Result
+
+func (f executorFunc) Run(ctx context.Context, execution Execution, reporter Reporter) Result {
+	return f(ctx, execution, reporter)
+}
+
+func TestStateTransitionTableRejectsTerminalReopen(t *testing.T) {
+	if validTransition(StateFinished, StateQueued, "") {
+		t.Fatal("finished task must not reopen")
+	}
+	if validTransition(StateFinished, StateRunning, "") {
+		t.Fatal("finished task must not run again")
+	}
+	if !validTransition(StateRunning, StateQueued, "") {
+		t.Fatal("running task must be able to return to queued for a retry")
+	}
+}
+
+func TestMigrationCreatesTaskTables(t *testing.T) {
+	_, db := openTaskStore(t)
+	for _, table := range []string{"tasks", "task_attempts", "task_work_items"} {
+		var n int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("table %s count = %d, err = %v", table, n, err)
 		}
 	}
 }

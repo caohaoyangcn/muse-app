@@ -82,6 +82,10 @@ type Fingerprinter struct {
 	closeOnce sync.Once
 	jobsMu    sync.RWMutex
 	closed    bool
+	// dispatch, when set, hands work to the unified task kernel instead of the
+	// private in-memory queue. It is wired once at startup and left nil in
+	// domain tests that exercise the legacy worker directly.
+	dispatch func(id int64)
 }
 
 // fingerprintJob is one queued id plus, for a scan, the callback that reports
@@ -127,8 +131,14 @@ func NewFingerprinter(repo VideoRepository, emit func(name string, data ...any),
 // caller.
 func (f *Fingerprinter) Enqueue(id int64) {
 	f.jobsMu.RLock()
-	defer f.jobsMu.RUnlock()
 	if f.closed {
+		f.jobsMu.RUnlock()
+		return
+	}
+	dispatch := f.dispatch
+	f.jobsMu.RUnlock()
+	if dispatch != nil {
+		dispatch(id)
 		return
 	}
 	select {
@@ -136,6 +146,14 @@ func (f *Fingerprinter) Enqueue(id int64) {
 	default:
 		f.log.Warn("fingerprint queue full, dropping job", "id", id)
 	}
+}
+
+// SetDispatcher routes every request to the unified task kernel. Wired before
+// Start; nil keeps the legacy in-memory queue used by domain tests.
+func (f *Fingerprinter) SetDispatcher(dispatch func(id int64)) {
+	f.jobsMu.Lock()
+	f.dispatch = dispatch
+	f.jobsMu.Unlock()
 }
 
 // Close stops accepting jobs and drains the ones already queued. Safe to call

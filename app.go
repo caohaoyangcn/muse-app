@@ -300,14 +300,49 @@ func (a *App) TranslateMissingTitles() (int, error) {
 	return a.lib.TranslateMissingJavTitles()
 }
 
-// BackgroundTasks returns the read-only 后台任务 snapshot the dashboard draws:
-// translation, scrape, both library scans and the actor backfill, each as the
-// owning service reports it.
-func (a *App) BackgroundTasks() (tasks.Snapshot, error) {
+// QueryTasks returns the unified task-center page with optional filters,
+// keyword search, sorting and pagination.
+func (a *App) QueryTasks(query tasks.Query) (api.TaskCenterPage, error) {
 	if a.lib == nil {
-		return tasks.Snapshot{}, fmt.Errorf("library not initialized")
+		return api.TaskCenterPage{}, fmt.Errorf("library not initialized")
 	}
-	return a.lib.BackgroundTasks(), nil
+	return a.lib.QueryTasks(query)
+}
+
+// TaskDetail returns one task with attempt/work-item history and its favorite.
+func (a *App) TaskDetail(id int64) (api.TaskCenterDetail, error) {
+	if a.lib == nil {
+		return api.TaskCenterDetail{}, fmt.Errorf("library not initialized")
+	}
+	return a.lib.TaskDetail(id)
+}
+
+func (a *App) PauseTask(id int64) error {
+	if a.lib == nil {
+		return fmt.Errorf("library not initialized")
+	}
+	return a.lib.PauseTask(id)
+}
+
+func (a *App) ResumeTask(id int64) error {
+	if a.lib == nil {
+		return fmt.Errorf("library not initialized")
+	}
+	return a.lib.ResumeTask(id)
+}
+
+func (a *App) CancelTask(id int64) error {
+	if a.lib == nil {
+		return fmt.Errorf("library not initialized")
+	}
+	return a.lib.CancelTask(id)
+}
+
+func (a *App) RetryTask(id int64) (tasks.Task, error) {
+	if a.lib == nil {
+		return tasks.Task{}, fmt.Errorf("library not initialized")
+	}
+	return a.lib.RetryTask(id)
 }
 
 // RetranslateAllTitles queues every successfully scraped favorite for a fresh
@@ -379,8 +414,15 @@ func (a *App) Emit(name string, data ...any) {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx.Store(&ctx)
-	// Re-check every favorite's file existence in the background (spec-v1.md §20).
-	go a.videos.RefreshAllStatuses()
+	// Re-check every favorite's file existence through the unified task kernel
+	// (spec-v1.md §20).
+	go func() {
+		if a.lib != nil {
+			if err := a.lib.QueueFileScan(tasks.TriggerStartup); err != nil && a.log != nil {
+				a.log.Warn("queue startup file scan failed", "err", err)
+			}
+		}
+	}()
 	// Re-process favorites missing metadata or an automatic cover. Run on every
 	// startup: it is idempotent and self-healing, so a transient media-read
 	// failure does not permanently leave a favorite without its cover.

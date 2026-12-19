@@ -65,6 +65,12 @@ import {
   ListTrash as ListTrashBinding,
   ActorProfile as FetchActorProfile,
   ActorFillStatus as FetchActorFillStatus,
+  CancelTask,
+  PauseTask,
+  QueryTasks,
+  ResumeTask,
+  RetryTask,
+  TaskDetail,
   StartActorFill,
   VideosByActor,
   SimilarVideos,
@@ -78,7 +84,6 @@ import {
   ConfirmContentDuplicate,
   ScanContentDuplicates,
   ContentScanStatus as ContentScanStatusBinding,
-  BackgroundTasks as BackgroundTasksBinding,
   ScanFileStatuses,
   FileScanStatus as FileScanStatusBinding,
   ScrapeVideoJav,
@@ -106,7 +111,6 @@ import type {
   ActorFillStatus,
   ActorProfile,
   ActorSummary,
-  BackgroundTasks,
   ServerStartInfo,
   SimilarVideo,
   Video,
@@ -132,6 +136,10 @@ import type {
   Highlight,
   HighlightItem,
   HighlightPreview,
+  TaskCenterDetail,
+  TaskCenterPage,
+  TaskQuery,
+  TaskRecord,
 } from "../types";
 
 /**
@@ -338,8 +346,12 @@ export const scanContentDuplicates = (): Promise<ContentScanStatus> =>
 export const contentScanStatus = (): Promise<ContentScanStatus> =>
   ContentScanStatusBinding();
 
-/** 后台任务看板：刮削、片名翻译、内容扫描等任务的只读进度快照。 */
-export const backgroundTasks = (): Promise<BackgroundTasks> => BackgroundTasksBinding();
+export const queryTasks = (query: TaskQuery): Promise<TaskCenterPage> => QueryTasks(query);
+export const taskDetail = (id: number): Promise<TaskCenterDetail> => TaskDetail(id);
+export const pauseTask = (id: number): Promise<void> => PauseTask(id);
+export const resumeTask = (id: number): Promise<void> => ResumeTask(id);
+export const cancelTask = (id: number): Promise<void> => CancelTask(id);
+export const retryTask = (id: number): Promise<TaskRecord> => RetryTask(id);
 export const scrapeVideoJav = (id: number, force = false): Promise<void> => ScrapeVideoJav(id, force);
 export const scrapeVideosJav = (force = false): Promise<number> => ScrapeVideosJav(force);
 export const setVideoJavOverride = (id: number, mode: string, code: string): Promise<void> =>

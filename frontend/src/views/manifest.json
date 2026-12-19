@@ -72,11 +72,11 @@
       "model": "src/views/highlights/useVideoHighlights.ts"
     },
     {
-      "id": "scrape",
+      "id": "tasks",
       "title": "任务",
       "desktop": "src/components/TaskBoard.tsx",
-      "mobile": "src/mobile/components/ScrapeTaskView.tsx",
-      "model": "src/views/scrape/useScrapeTasks.ts"
+      "mobile": "src/mobile/components/TaskCenterView.tsx",
+      "model": "src/views/tasks/useTaskCenter.ts"
     },
     {
       "id": "settings",
@@ -152,12 +152,6 @@
       "platform": "mobile",
       "capability": "关键字筛选",
       "reason": "当前只在桌面端按指纹或文件名筛选"
-    },
-    {
-      "view": "scrape",
-      "platform": "mobile",
-      "capability": "关键字筛选与排序切换",
-      "reason": "移动端按分组看任务，不提供关键字与创建时间排序"
     },
     {
       "view": "video-detail",

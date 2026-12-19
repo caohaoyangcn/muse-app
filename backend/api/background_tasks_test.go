@@ -11,12 +11,11 @@ import (
 
 	"muse-app/backend/database"
 	"muse-app/backend/jav"
+	"muse-app/backend/taskexec"
 	"muse-app/backend/tasks"
 	"muse-app/backend/video"
 )
 
-// bgTranslator answers immediately so a facade test can watch the dashboard go
-// from running to done without a provider.
 type bgTranslator struct{ result string }
 
 func (t bgTranslator) Configured() bool { return true }
@@ -35,10 +34,7 @@ func (t bgTranslator) TranslateTitles(_ context.Context, titles []string) ([]str
 	return translations, errs
 }
 
-// newBackgroundLibrary wires a real facade over a migrated database with one
-// successfully scraped favorite, which is the smallest library that can show a
-// translation task and a scrape row.
-func newBackgroundLibrary(t *testing.T) (*Library, *jav.Service, *sql.DB, int64) {
+func newBackgroundLibrary(t *testing.T) (*Library, *jav.Service, *tasks.Manager, *sql.DB, int64) {
 	t.Helper()
 	db, err := sql.Open(database.DriverName, "file:"+filepath.Join(t.TempDir(), "app.db"))
 	if err != nil {
@@ -52,11 +48,19 @@ func newBackgroundLibrary(t *testing.T) (*Library, *jav.Service, *sql.DB, int64)
 
 	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
 	vr := video.NewSQLiteRepository(db)
-	lib := New(video.NewService(vr, nil, t.TempDir(), discard, nil), discard)
+	videoSvc := video.NewService(vr, nil, t.TempDir(), discard, nil)
+	lib := New(videoSvc, discard)
 	javRepo := jav.NewSQLiteRepository(db)
 	svc := jav.NewService(javRepo, vr, nil, "", nil, discard, 1)
 	t.Cleanup(svc.Close)
 	lib.SetJavService(svc)
+
+	manager := tasks.NewManager(tasks.NewSQLiteStore(db), discard)
+	if err := taskexec.RegisterAll(manager, videoSvc, svc); err != nil {
+		t.Fatal(err)
+	}
+	lib.SetTaskManager(manager)
+	t.Cleanup(manager.Close)
 
 	v := &video.Video{
 		Path:      filepath.Join(t.TempDir(), "IPX-633.mp4"),
@@ -75,86 +79,281 @@ func newBackgroundLibrary(t *testing.T) (*Library, *jav.Service, *sql.DB, int64)
 	if err := javRepo.SaveSuccess(v.ID, jav.Metadata{Code: "IPX-633", Title: "となりの人妻"}, "filename", 1); err != nil {
 		t.Fatal(err)
 	}
-	// The scrape itself succeeded; only the task row is set here because the
-	// fixture skips the worker.
 	if _, err := db.Exec(`UPDATE jav_scrape_tasks SET status='succeeded', finished_at=1 WHERE video_id=?`, v.ID); err != nil {
 		t.Fatal(err)
 	}
-	return lib, svc, db, v.ID
+	return lib, svc, manager, db, v.ID
 }
 
-// waitForTask polls the snapshot until the row appears in the wanted state.
-func waitForTask(t *testing.T, lib *Library, id string, want func(tasks.Task) bool) tasks.Task {
+func waitForTaskItem(t *testing.T, lib *Library, match func(tasks.Task) bool) TaskCenterItem {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		for _, task := range lib.BackgroundTasks().Tasks {
-			if task.ID == id && want(task) {
-				return task
+		page, err := lib.QueryTasks(tasks.Query{Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range page.Items {
+			if match(item.Task) {
+				return item
 			}
 		}
-		time.Sleep(5 * time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatalf("task %q did not reach the expected state: %+v", id, lib.BackgroundTasks().Tasks)
-	return tasks.Task{}
+	t.Fatal("task did not reach the expected state")
+	return TaskCenterItem{}
 }
 
-// A finished translation pass is projected with its counts and unit, which is
-// what the dashboard draws instead of the log lines users had to read.
-func TestBackgroundTasksProjectsTranslationPass(t *testing.T) {
-	lib, svc, _, _ := newBackgroundLibrary(t)
-	svc.SetTitleTranslator(bgTranslator{result: "邻家的人妻"})
-	if _, err := lib.TranslateMissingJavTitles(); err != nil {
-		t.Fatalf("translate missing: %v", err)
+func TestQueryTasksKeepsIndependentRowsLinkedToVideo(t *testing.T) {
+	lib, _, _, _, videoID := newBackgroundLibrary(t)
+	if _, _, err := lib.queueScrapeTask(videoID, false, tasks.TriggerManual); err != nil {
+		t.Fatal(err)
 	}
-
-	row := waitForTask(t, lib, "title-translation", func(task tasks.Task) bool {
-		return task.State == tasks.StateDone
-	})
-	if row.Total != 1 || row.Done != 1 || row.Failed != 0 {
-		t.Fatalf("translation row = %+v, want one successful row", row)
-	}
-	if row.Unit != "条" || row.Kind != tasks.KindBatch {
-		t.Fatalf("translation row = %+v, want a 条 batch", row)
-	}
-	if row.StartedAt == 0 {
-		t.Fatalf("translation row = %+v, want a start time", row)
-	}
-}
-
-// A scrape queue has no batch boundary, so the row reports depth and a detail
-// target instead of a percentage.
-func TestBackgroundTasksReportsScrapeQueueDepth(t *testing.T) {
-	lib, _, db, id := newBackgroundLibrary(t)
-	// Put the finished fixture task back in the queue so the row has depth to
-	// report.
-	if _, err := db.Exec(`UPDATE jav_scrape_tasks SET status='queued', finished_at=0 WHERE video_id=?`, id); err != nil {
+	if _, _, err := lib.queueTitleTranslationTask(videoID, tasks.TriggerRule); err != nil {
 		t.Fatal(err)
 	}
 
-	row := waitForTask(t, lib, "scrape", func(task tasks.Task) bool {
-		return task.State == tasks.StateRunning
+	page, err := lib.QueryTasks(tasks.Query{Sort: "updated_desc", Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 2 || len(page.Items) != 2 {
+		t.Fatalf("page = %+v, want two independent tasks", page)
+	}
+	for _, item := range page.Items {
+		if item.Video == nil || item.Video.ID != videoID || item.Video.JavCode != "IPX-633" {
+			t.Fatalf("item video = %+v, want the linked favorite", item.Video)
+		}
+		if item.Task.VideoID != videoID {
+			t.Fatalf("task = %+v, want video %d", item.Task, videoID)
+		}
+	}
+	if page.Facets.Types[string(tasks.TypeScrape)] != 1 ||
+		page.Facets.Types[string(tasks.TypeTitleTranslation)] != 1 {
+		t.Fatalf("facets = %+v", page.Facets)
+	}
+
+	filtered, err := lib.QueryTasks(tasks.Query{
+		Types:   []tasks.Type{tasks.TypeScrape},
+		Keyword: "ipx-633",
+		Limit:   100,
 	})
-	if row.Total != 0 {
-		t.Fatalf("scrape row = %+v, want no invented denominator", row)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if row.Message == "" {
-		t.Fatalf("scrape row = %+v, want a queue breakdown", row)
-	}
-	if row.Detail != "scrapeTasks" {
-		t.Fatalf("scrape row = %+v, want the board as its detail view", row)
+	if filtered.Total != 1 || filtered.Items[0].Task.Type != tasks.TypeScrape {
+		t.Fatalf("filtered = %+v, want only the scrape task", filtered)
 	}
 }
 
-// Without services the dashboard is empty rather than nil: the JSON contract is
-// an array, and an empty screen is the honest answer.
-func TestBackgroundTasksWithoutServices(t *testing.T) {
-	lib := New(nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	snapshot := lib.BackgroundTasks()
-	if snapshot.Tasks == nil {
-		t.Fatal("tasks = nil, want an empty slice")
+func TestTaskDisplayStatusMapsControlPlaneAndOutcome(t *testing.T) {
+	cases := []struct {
+		name string
+		task tasks.Task
+		want string
+	}{
+		{name: "queued", task: tasks.Task{State: tasks.StateQueued}, want: "queued"},
+		{name: "running", task: tasks.Task{State: tasks.StateRunning}, want: "running"},
+		{name: "paused", task: tasks.Task{State: tasks.StatePaused}, want: "paused"},
+		{name: "cancelling", task: tasks.Task{State: tasks.StateCancelling}, want: "cancelling"},
+		{
+			name: "succeeded",
+			task: tasks.Task{State: tasks.StateFinished, Outcome: tasks.OutcomeSucceeded},
+			want: "succeeded",
+		},
+		{
+			name: "partial",
+			task: tasks.Task{State: tasks.StateFinished, Outcome: tasks.OutcomePartial},
+			want: "partial",
+		},
+		{
+			name: "failed",
+			task: tasks.Task{State: tasks.StateFinished, Outcome: tasks.OutcomeFailed},
+			want: "failed",
+		},
+		{
+			name: "cancelled",
+			task: tasks.Task{State: tasks.StateFinished, Outcome: tasks.OutcomeCancelled},
+			want: "cancelled",
+		},
 	}
-	if len(snapshot.Tasks) != 0 {
-		t.Fatalf("tasks = %+v, want none", snapshot.Tasks)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := TaskDisplayStatus(tc.task); got != tc.want {
+				t.Fatalf("TaskDisplayStatus(%+v) = %q, want %q", tc.task, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestQueryTasksFiltersCompositeStatusWithUnfilteredFacets(t *testing.T) {
+	lib, _, _, _, videoID := newBackgroundLibrary(t)
+	if _, _, err := lib.queueScrapeTask(videoID, false, tasks.TriggerManual); err != nil {
+		t.Fatal(err)
+	}
+	cancelled, _, err := lib.queueTitleTranslationTask(videoID, tasks.TriggerRule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.CancelTask(cancelled.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := lib.QueryTasks(tasks.Query{
+		Statuses: []string{"cancelled"},
+		Limit:    100,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 1 || len(page.Items) != 1 {
+		t.Fatalf("filtered page = %+v, want only the cancelled task", page)
+	}
+	if page.Items[0].Task.ID != cancelled.ID || page.Items[0].Task.Outcome != tasks.OutcomeCancelled {
+		t.Fatalf("filtered item = %+v, want cancelled task %d", page.Items[0], cancelled.ID)
+	}
+	if page.Facets.Statuses["queued"] != 1 || page.Facets.Statuses["cancelled"] != 1 {
+		t.Fatalf("facets = %+v, want unfiltered queued and cancelled counts", page.Facets)
+	}
+	if page.Facets.Types[string(tasks.TypeScrape)] != 1 ||
+		page.Facets.Types[string(tasks.TypeTitleTranslation)] != 1 {
+		t.Fatalf("type facets = %+v, want unfiltered counts", page.Facets.Types)
+	}
+}
+
+func TestActorFillStatusAdaptsUnifiedTaskHistory(t *testing.T) {
+	lib, _, manager, db, _ := newBackgroundLibrary(t)
+	created, err := manager.EnqueueMany([]tasks.NewTask{
+		{
+			Type:         tasks.TypeActorFill,
+			SubjectKind:  tasks.SubjectActor,
+			SubjectID:    "葵つかさ",
+			SubjectTitle: "葵つかさ",
+			Trigger:      tasks.TriggerManual,
+			DedupeKey:    "actor_fill:葵つかさ",
+		},
+		{
+			Type:         tasks.TypeActorFill,
+			SubjectKind:  tasks.SubjectActor,
+			SubjectID:    "水野あかり",
+			SubjectTitle: "水野あかり",
+			Trigger:      tasks.TriggerManual,
+			DedupeKey:    "actor_fill:水野あかり",
+		},
+		{
+			Type:         tasks.TypeActorFill,
+			SubjectKind:  tasks.SubjectActor,
+			SubjectID:    "白石みなみ",
+			SubjectTitle: "白石みなみ",
+			Trigger:      tasks.TriggerManual,
+			DedupeKey:    "actor_fill:白石みなみ",
+		},
+	}, "batch-actors")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created != 3 {
+		t.Fatalf("created = %d, want 3", created)
+	}
+	rows, err := manager.List(tasks.Query{Types: []tasks.Type{tasks.TypeActorFill}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := make(map[string]int64, len(rows))
+	for _, row := range rows {
+		byName[row.SubjectID] = row.ID
+	}
+	if _, err := db.Exec(
+		`UPDATE tasks SET state='running', current_step='正在查询演员资料' WHERE id=?`,
+		byName["葵つかさ"],
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(
+		`UPDATE tasks SET state='finished', outcome='succeeded', error_code=? WHERE id=?`,
+		jav.ErrorNotFound, byName["水野あかり"],
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(
+		`UPDATE tasks SET state='finished', outcome='failed', error='timeout' WHERE id=?`,
+		byName["白石みなみ"],
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	status, err := lib.ActorFillStatus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Total != 3 || status.Running != 1 || status.Current != "正在查询演员资料" ||
+		status.NotFound != 1 || status.Failed != 1 || !status.Active {
+		t.Fatalf("status = %+v, want one running, one not found and one failed", status)
+	}
+}
+
+func TestTranslateMissingTitlesRunsThroughKernel(t *testing.T) {
+	lib, svc, manager, _, videoID := newBackgroundLibrary(t)
+	svc.SetTitleTranslator(bgTranslator{result: "邻家的人妻"})
+	manager.Start()
+	queued, err := lib.TranslateMissingJavTitles()
+	if err != nil {
+		t.Fatalf("translate missing: %v", err)
+	}
+	if queued != 1 {
+		t.Fatalf("queued = %d, want 1", queued)
+	}
+
+	item := waitForTaskItem(t, lib, func(task tasks.Task) bool {
+		return task.Type == tasks.TypeTitleTranslation && task.State == tasks.StateFinished
+	})
+	if item.Task.Outcome != tasks.OutcomeSucceeded {
+		t.Fatalf("task = %+v, want succeeded", item.Task)
+	}
+	if item.Task.Progress.Done != 1 || item.Task.Progress.Total != 1 {
+		t.Fatalf("progress = %+v, want one completed translation", item.Task.Progress)
+	}
+	detail, err := lib.TaskDetail(item.Task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(detail.Attempts) != 1 || detail.Attempts[0].State != tasks.AttemptSucceeded {
+		t.Fatalf("attempts = %+v, want one succeeded attempt", detail.Attempts)
+	}
+	if detail.Video == nil || detail.Video.ID != videoID {
+		t.Fatalf("detail video = %+v", detail.Video)
+	}
+}
+
+func TestTaskCancelAndRetryPreserveHistory(t *testing.T) {
+	lib, _, _, _, videoID := newBackgroundLibrary(t)
+	created, _, err := lib.queueTitleTranslationTask(videoID, tasks.TriggerManual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.CancelTask(created.ID); err != nil {
+		t.Fatal(err)
+	}
+	cancelled, err := lib.TaskDetail(created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cancelled.Task.State != tasks.StateFinished || cancelled.Task.Outcome != tasks.OutcomeCancelled {
+		t.Fatalf("cancelled task = %+v", cancelled.Task)
+	}
+
+	retried, err := lib.RetryTask(created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retried.ID == created.ID || retried.RetryOf != created.ID || retried.State != tasks.StateQueued {
+		t.Fatalf("retried task = %+v", retried)
+	}
+}
+
+func TestQueryTasksWithoutManagerReturnsError(t *testing.T) {
+	lib := New(nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if _, err := lib.QueryTasks(tasks.Query{}); err == nil {
+		t.Fatal("want an error without a wired task manager")
 	}
 }

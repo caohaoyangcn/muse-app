@@ -287,6 +287,35 @@ func (s *Service) ListReadyHighlights() ([]Highlight, error) {
 // will have and returned immediately, so the dialog can close: the image itself
 // arrives later through the update event.
 func (s *Service) AddHighlight(videoID, startMs, endMs int64) (*Highlight, error) {
+	h, err := s.createQueuedHighlight(videoID, startMs, endMs)
+	if err != nil {
+		return nil, err
+	}
+	s.noteHighlightQueued(h.ID)
+	if !s.enqueueHighlight(h.ID) {
+		// The queue is closing. The row stays queued and the next start picks it
+		// up, so the user's click is not lost to a race with a quit.
+		s.log.Warn("highlight queued during shutdown", "id", h.ID, "video", videoID)
+	}
+	s.log.Info("highlight queued", "id", h.ID, "video", videoID, "kind", h.Kind, "startMs", startMs, "endMs", endMs)
+	s.emitHighlightUpdated(h)
+	s.scheduleHighlightTasksUpdate()
+	return h, nil
+}
+
+// AddHighlightDeferred writes the queued row without handing it to the legacy
+// in-memory worker. The unified task kernel creates the matching task and its
+// highlight executor calls ExecuteHighlightTask.
+func (s *Service) AddHighlightDeferred(videoID, startMs, endMs int64) (*Highlight, error) {
+	h, err := s.createQueuedHighlight(videoID, startMs, endMs)
+	if err != nil {
+		return nil, err
+	}
+	s.emitHighlightUpdated(h)
+	return h, nil
+}
+
+func (s *Service) createQueuedHighlight(videoID, startMs, endMs int64) (*Highlight, error) {
 	v, err := s.repo.Get(videoID)
 	if err != nil {
 		return nil, err
@@ -325,15 +354,6 @@ func (s *Service) AddHighlight(videoID, startMs, endMs int64) (*Highlight, error
 		_ = s.repo.DeleteHighlight(videoID, h.ID)
 		return nil, err
 	}
-	s.noteHighlightQueued(h.ID)
-	if !s.enqueueHighlight(h.ID) {
-		// The queue is closing. The row stays queued and the next start picks it
-		// up, so the user's click is not lost to a race with a quit.
-		s.log.Warn("highlight queued during shutdown", "id", h.ID, "video", videoID)
-	}
-	s.log.Info("highlight queued", "id", h.ID, "video", videoID, "kind", kind, "startMs", startMs, "endMs", endMs)
-	s.emitHighlightUpdated(h)
-	s.scheduleHighlightTasksUpdate()
 	return h, nil
 }
 
@@ -341,29 +361,10 @@ func (s *Service) AddHighlight(videoID, startMs, endMs int64) (*Highlight, error
 // Only an explicit failure is retried by hand; a crash is recovered automatically
 // at startup.
 func (s *Service) RetryHighlight(videoID, id int64) error {
-	h, err := s.repo.GetVideoHighlight(videoID, id)
+	h, err := s.retryHighlight(videoID, id)
 	if err != nil {
 		return err
 	}
-	switch h.Status {
-	case HighlightStatusQueued, HighlightStatusRunning:
-		// Already waiting: pressing 重试 twice is still one job.
-		return nil
-	case HighlightStatusReady:
-		return fmt.Errorf("该精彩时刻已生成，无需重试")
-	}
-	requeued, err := s.repo.RetryHighlight(videoID, id)
-	if err != nil {
-		return err
-	}
-	if !requeued {
-		// The row changed under us (deleted, or already retried elsewhere).
-		return nil
-	}
-	h.Status = HighlightStatusQueued
-	h.Error = ""
-	h.FinishedAt = 0
-	h.UpdatedAt = nowMillis()
 	s.noteHighlightQueued(id)
 	if !s.enqueueHighlight(id) {
 		s.log.Warn("highlight retried during shutdown", "id", id, "video", videoID)
@@ -372,6 +373,44 @@ func (s *Service) RetryHighlight(videoID, id int64) error {
 	s.emitHighlightUpdated(h)
 	s.scheduleHighlightTasksUpdate()
 	return nil
+}
+
+// RetryHighlightDeferred re-queues a failed highlight for the unified kernel
+// without also submitting it to the legacy worker.
+func (s *Service) RetryHighlightDeferred(videoID, id int64) (*Highlight, error) {
+	h, err := s.retryHighlight(videoID, id)
+	if err != nil {
+		return nil, err
+	}
+	s.emitHighlightUpdated(h)
+	return h, nil
+}
+
+func (s *Service) retryHighlight(videoID, id int64) (*Highlight, error) {
+	h, err := s.repo.GetVideoHighlight(videoID, id)
+	if err != nil {
+		return nil, err
+	}
+	switch h.Status {
+	case HighlightStatusQueued, HighlightStatusRunning:
+		// Already waiting: pressing 重试 twice is still one job.
+		return h, nil
+	case HighlightStatusReady:
+		return nil, fmt.Errorf("该精彩时刻已生成，无需重试")
+	}
+	requeued, err := s.repo.RetryHighlight(videoID, id)
+	if err != nil {
+		return nil, err
+	}
+	if !requeued {
+		// The row changed under us (deleted, or already retried elsewhere).
+		return h, nil
+	}
+	h.Status = HighlightStatusQueued
+	h.Error = ""
+	h.FinishedAt = 0
+	h.UpdatedAt = nowMillis()
+	return h, nil
 }
 
 // DeleteHighlight removes one highlight and the file it generated.

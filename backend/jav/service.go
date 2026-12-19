@@ -76,11 +76,31 @@ type Service struct {
 	titleRun           titleRunState
 	tasksEmitScheduled bool
 	titleMu            sync.Mutex
+
+	// managedExternally is set when the unified task kernel owns scheduling.
+	// The legacy in-memory queues stay available for service-level tests and
+	// direct callers, but a kernel executor must not enqueue a second copy of
+	// title translation or start legacy recovery behind the kernel's back.
+	managedExternally bool
 }
 
 type job struct {
 	id    int64
 	force bool
+	ctx   context.Context
+}
+
+// ScrapeRunResult is the executor-facing outcome of one scrape attempt. It is
+// deliberately independent of the task kernel: the executor maps this result
+// onto the unified state machine.
+type ScrapeRunResult struct {
+	Outcome       string
+	ErrorCode     string
+	Error         string
+	Message       string
+	Retryable     bool
+	Title         string
+	AutoTranslate bool
 }
 
 // Optional provider-side fetch contracts. They intentionally live beside the
@@ -164,6 +184,9 @@ func (s *Service) SetActorAvatarDir(dir string) {
 // Start recovers persisted tasks and starts the periodic retry scanner.
 func (s *Service) Start() {
 	s.startOnce.Do(func() {
+		if s.managedExternally {
+			return
+		}
 		close(s.scannerStarted)
 		s.recoverPending()
 		// A backfill interrupted by a quit left names running with no worker;
@@ -697,23 +720,58 @@ func (s *Service) worker() {
 	}
 }
 
+// SetExternalTaskManagement tells the service that the unified task kernel is
+// the scheduler. Legacy queues remain inert while a kernel executor calls
+// RunScrapeTask, so a scrape cannot be processed twice or spawn an unmanaged
+// title translation.
+func (s *Service) SetExternalTaskManagement(enabled bool) {
+	s.managedExternally = enabled
+}
+
+// RunScrapeTask executes one claimed attempt from the unified task kernel and
+// returns a kernel-agnostic outcome. The legacy jav_scrape_tasks row is still
+// updated so the favorite detail panel keeps its existing progress/error view.
+func (s *Service) RunScrapeTask(ctx context.Context, videoID int64, force bool) ScrapeRunResult {
+	return s.processScrape(job{id: videoID, force: force, ctx: ctx})
+}
+
 func (s *Service) process(j job) {
+	_ = s.processScrape(j)
+}
+
+func (s *Service) processScrape(j job) ScrapeRunResult {
+	ctx := j.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	d, err := s.repo.Get(j.id)
 	if err != nil {
 		s.log.Warn("jav task detail unavailable", "videoId", j.id, "errorCode", ErrorDatabase, "err", err)
-		return
+		return ScrapeRunResult{
+			Outcome:   "failed",
+			ErrorCode: ErrorDatabase,
+			Error:     err.Error(),
+			Message:   "无法读取刮削记录",
+			Retryable: true,
+		}
 	}
 	if d.OverrideMode == OverrideSkip {
 		s.finishWithoutLease(j.id, StatusDisabled, "", "")
-		return
+		return ScrapeRunResult{Outcome: "succeeded", Message: "该影片已设置为跳过刮削"}
 	}
 	if d.ScrapeStatus == StatusSucceeded && !j.force {
-		return
+		return ScrapeRunResult{Outcome: "succeeded", Message: "影片信息已刮削"}
 	}
 	v, err := s.videos.Get(j.id)
 	if err != nil {
 		s.finishWithoutLease(j.id, StatusRetryable, ErrorVideoMissing, err.Error())
-		return
+		return ScrapeRunResult{
+			Outcome:   "failed",
+			ErrorCode: ErrorVideoMissing,
+			Error:     err.Error(),
+			Message:   "源影片不可用",
+			Retryable: true,
+		}
 	}
 	code, source := d.Code, "manual"
 	codes := []string{strings.TrimSpace(code)}
@@ -721,7 +779,12 @@ func (s *Service) process(j job) {
 		codes = ExtractCodes(v.FileName)
 		if len(codes) == 0 {
 			s.finishWithoutLease(j.id, StatusNoCode, ErrorNoCode, "文件名中没有识别到番号")
-			return
+			return ScrapeRunResult{
+				Outcome:   "failed",
+				ErrorCode: ErrorNoCode,
+				Error:     "文件名中没有识别到番号",
+				Message:   "未识别到番号",
+			}
 		}
 		code, source = codes[0], "filename"
 	}
@@ -730,22 +793,51 @@ func (s *Service) process(j job) {
 	claimed, ok, err := s.repo.ClaimTask(j.id, token, now, now+10*time.Minute.Milliseconds())
 	if err != nil {
 		s.log.Error("jav task claim failed", "videoId", j.id, "errorCode", ErrorDatabase, "err", err)
-		return
+		return ScrapeRunResult{
+			Outcome:   "failed",
+			ErrorCode: ErrorDatabase,
+			Error:     err.Error(),
+			Message:   "无法领取刮削记录",
+			Retryable: true,
+		}
 	}
 	if !ok {
-		return
+		// Another owner or an exhausted legacy attempt won the claim. The task
+		// kernel still owns the authoritative attempt count, so report a
+		// non-retryable failure rather than spinning on this lease token.
+		return ScrapeRunResult{
+			Outcome:   "failed",
+			ErrorCode: ErrorDatabase,
+			Error:     "刮削任务无法领取",
+			Message:   "刮削任务无法领取",
+		}
 	}
 	s.emitUpdate(j.id)
 	if s.provider == nil {
 		s.failTask(j.id, token, claimed.Attempts, StatusBlocked, ErrorProviderMissing, "provider not configured", nil)
-		return
+		return ScrapeRunResult{
+			Outcome:   "failed",
+			ErrorCode: ErrorProviderMissing,
+			Error:     "provider not configured",
+			Message:   "刮削数据源未配置",
+		}
 	}
 	var m *Metadata
 	var lookupErr error
 	for index, candidate := range codes {
+		if ctx.Err() != nil {
+			_ = s.repo.SetTaskStatus(j.id, token, StatusQueued, "", "", nil)
+			s.emitUpdate(j.id)
+			return ScrapeRunResult{
+				Outcome:   "failed",
+				ErrorCode: "cancelled",
+				Error:     ctx.Err().Error(),
+				Message:   "已取消",
+			}
+		}
 		code = candidate
 		s.log.Info("jav lookup start", "videoId", j.id, "code", code, "candidateIndex", index, "candidateCount", len(codes), "provider", s.provider.Name())
-		m, lookupErr = s.provider.Lookup(context.Background(), code)
+		m, lookupErr = s.provider.Lookup(ctx, code)
 		if lookupErr == nil {
 			providerName := ""
 			if m != nil {
@@ -756,24 +848,58 @@ func (s *Service) process(j job) {
 		}
 		s.log.Warn("jav lookup result", "videoId", j.id, "code", code, "errorKind", lookupErrorKind(lookupErr), "provider", s.provider.Name())
 		if !isNotFoundLookupError(lookupErr) || index == len(codes)-1 {
-			s.handleLookupError(j.id, token, claimed, code, lookupErr)
-			return
+			if ctx.Err() != nil {
+				_ = s.repo.SetTaskStatus(j.id, token, StatusQueued, "", "", nil)
+				s.emitUpdate(j.id)
+				return ScrapeRunResult{
+					Outcome:   "failed",
+					ErrorCode: "cancelled",
+					Error:     ctx.Err().Error(),
+					Message:   "已取消",
+				}
+			}
+			errorCode, retryable := s.handleLookupError(j.id, token, claimed, code, lookupErr)
+			return ScrapeRunResult{
+				Outcome:   "failed",
+				ErrorCode: errorCode,
+				Error:     lookupErr.Error(),
+				Message:   lookupFailureMessage(errorCode),
+				Retryable: retryable,
+			}
 		}
 		s.log.Info("jav candidate not found, trying next", "videoId", j.id, "code", code, "nextCode", codes[index+1], "candidateIndex", index+1)
 	}
 	if lookupErr != nil {
-		s.handleLookupError(j.id, token, claimed, code, lookupErr)
-		return
+		errorCode, retryable := s.handleLookupError(j.id, token, claimed, code, lookupErr)
+		return ScrapeRunResult{
+			Outcome:   "failed",
+			ErrorCode: errorCode,
+			Error:     lookupErr.Error(),
+			Message:   lookupFailureMessage(errorCode),
+			Retryable: retryable,
+		}
 	}
 	if m == nil {
-		s.handleLookupError(j.id, token, claimed, code, NewLookupError("parse", 0, errors.New("provider returned nil metadata")))
-		return
+		parseErr := NewLookupError("parse", 0, errors.New("provider returned nil metadata"))
+		errorCode, _ := s.handleLookupError(j.id, token, claimed, code, parseErr)
+		return ScrapeRunResult{
+			Outcome:   "failed",
+			ErrorCode: errorCode,
+			Error:     parseErr.Error(),
+			Message:   "刮削结果解析失败",
+		}
 	}
 	if strings.TrimSpace(m.Code) == "" {
 		m.Code = code
 	} else if normalizeCode(m.Code) != normalizeCode(code) {
-		s.handleLookupError(j.id, token, claimed, code, NewLookupError("parse", 0, fmt.Errorf("provider returned code %q for requested code %q", m.Code, code)))
-		return
+		parseErr := NewLookupError("parse", 0, fmt.Errorf("provider returned code %q for requested code %q", m.Code, code))
+		errorCode, _ := s.handleLookupError(j.id, token, claimed, code, parseErr)
+		return ScrapeRunResult{
+			Outcome:   "failed",
+			ErrorCode: errorCode,
+			Error:     parseErr.Error(),
+			Message:   "刮削结果与请求番号不一致",
+		}
 	}
 	if m.Provider == "" {
 		m.Provider = s.provider.Name()
@@ -784,7 +910,13 @@ func (s *Service) process(j job) {
 		// by the recovery scan, so it would wait in the queue forever.
 		status, next := retryDecision(StatusRetryable, claimed.Attempts, claimed.MaxAttempts)
 		s.failTask(j.id, token, claimed.Attempts, status, ErrorDatabase, err.Error(), next)
-		return
+		return ScrapeRunResult{
+			Outcome:   "failed",
+			ErrorCode: ErrorDatabase,
+			Error:     err.Error(),
+			Message:   "保存刮削结果失败",
+			Retryable: true,
+		}
 	}
 	// The profiles ride along with the metadata: a failure here is an enrichment
 	// miss, never a reason to fail a scrape that produced a valid work.
@@ -794,15 +926,28 @@ func (s *Service) process(j job) {
 	}
 	if err := s.repo.SetTaskStatus(j.id, token, StatusSucceeded, "", "", nil); err != nil {
 		s.log.Error("jav task completion failed", "videoId", j.id, "errorCode", ErrorDatabase, "err", err)
-		return
+		return ScrapeRunResult{
+			Outcome:   "failed",
+			ErrorCode: ErrorDatabase,
+			Error:     err.Error(),
+			Message:   "保存刮削状态失败",
+			Retryable: true,
+		}
 	}
 	s.log.Info("jav task succeeded", "videoId", j.id, "code", m.Code, "provider", m.Provider, "attempts", claimed.Attempts)
 	s.emitUpdate(j.id)
 	// 中文译名 is background enrichment: queued after the task is already
 	// succeeded, on its own worker, and skipped while the provider is not
 	// configured. It can never change the scrape outcome.
-	if s.translator != nil && s.translator.Configured() && strings.TrimSpace(m.Title) != "" {
+	autoTranslate := s.translator != nil && s.translator.Configured() && strings.TrimSpace(m.Title) != ""
+	if autoTranslate && !s.managedExternally {
 		s.enqueueTitleTranslation(j.id, true)
+	}
+	return ScrapeRunResult{
+		Outcome:       "succeeded",
+		Message:       "已抓取并保存影片信息",
+		Title:         m.Title,
+		AutoTranslate: autoTranslate,
 	}
 }
 
@@ -844,7 +989,7 @@ func isNotFoundLookupError(err error) bool {
 	return kind == "not-found"
 }
 
-func (s *Service) handleLookupError(videoID int64, token string, task *Task, code string, err error) {
+func (s *Service) handleLookupError(videoID int64, token string, task *Task, code string, err error) (string, bool) {
 	status, errorCode := StatusRetryable, ErrorNetwork
 	if le := new(LookupError); errors.As(err, &le) {
 		kind := strings.ToLower(strings.TrimSpace(strings.ReplaceAll(le.Kind, "_", "-")))
@@ -866,9 +1011,28 @@ func (s *Service) handleLookupError(videoID int64, token string, task *Task, cod
 	if isProviderAuthError(err) {
 		status, errorCode = StatusBlocked, ErrorProviderAuth
 	}
+	retryable := status == StatusRetryable
 	status, next := retryDecision(status, task.Attempts, task.MaxAttempts)
 	s.failTask(videoID, token, task.Attempts, status, errorCode, err.Error(), next)
 	s.logLookupFailure(videoID, code, task.Attempts, status, errorCode, err, next)
+	return errorCode, retryable
+}
+
+func lookupFailureMessage(errorCode string) string {
+	switch errorCode {
+	case ErrorNotFound:
+		return "未找到影片信息"
+	case ErrorBlocked, ErrorProviderAuth:
+		return "站点限制了访问"
+	case ErrorRateLimited:
+		return "站点限流，稍后重试"
+	case ErrorHTTP:
+		return "站点请求失败"
+	case ErrorParse:
+		return "刮削结果解析失败"
+	default:
+		return "刮削失败"
+	}
 }
 
 // retryDecision returns the status to persist after a failed attempt and, while

@@ -7,11 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"testing"
 	"time"
 
 	"muse-app/backend/database"
 	"muse-app/backend/jav"
+	"muse-app/backend/taskexec"
 	"muse-app/backend/tasks"
 	"muse-app/backend/video"
 )
@@ -200,6 +202,12 @@ func newHighlightLibrary(t *testing.T) (*Library, *video.Service, int64) {
 	processor := video.NewProcessor(vr, "", "", filepath.Join(dataDir, "thumbnails"), nil, discard, 1)
 	svc := video.NewService(vr, processor, dataDir, discard, nil)
 	lib := New(svc, discard)
+	manager := tasks.NewManager(tasks.NewSQLiteStore(db), discard)
+	if err := taskexec.RegisterAll(manager, svc, nil); err != nil {
+		t.Fatal(err)
+	}
+	lib.SetTaskManager(manager)
+	t.Cleanup(manager.Close)
 
 	p := filepath.Join(dataDir, "moment.mp4")
 	if err := os.WriteFile(p, []byte("video"), 0o644); err != nil {
@@ -215,50 +223,45 @@ func newHighlightLibrary(t *testing.T) (*Library, *video.Service, int64) {
 	return lib, svc, v.ID
 }
 
-// TestBackgroundTasksProjectsHighlightRound covers the dashboard projection: a
-// round with work in flight is one running row, and the finished round keeps its
-// counts and a summary instead of disappearing.
-func TestBackgroundTasksProjectsHighlightRound(t *testing.T) {
+// A highlight add creates one kernel task linked to the favorite; the executor
+// records the failed attempt without collapsing the task into a video aggregate.
+func TestHighlightTaskRunsThroughKernel(t *testing.T) {
 	lib, svc, videoID := newHighlightLibrary(t)
 	t.Cleanup(svc.CloseHighlights)
 
-	// Queued but not started: the row must already describe the waiting work.
-	if _, err := lib.AddVideoHighlight(videoID, 1000, 0); err != nil {
+	added, err := lib.AddVideoHighlight(videoID, 1000, 0)
+	if err != nil {
 		t.Fatalf("add highlight: %v", err)
 	}
-	row := findTaskRow(t, lib, "highlight-moments")
-	if row.Title != "精彩时刻生成" || row.Unit != "条" || row.Kind != tasks.KindBatch {
-		t.Errorf("row = %+v", row)
-	}
-	if row.State != tasks.StateRunning || row.Total != 1 || row.Done != 0 {
-		t.Errorf("pending row = %+v, want one running row", row)
-	}
-	if row.Message != "排队 1" {
-		t.Errorf("message = %q, want the queue depth", row.Message)
+	task := findHighlightTask(t, lib, added.ID)
+	if task.State != tasks.StateQueued || task.VideoID != videoID || task.SubjectID != strconv.FormatInt(added.ID, 10) {
+		t.Fatalf("queued task = %+v", task)
 	}
 
-	// Let the worker run it. There is no ffmpeg in this fixture, so the round
-	// ends in one failure; what matters is the projection of a finished round.
-	svc.StartHighlights()
+	lib.tasks.Start()
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		row = findTaskRow(t, lib, "highlight-moments")
-		if row.State == tasks.StateDone {
+		task = findHighlightTask(t, lib, added.ID)
+		if task.State == tasks.StateFinished {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("round did not finish: %+v", row)
+			t.Fatalf("task did not finish: %+v", task)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if row.Total != 1 || row.Failed != 1 || row.Done != 0 {
-		t.Errorf("finished row = %+v, want one failed generation", row)
+	if task.Outcome != tasks.OutcomeFailed {
+		t.Errorf("finished task = %+v, want failed generation", task)
 	}
-	if row.Message != "完成 0 · 失败 1" {
-		t.Errorf("message = %q", row.Message)
+	detail, err := lib.TaskDetail(task.ID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if row.StartedAt == 0 {
-		t.Error("a finished round must keep its start time")
+	if len(detail.Attempts) != 1 || detail.Attempts[0].State != tasks.AttemptFailed {
+		t.Errorf("attempts = %+v, want one failed attempt", detail.Attempts)
+	}
+	if detail.Task.StartedAt == 0 {
+		t.Error("a finished task must keep its start time")
 	}
 }
 
@@ -332,15 +335,18 @@ func TestHighlightPreviewPassThrough(t *testing.T) {
 	}
 }
 
-// findTaskRow returns one dashboard row, failing the test when it is absent.
-func findTaskRow(t *testing.T, lib *Library, id string) tasks.Task {
+func findHighlightTask(t *testing.T, lib *Library, highlightID int64) tasks.Task {
 	t.Helper()
-	for _, row := range lib.BackgroundTasks().Tasks {
-		if row.ID == id {
-			return row
+	page, err := lib.QueryTasks(tasks.Query{Types: []tasks.Type{tasks.TypeHighlight}, Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range page.Items {
+		if item.Task.SubjectID == strconv.FormatInt(highlightID, 10) {
+			return item.Task
 		}
 	}
-	t.Fatalf("后台任务看板缺少 %q 行: %+v", id, lib.BackgroundTasks().Tasks)
+	t.Fatalf("精彩时刻 %d 没有对应任务: %+v", highlightID, page.Items)
 	return tasks.Task{}
 }
 

@@ -79,7 +79,6 @@ import {
 } from "../utils/viewPrefs";
 
 import { Button } from "../ui/button";
-import { cn } from "../lib/utils";
 
 
 // Upper bound on the browser-style visit history, so a long session cannot grow
@@ -243,7 +242,6 @@ export default function Library({
 
   const panelView =
     filter.kind === "highlights" ||
-    filter.kind === "scrapeTasks" ||
     filter.kind === "tasks" ||
     filter.kind === "actors" ||
     filter.kind === "duplicates" ||
@@ -1150,11 +1148,11 @@ export default function Library({
   // dialog/menu is open; any text field or focused button keeps its own keys.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // The panel views (scrape board, actor index, 查重) show no video cards, so
+      // The panel views (task center, actor index, 查重) show no video cards, so
       // card navigation and Ctrl+A must not act on the stale grid list behind
       // them.
-      const panelView = filter.kind === "highlights" || filter.kind === "scrapeTasks" ||
-        filter.kind === "tasks" || filter.kind === "actors" ||
+      const panelView = filter.kind === "highlights" || filter.kind === "tasks" ||
+        filter.kind === "actors" ||
         filter.kind === "duplicates" || filter.kind === "trash";
       if (
         activeTab !== "library" || panelView || menu || filterOpen ||
@@ -1441,8 +1439,7 @@ export default function Library({
   // selection is a different list, and each one remembers its loaded depth.
   // The view mode is deliberately not part of it: grid and list use the same
   // window, so switching between them keeps the same items on screen.
-  const filterIdentity =
-    filter.kind === "scrapeTasks" ? `scrapeTasks:${filter.status}` : filter.kind;
+  const filterIdentity = filter.kind;
   const libraryKey = useMemo(
     () =>
       [
@@ -1591,10 +1588,8 @@ export default function Library({
 
         <main
             ref={mainRef}
-            className={cn(
-              "min-w-0 flex-1 overflow-y-auto px-5 pb-8 pt-4",
-              filter.kind !== "scrapeTasks" && "pt-0",
-            )}        >
+            className="min-w-0 flex-1 overflow-y-auto px-5 pb-8 pt-0"
+        >
           {/* Nothing outside this boundary (sidebar, tabs, dialogs, toasts)
               should disappear because one panel failed to render. */}
           <ErrorBoundary scope="当前页面" resetKey={contentKey} variant="region">
@@ -1633,8 +1628,11 @@ export default function Library({
               onOpenDetail={openDetail}
               onPlay={handleOpen}
             />
-          ) : filter.kind === "tasks" || filter.kind === "scrapeTasks" ? (
-            <TaskBoard onOpen={openDetail} />
+          ) : filter.kind === "tasks" ? (
+            <TaskBoard
+              onOpen={openDetail}
+              onOpenLibrary={() => selectFilter({ kind: "all" })}
+            />
           ) : filter.kind === "actors" ? (
             <ActorIndexView
               onOpenActor={openActor}
