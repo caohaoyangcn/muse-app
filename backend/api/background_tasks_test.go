@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -366,5 +367,44 @@ func TestQueryTasksWithoutManagerReturnsError(t *testing.T) {
 	lib := New(nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if _, err := lib.QueryTasks(tasks.Query{}); err == nil {
 		t.Fatal("want an error without a wired task manager")
+	}
+}
+
+func TestFileScanRunsOutsideTaskKernel(t *testing.T) {
+	lib, _, manager, db, videoID := newBackgroundLibrary(t)
+	var mediaPath string
+	if err := db.QueryRow(`SELECT path FROM videos WHERE id = ?`, videoID).Scan(&mediaPath); err != nil {
+		t.Fatalf("read video path: %v", err)
+	}
+	if err := os.WriteFile(mediaPath, []byte("video"), 0o644); err != nil {
+		t.Fatalf("write media fixture: %v", err)
+	}
+	lib.tasks = nil
+
+	started := lib.ScanFileStatuses()
+	if !started.Running || started.StartedAt == 0 {
+		t.Fatalf("started = %+v, want a running pass", started)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		status := lib.FileScanStatus()
+		if !status.Running {
+			if status.Total != 1 || status.Checked != 1 || status.Error != "" {
+				t.Fatalf("status = %+v, want a clean one-file pass", status)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("file scan did not finish")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	rows, err := manager.List(tasks.Query{Types: []tasks.Type{"file_scan"}})
+	if err != nil {
+		t.Fatalf("list tasks: %v", err)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("file scan created %d persisted tasks, want none", len(rows))
 	}
 }

@@ -183,8 +183,6 @@ func defaultTitle(kind Type) string {
 		return "补全演员资料"
 	case TypeContentScan:
 		return "计算内容指纹"
-	case TypeFileScan:
-		return "检测源文件状态"
 	case TypeHighlight:
 		return "生成精彩时刻"
 	default:

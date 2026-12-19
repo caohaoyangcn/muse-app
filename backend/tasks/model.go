@@ -20,7 +20,6 @@ const (
 	TypeTitleTranslation Type = "title_translation"
 	TypeActorFill        Type = "actor_fill"
 	TypeContentScan      Type = "content_scan"
-	TypeFileScan         Type = "file_scan"
 	TypeHighlight        Type = "highlight"
 )
 

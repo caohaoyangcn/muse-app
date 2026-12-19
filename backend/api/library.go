@@ -428,13 +428,18 @@ func (l *Library) RefreshVolumes() []video.VolumeChange {
 	return l.videos.RefreshVolumes()
 }
 
-// ScanFileStatuses queues one file-existence task per active favorite and
-// returns the status derived from the unified task history.
+// ScanFileStatuses starts a 文件检测 pass: the startup file-existence check,
+// on demand, so a file deleted or moved while the app runs does not have to wait
+// for the next launch to be noticed. It returns immediately; the pass reports
+// progress and its outcome through FileScanStatus (and, on the desktop, through
+// the video:filescan events).
 func (l *Library) ScanFileStatuses() video.FileScanStatus {
-	if err := l.QueueFileScan(tasks.TriggerManual); err != nil && l.log != nil {
-		l.log.Warn("queue file scan failed", "err", err)
-	}
-	return l.FileScanStatus()
+	return l.videos.ScanFileStatuses()
+}
+
+// FileScanStatus returns the current or last 文件检测 pass.
+func (l *Library) FileScanStatus() video.FileScanStatus {
+	return l.videos.FileScanStatus()
 }
 
 // ---- Writes (shared write model; the Web front-end simply does not expose

@@ -414,13 +414,10 @@ func (a *App) Emit(name string, data ...any) {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx.Store(&ctx)
-	// Re-check every favorite's file existence through the unified task kernel
-	// (spec-v1.md §20).
+	// Re-check every favorite's file existence in the background (spec-v1.md §20).
 	go func() {
-		if a.lib != nil {
-			if err := a.lib.QueueFileScan(tasks.TriggerStartup); err != nil && a.log != nil {
-				a.log.Warn("queue startup file scan failed", "err", err)
-			}
+		if a.videos != nil {
+			a.videos.RefreshAllStatuses()
 		}
 	}()
 	// Re-process favorites missing metadata or an automatic cover. Run on every

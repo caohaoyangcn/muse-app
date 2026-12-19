@@ -18,7 +18,6 @@ import (
 
 // VideoService is the subset of video.Service used by the video executors.
 type VideoService interface {
-	CheckVideoFileTask(ctx context.Context, videoID int64) video.FileCheckTaskResult
 	FingerprintVideoTask(ctx context.Context, videoID int64) video.FingerprintTaskResult
 	ExecuteHighlightTask(ctx context.Context, id int64) video.HighlightTaskResult
 	FinishHighlightAsCancelled(id int64)
@@ -38,7 +37,7 @@ type Enqueuer interface {
 	Enqueue(req tasks.NewTask) (tasks.Task, bool, error)
 }
 
-// RegisterAll registers the six built-in executors and their resource pools.
+// RegisterAll registers the five built-in executors and their resource pools.
 // The concurrency numbers mirror the domain services' former worker counts.
 func RegisterAll(manager *tasks.Manager, videos VideoService, javSvc JavService) error {
 	if videos == nil {
@@ -51,12 +50,6 @@ func RegisterAll(manager *tasks.Manager, videos VideoService, javSvc JavService)
 			Executor:    &ContentScanExecutor{Videos: videos},
 			Concurrency: 2,
 			Pausable:    true,
-		},
-		{
-			Type:        tasks.TypeFileScan,
-			Name:        "file-scan",
-			Executor:    &FileScanExecutor{Videos: videos},
-			Concurrency: 4,
 		},
 		{
 			Type:        tasks.TypeHighlight,
@@ -245,41 +238,6 @@ func (e *ContentScanExecutor) Run(ctx context.Context, execution tasks.Execution
 	_ = reporter.Progress(tasks.ProgressUpdate{Done: &done, Total: &total, Unit: "个文件", Step: "写入指纹记录", Message: result.Message})
 	if result.Retryable {
 		return tasks.Result{Outcome: tasks.OutcomePartial, Message: result.Message, Retryable: true}
-	}
-	return tasks.Result{Outcome: tasks.OutcomeSucceeded, Message: result.Message}
-}
-
-// FileScanExecutor checks one favorite's source-file state.
-type FileScanExecutor struct {
-	Videos VideoService
-}
-
-func (e *FileScanExecutor) Run(ctx context.Context, execution tasks.Execution, reporter tasks.Reporter) tasks.Result {
-	_ = reporter.Progress(tasks.ProgressUpdate{
-		Done: intPtr(0), Total: intPtr(1), Unit: "个文件", Step: "检查源文件",
-	})
-	result := e.Videos.CheckVideoFileTask(ctx, execution.Task.VideoID)
-	if ctx.Err() != nil {
-		return tasks.Result{}
-	}
-	if result.Status == "failed" {
-		return tasks.Result{
-			Outcome:   tasks.OutcomeFailed,
-			ErrorCode: "file_check_failed",
-			Error:     firstNonEmpty(result.Error, result.Message),
-			Message:   result.Message,
-			Retryable: result.Retryable,
-		}
-	}
-	done, total := 1, 1
-	_ = reporter.Progress(tasks.ProgressUpdate{Done: &done, Total: &total, Unit: "个文件", Step: "更新可用状态", Message: result.Message})
-	if result.VolumeOffline || result.Retryable {
-		return tasks.Result{
-			Outcome:   tasks.OutcomePartial,
-			ErrorCode: "source_offline",
-			Message:   result.Message,
-			Retryable: result.Retryable,
-		}
 	}
 	return tasks.Result{Outcome: tasks.OutcomeSucceeded, Message: result.Message}
 }

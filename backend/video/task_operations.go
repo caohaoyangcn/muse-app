@@ -8,16 +8,6 @@ import (
 	"strings"
 )
 
-// FileCheckTaskResult is the executor-facing outcome of checking one favorite.
-type FileCheckTaskResult struct {
-	Status        string
-	Removed       bool
-	VolumeOffline bool
-	Message       string
-	Error         string
-	Retryable     bool
-}
-
 // FingerprintTaskResult is the executor-facing outcome of fingerprinting one
 // favorite.
 type FingerprintTaskResult struct {
@@ -35,78 +25,6 @@ type HighlightTaskResult struct {
 	Message   string
 	Error     string
 	Retryable bool
-}
-
-// CheckVideoFileTask re-answers "is this file still there?" for one favorite.
-// Local files use the same volume-trust cleanup as the library-wide pass, so a
-// per-video task cannot remove the only copy on a drive whose letter was reused;
-// remote favorites use their connection-aware status probe instead.
-func (s *Service) CheckVideoFileTask(ctx context.Context, videoID int64) FileCheckTaskResult {
-	if err := ctx.Err(); err != nil {
-		return FileCheckTaskResult{Status: "cancelled", Message: "已取消", Error: err.Error()}
-	}
-	v, err := s.repo.Get(videoID)
-	if err != nil {
-		return FileCheckTaskResult{
-			Status:    "failed",
-			Message:   "无法读取收藏记录",
-			Retryable: true,
-		}
-	}
-	if v.IsRemote() {
-		updated, refreshErr := s.RefreshStatus(videoID)
-		if refreshErr != nil {
-			return FileCheckTaskResult{
-				Status:    "failed",
-				Message:   "无法检测网盘源文件",
-				Retryable: true,
-			}
-		}
-		if updated.SourceOffline || updated.VolumeOffline {
-			return FileCheckTaskResult{
-				Status:        updated.Status,
-				VolumeOffline: true,
-				Message:       "网盘离线，暂时无法检测",
-				Retryable:     true,
-			}
-		}
-		if updated.Status == StatusAvailable {
-			return FileCheckTaskResult{Status: updated.Status, Message: "源文件存在且可读"}
-		}
-		return FileCheckTaskResult{Status: updated.Status, Message: "源文件缺失"}
-	}
-
-	removed, err := s.ReconcileMissing([]int64{videoID})
-	if err != nil {
-		return FileCheckTaskResult{
-			Status:    "failed",
-			Message:   "无法检测源文件",
-			Retryable: true,
-		}
-	}
-	updated, getErr := s.repo.GetAny(videoID)
-	if getErr != nil {
-		return FileCheckTaskResult{Status: "removed", Removed: removed[videoID], Message: "收藏记录已不存在"}
-	}
-	if removed[videoID] {
-		return FileCheckTaskResult{
-			Status:  StatusMissing,
-			Removed: true,
-			Message: "文件缺失，已移入回收站",
-		}
-	}
-	if s.volumeDetached(updated.Path) != "" {
-		return FileCheckTaskResult{
-			Status:        updated.Status,
-			VolumeOffline: true,
-			Message:       "磁盘未接入，暂时无法检测",
-			Retryable:     true,
-		}
-	}
-	if updated.Status == StatusAvailable {
-		return FileCheckTaskResult{Status: updated.Status, Message: "源文件存在且可读"}
-	}
-	return FileCheckTaskResult{Status: updated.Status, Message: "源文件缺失或不可读"}
 }
 
 // FingerprintVideoTask computes or revalidates one favorite's content hash.

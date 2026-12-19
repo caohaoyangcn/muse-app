@@ -526,35 +526,6 @@ func (l *Library) QueueContentScan(trigger tasks.Trigger) error {
 	return err
 }
 
-// QueueFileScan submits one file-existence task per active favorite.
-func (l *Library) QueueFileScan(trigger tasks.Trigger) error {
-	if l.videos == nil {
-		return nil
-	}
-	videos, err := l.videos.List()
-	if err != nil {
-		return err
-	}
-	requests := make([]tasks.NewTask, 0, len(videos))
-	for _, v := range videos {
-		requests = append(requests, tasks.NewTask{
-			Type:         tasks.TypeFileScan,
-			SubjectKind:  tasks.SubjectVideo,
-			SubjectID:    strconv.FormatInt(v.ID, 10),
-			SubjectTitle: taskTitleForVideo(v),
-			VideoID:      v.ID,
-			Trigger:      trigger,
-			DedupeKey:    "file_scan:" + strconv.FormatInt(v.ID, 10),
-		})
-	}
-	manager, err := l.taskManager()
-	if err != nil {
-		return err
-	}
-	_, err = manager.EnqueueMany(requests, "")
-	return err
-}
-
 // ContentScanStatus adapts the legacy duplicate-scan status read model from
 // the unified task history so the duplicates page and task center agree.
 func (l *Library) ContentScanStatus() video.ContentScanStatus {
@@ -593,44 +564,6 @@ func (l *Library) ContentScanStatus() video.ContentScanStatus {
 	}
 	status.ExamineTotal = status.Total
 	status.Examined = status.Total
-	return status
-}
-
-// FileScanStatus adapts the legacy file-scan status read model from the
-// unified task history.
-func (l *Library) FileScanStatus() video.FileScanStatus {
-	rows, ok := l.recentTaskBatch(tasks.TypeFileScan)
-	if !ok {
-		return video.FileScanStatus{}
-	}
-	status := video.FileScanStatus{
-		Running: hasActiveTask(rows),
-		Total:   len(rows),
-	}
-	for _, row := range rows {
-		if row.State == tasks.StateFinished {
-			status.Checked++
-			switch row.Outcome {
-			case tasks.OutcomeFailed:
-				status.Error = row.Error
-			case tasks.OutcomePartial:
-				status.Offline++
-			}
-			if strings.Contains(row.Progress.Message, "移入回收站") {
-				status.Removed++
-			}
-		}
-		start := row.StartedAt
-		if start == 0 {
-			start = row.CreatedAt
-		}
-		if status.StartedAt == 0 || start < status.StartedAt {
-			status.StartedAt = start
-		}
-		if row.FinishedAt > status.FinishedAt {
-			status.FinishedAt = row.FinishedAt
-		}
-	}
 	return status
 }
 
