@@ -6,6 +6,7 @@ import { liveRevision, subscribeLive } from "../services/live";
  * one event per video; without this, an open view would re-read per video.
  */
 const THROTTLE_MS = 200;
+type RunMode = "initial" | "quiet";
 
 export type LiveQuery<T> = {
   data: T | null;
@@ -65,14 +66,25 @@ export function useLiveQuery<T>(
   fetcherRef.current = fetcher;
   const onErrorRef = useRef(options.onError);
   onErrorRef.current = options.onError;
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
 
   const dataRef = useRef<T | null>(null);
   const sequence = useRef(0);
   const alive = useRef(true);
+  const inFlight = useRef(false);
+  const pending = useRef(false);
   const throttle = useRef<number | null>(null);
+  const runRef = useRef<(mode: RunMode, supersede?: boolean) => Promise<void>>(async () => {});
 
-  const run = useCallback(async (mode: "initial" | "quiet") => {
+  const run = useCallback(async (mode: RunMode, supersede = false) => {
+    if (inFlight.current && !supersede) {
+      pending.current = true;
+      return;
+    }
     const mine = ++sequence.current;
+    inFlight.current = true;
+    pending.current = false;
     if (mode === "initial") {
       dataRef.current = null;
       setState({ data: null, loading: true, error: null });
@@ -91,8 +103,17 @@ export function useLiveQuery<T>(
         // A quiet failure must not replace a list the user can still use.
         error: dataRef.current === null ? describeError(error) : prev.error,
       }));
+    } finally {
+      if (mine === sequence.current) {
+        inFlight.current = false;
+        if (pending.current && alive.current && enabledRef.current) {
+          pending.current = false;
+          void runRef.current(dataRef.current === null ? "initial" : "quiet");
+        }
+      }
     }
   }, []);
+  runRef.current = run;
 
   const cancelThrottle = useCallback(() => {
     if (throttle.current !== null) {
@@ -115,8 +136,13 @@ export function useLiveQuery<T>(
   // and there is nothing to keep when the previous read never landed.
   useEffect(() => {
     cancelThrottle();
-    if (!enabled) return;
-    void run(keepPreviousData && dataRef.current !== null ? "quiet" : "initial");
+    pending.current = false;
+    if (!enabled) {
+      sequence.current += 1;
+      inFlight.current = false;
+      return;
+    }
+    void run(keepPreviousData && dataRef.current !== null ? "quiet" : "initial", true);
   }, [key, enabled, keepPreviousData, run, cancelThrottle]);
 
   // Something changed. Throttled, not debounced: a long scrape emits events
@@ -125,7 +151,12 @@ export function useLiveQuery<T>(
   useEffect(() => {
     if (revision === seenRevision.current) return;
     seenRevision.current = revision;
-    if (!enabled || throttle.current !== null) return;
+    if (!enabled) return;
+    if (inFlight.current) {
+      pending.current = true;
+      return;
+    }
+    if (throttle.current !== null) return;
     throttle.current = window.setTimeout(() => {
       throttle.current = null;
       void run("quiet");
