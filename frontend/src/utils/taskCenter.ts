@@ -7,7 +7,6 @@ export type TaskTypeKey =
   | "title_translation"
   | "actor_fill"
   | "content_scan"
-  | "file_scan"
   | "highlight";
 
 export type TaskStatusKey =
@@ -54,7 +53,6 @@ export const TASK_TYPE_ORDER: TaskTypeKey[] = [
   "title_translation",
   "actor_fill",
   "content_scan",
-  "file_scan",
   "highlight",
 ];
 
@@ -94,15 +92,6 @@ export const TASK_TYPE_META: Record<TaskTypeKey, TaskTypeMeta> = {
     background: "rgba(224, 182, 79, 0.12)",
     border: "rgba(224, 182, 79, 0.24)",
     steps: ["读取文件信息", "计算部分指纹", "写入指纹记录"],
-  },
-  file_scan: {
-    label: "文件检测",
-    taskName: "检测源文件状态",
-    icon: "folder",
-    color: "#e0b64f",
-    background: "rgba(224, 182, 79, 0.12)",
-    border: "rgba(224, 182, 79, 0.24)",
-    steps: ["读取影片路径", "检查源文件状态", "更新可用状态"],
   },
   highlight: {
     label: "精彩时刻",
