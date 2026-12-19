@@ -117,3 +117,34 @@ func TestFallbackProviderPreservesFallbackError(t *testing.T) {
 		t.Fatalf("error=%v want fallback error", err)
 	}
 }
+
+func TestFallbackProviderLooksUpSecondaryForCoverFailure(t *testing.T) {
+	primary := &countingProvider{name: "javbus", meta: &jav.Metadata{Code: "SNOS-510", Provider: "javbus"}}
+	fallback := &countingProvider{name: "avmoo", meta: &jav.Metadata{
+		Code: "SNOS-510", Provider: "avmoo", CoverURL: "https://file.netcdn.space/cover.jpg",
+	}}
+
+	metadata, err := NewFallbackProvider(primary, fallback).LookupCoverFallback(context.Background(), "SNOS-510", "javbus")
+	if err != nil || metadata == nil || metadata.Provider != "avmoo" || metadata.CoverURL == "" {
+		t.Fatalf("metadata=%#v err=%v", metadata, err)
+	}
+	if got := primary.calls.Load(); got != 0 {
+		t.Fatalf("primary calls=%d want=0", got)
+	}
+	if got := fallback.calls.Load(); got != 1 {
+		t.Fatalf("fallback calls=%d want=1", got)
+	}
+}
+
+func TestFallbackProviderDoesNotPingPongCoverFallback(t *testing.T) {
+	primary := &countingProvider{name: "javbus", meta: &jav.Metadata{Code: "SNOS-465", Provider: "javbus"}}
+	fallback := &countingProvider{name: "avmoo", meta: &jav.Metadata{Code: "SNOS-465", Provider: "avmoo"}}
+
+	metadata, err := NewFallbackProvider(primary, fallback).LookupCoverFallback(context.Background(), "SNOS-465", "avmoo")
+	if err == nil || metadata != nil {
+		t.Fatalf("metadata=%#v err=%v, want no fallback", metadata, err)
+	}
+	if got := fallback.calls.Load(); got != 0 {
+		t.Fatalf("fallback calls=%d want=0", got)
+	}
+}

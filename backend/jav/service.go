@@ -921,7 +921,7 @@ func (s *Service) processScrape(j job) ScrapeRunResult {
 	// The profiles ride along with the metadata: a failure here is an enrichment
 	// miss, never a reason to fail a scrape that produced a valid work.
 	_ = s.persistActorProfiles(m.ActorProfiles, time.Now().UnixMilli())
-	if err := s.processCover(j.id, m.CoverURL, m.Provider); err != nil {
+	if err := s.processScrapedCover(j.id, m); err != nil {
 		s.log.Warn("jav cover download failed", "videoId", j.id, "errorCode", ErrorCoverDownload, "err", err)
 	}
 	if err := s.repo.SetTaskStatus(j.id, token, StatusSucceeded, "", "", nil); err != nil {
@@ -951,6 +951,43 @@ func (s *Service) processScrape(j job) ScrapeRunResult {
 	}
 }
 
+type coverDownloadError struct {
+	err error
+}
+
+func (e *coverDownloadError) Error() string { return e.err.Error() }
+func (e *coverDownloadError) Unwrap() error { return e.err }
+
+// processScrapedCover downloads the winning provider's cover and, when that
+// download fails, asks the provider chain for another provider's cover. The
+// metadata already saved from the primary provider is left untouched.
+func (s *Service) processScrapedCover(videoID int64, m *Metadata) error {
+	err := s.processCover(videoID, m.CoverURL, m.Provider)
+	if err == nil {
+		return nil
+	}
+	var downloadErr *coverDownloadError
+	if !errors.As(err, &downloadErr) {
+		return err
+	}
+	fallback, ok := s.provider.(CoverFallbackProvider)
+	if !ok {
+		return err
+	}
+	alt, lookupErr := fallback.LookupCoverFallback(context.Background(), m.Code, m.Provider)
+	if lookupErr != nil {
+		return fmt.Errorf("%w; cover fallback lookup failed: %v", err, lookupErr)
+	}
+	if alt == nil || strings.TrimSpace(alt.CoverURL) == "" || strings.TrimSpace(alt.Provider) == "" {
+		return fmt.Errorf("%w; cover fallback provider returned no usable cover", err)
+	}
+	s.log.Info("jav cover fallback", "videoId", videoID, "code", m.Code, "failedProvider", m.Provider, "fallbackProvider", alt.Provider)
+	if fallbackErr := s.processCover(videoID, alt.CoverURL, alt.Provider); fallbackErr != nil {
+		return fmt.Errorf("%w; cover fallback download failed: %v", err, fallbackErr)
+	}
+	return nil
+}
+
 func (s *Service) processCover(videoID int64, rawURL, providerName string) error {
 	if rawURL == "" || s.coverDir == "" {
 		return s.repo.SetCover(videoID, CoverNone)
@@ -958,7 +995,7 @@ func (s *Service) processCover(videoID int64, rawURL, providerName string) error
 	path, err := s.downloadCover(rawURL, videoID, providerName)
 	if err != nil {
 		_ = s.repo.SetCover(videoID, CoverFailed)
-		return err
+		return &coverDownloadError{err: err}
 	}
 	if err := s.repo.SetCover(videoID, CoverSucceeded); err != nil {
 		return err
