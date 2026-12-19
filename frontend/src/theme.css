@@ -9,22 +9,6 @@
   font-display: block;
 }
 
-@font-face {
-  font-family: "Sarasa UI SC";
-  src: url("./assets/fonts/SarasaUiSC-SemiBold.woff2") format("woff2");
-  font-weight: 600;
-  font-style: normal;
-  font-display: block;
-}
-
-@font-face {
-  font-family: "Sarasa UI SC";
-  src: url("./assets/fonts/SarasaUiSC-Bold.woff2") format("woff2");
-  font-weight: 700;
-  font-style: normal;
-  font-display: block;
-}
-
 /* Product theme tokens — the single source of truth for both clients.
  *
  * The desktop app (src/style.css) and the LAN web client (src/mobile/mobile.css)
