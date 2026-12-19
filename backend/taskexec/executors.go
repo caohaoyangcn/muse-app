@@ -13,14 +13,7 @@ import (
 
 	"muse-app/backend/jav"
 	"muse-app/backend/tasks"
-	"muse-app/backend/video"
 )
-
-// VideoService is the subset of video.Service used by the video executors.
-type VideoService interface {
-	ExecuteHighlightTask(ctx context.Context, id int64) video.HighlightTaskResult
-	FinishHighlightAsCancelled(id int64)
-}
 
 // JavService is the subset of jav.Service used by the metadata executors.
 type JavService interface {
@@ -36,42 +29,32 @@ type Enqueuer interface {
 	Enqueue(req tasks.NewTask) (tasks.Task, bool, error)
 }
 
-// RegisterAll registers the four built-in executors and their resource pools.
+// RegisterAll registers the three built-in metadata executors and their resource
+// pools.
 // The concurrency numbers mirror the domain services' former worker counts.
-func RegisterAll(manager *tasks.Manager, videos VideoService, javSvc JavService) error {
-	if videos == nil {
-		return fmt.Errorf("video service is required")
+func RegisterAll(manager *tasks.Manager, javSvc JavService) error {
+	if javSvc == nil {
+		return nil
 	}
 	specs := []tasks.ExecutorSpec{
 		{
-			Type:        tasks.TypeHighlight,
-			Name:        "highlight-worker",
-			Executor:    &HighlightExecutor{Videos: videos},
-			Concurrency: 1,
-			Pausable:    true,
+			Type:        tasks.TypeScrape,
+			Name:        "scrape-worker",
+			Executor:    &ScrapeExecutor{Jav: javSvc, Enqueuer: manager},
+			Concurrency: 2,
 		},
-	}
-	if javSvc != nil {
-		specs = append(specs,
-			tasks.ExecutorSpec{
-				Type:        tasks.TypeScrape,
-				Name:        "scrape-worker",
-				Executor:    &ScrapeExecutor{Jav: javSvc, Enqueuer: manager},
-				Concurrency: 2,
-			},
-			tasks.ExecutorSpec{
-				Type:        tasks.TypeTitleTranslation,
-				Name:        "title-translator",
-				Executor:    &TitleTranslationExecutor{Jav: javSvc},
-				Concurrency: 5,
-			},
-			tasks.ExecutorSpec{
-				Type:        tasks.TypeActorFill,
-				Name:        "actor-profile",
-				Executor:    &ActorFillExecutor{Jav: javSvc},
-				Concurrency: 1,
-			},
-		)
+		tasks.ExecutorSpec{
+			Type:        tasks.TypeTitleTranslation,
+			Name:        "title-translator",
+			Executor:    &TitleTranslationExecutor{Jav: javSvc},
+			Concurrency: 5,
+		},
+		tasks.ExecutorSpec{
+			Type:        tasks.TypeActorFill,
+			Name:        "actor-profile",
+			Executor:    &ActorFillExecutor{Jav: javSvc},
+			Concurrency: 1,
+		},
 	}
 	for _, spec := range specs {
 		if err := manager.Register(spec); err != nil {
@@ -201,50 +184,6 @@ func (e *ActorFillExecutor) Run(ctx context.Context, execution tasks.Execution, 
 	}
 	done, total := 1, 1
 	_ = reporter.Progress(tasks.ProgressUpdate{Done: &done, Total: &total, Unit: "位", Message: result.Message})
-	return tasks.Result{Outcome: tasks.OutcomeSucceeded, Message: result.Message}
-}
-
-// HighlightExecutor renders one persisted highlight row.
-type HighlightExecutor struct {
-	Videos VideoService
-}
-
-func (e *HighlightExecutor) Run(ctx context.Context, execution tasks.Execution, reporter tasks.Reporter) tasks.Result {
-	var payload struct {
-		HighlightID int64 `json:"highlightId"`
-	}
-	if err := json.Unmarshal(execution.Payload, &payload); err != nil || payload.HighlightID <= 0 {
-		return tasks.Result{
-			Outcome:   tasks.OutcomeFailed,
-			ErrorCode: "invalid_payload",
-			Error:     "精彩时刻任务缺少 highlightId",
-			Message:   "任务参数无效",
-		}
-	}
-	_ = reporter.Progress(tasks.ProgressUpdate{
-		Done: intPtr(1), Total: intPtr(3), Unit: "步", Step: "校验时间点",
-	})
-	result := e.Videos.ExecuteHighlightTask(ctx, payload.HighlightID)
-	if ctx.Err() != nil {
-		if tasks.IsCancel(ctx) {
-			e.Videos.FinishHighlightAsCancelled(payload.HighlightID)
-		}
-		return tasks.Result{}
-	}
-	if result.Status == "cancelled" {
-		return tasks.Result{Outcome: tasks.OutcomeCancelled, Message: result.Message}
-	}
-	if result.Status == "failed" {
-		return tasks.Result{
-			Outcome:   tasks.OutcomeFailed,
-			ErrorCode: "highlight_failed",
-			Error:     firstNonEmpty(result.Error, result.Message),
-			Message:   result.Message,
-			Retryable: result.Retryable,
-		}
-	}
-	done, total := 3, 3
-	_ = reporter.Progress(tasks.ProgressUpdate{Done: &done, Total: &total, Unit: "步", Step: "保存生成文件", Message: result.Message})
 	return tasks.Result{Outcome: tasks.OutcomeSucceeded, Message: result.Message}
 }
 

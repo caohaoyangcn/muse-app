@@ -62,9 +62,9 @@ func (e *progressExecutor) Run(_ context.Context, _ Execution, reporter Reporter
 }
 
 func TestManagerRunsTaskAndReportsProgress(t *testing.T) {
-	manager, _ := testManager(t, ExecutorSpec{Type: TypeHighlight, Name: "highlight-worker", Executor: &progressExecutor{}})
+	manager, _ := testManager(t, ExecutorSpec{Type: TypeScrape, Name: "scrape-worker", Executor: &progressExecutor{}})
 
-	task, created, err := manager.Enqueue(NewTask{Type: TypeHighlight, VideoID: 7, SubjectTitle: "测试影片"})
+	task, created, err := manager.Enqueue(NewTask{Type: TypeScrape, VideoID: 7, SubjectTitle: "测试影片"})
 	if err != nil || !created {
 		t.Fatalf("enqueue: task=%+v created=%v err=%v", task, created, err)
 	}
@@ -123,10 +123,10 @@ func (e *failingExecutor) Run(context.Context, Execution, Reporter) Result {
 
 func TestRetryCreatesNewTaskAndKeepsTerminalHistory(t *testing.T) {
 	exec := &failingExecutor{}
-	manager, _ := testManager(t, ExecutorSpec{Type: TypeHighlight, Executor: exec})
+	manager, _ := testManager(t, ExecutorSpec{Type: TypeScrape, Executor: exec})
 	first, _, err := manager.Enqueue(NewTask{
-		Type: TypeHighlight, VideoID: 3, DedupeKey: "highlight:3",
-		Payload: []byte(`{"highlightId":11}`),
+		Type: TypeScrape, VideoID: 3, DedupeKey: "scrape:3",
+		Payload: []byte(`{"force":true}`),
 	})
 	if err != nil {
 		t.Fatalf("enqueue: %v", err)
@@ -170,8 +170,8 @@ func (e *interruptOnceExecutor) Run(ctx context.Context, _ Execution, _ Reporter
 
 func TestPauseAndResumeQueuesTaskAgain(t *testing.T) {
 	exec := &interruptOnceExecutor{}
-	manager, _ := testManager(t, ExecutorSpec{Type: TypeHighlight, Executor: exec, Pausable: true})
-	task, _, err := manager.Enqueue(NewTask{Type: TypeHighlight, VideoID: 4})
+	manager, _ := testManager(t, ExecutorSpec{Type: TypeScrape, Executor: exec, Pausable: true})
+	task, _, err := manager.Enqueue(NewTask{Type: TypeScrape, VideoID: 4})
 	if err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
@@ -200,8 +200,8 @@ func TestCancelRunningTaskFinishesCancelled(t *testing.T) {
 		<-ctx.Done()
 		return Result{}
 	})
-	manager, _ := testManager(t, ExecutorSpec{Type: TypeHighlight, Executor: exec})
-	task, _, err := manager.Enqueue(NewTask{Type: TypeHighlight, VideoID: 8})
+	manager, _ := testManager(t, ExecutorSpec{Type: TypeScrape, Executor: exec})
+	task, _, err := manager.Enqueue(NewTask{Type: TypeScrape, VideoID: 8})
 	if err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}

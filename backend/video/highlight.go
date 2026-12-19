@@ -11,8 +11,9 @@ import (
 // generated image next to the thumbnails.
 //
 // This file is the domain vocabulary only — the model, the validation rules and
-// the shape of the generated file name. The queue, the worker and the dashboard
-// counters live in highlights.go; the repository in highlight_repository.go.
+// the shape of the generated file name. The queue, the worker and the in-memory
+// progress counters live in highlights.go; the repository in
+// highlight_repository.go.
 
 // Highlight kinds. A moment is a single frame at start_ms; a range is the
 // [start_ms, end_ms) span rendered as a short looping MP4.
@@ -69,7 +70,7 @@ func (h *Highlight) IsPending() bool {
 
 // HighlightTimeLabel renders a highlight's time as the UI shows it: "1:30" for a
 // moment, "1:30–1:35" for a range. It is used where a terse one-line label is
-// needed (the dashboard's Current line, log messages).
+// needed (the worker's current line, log messages).
 func HighlightTimeLabel(h *Highlight) string {
 	if h == nil {
 		return ""

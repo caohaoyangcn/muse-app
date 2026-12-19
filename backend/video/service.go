@@ -68,7 +68,7 @@ type Service struct {
 	// (see volume.go).
 	volumes *volumeState
 	// highlights is the 精彩时刻 generator: one worker, the database as the
-	// durable truth, in-memory counters for the dashboard (see highlights.go).
+	// durable truth, in-memory progress counters (see highlights.go).
 	highlights highlightState
 }
 

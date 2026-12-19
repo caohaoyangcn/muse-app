@@ -188,20 +188,7 @@ func (l *Library) CancelTask(id int64) error {
 	if err != nil {
 		return err
 	}
-	task, err := manager.Get(id)
-	if err != nil {
-		return err
-	}
-	if err := manager.Cancel(id); err != nil {
-		return err
-	}
-	// A queued/paused highlight never reaches its executor, so close its domain
-	// row here. A running highlight is closed by the executor after ffmpeg
-	// observes the cancellation context.
-	if task.Type == tasks.TypeHighlight && task.State != tasks.StateRunning {
-		l.finishHighlightTaskSubject(task)
-	}
-	return nil
+	return manager.Cancel(id)
 }
 
 func (l *Library) RetryTask(id int64) (tasks.Task, error) {
@@ -432,24 +419,6 @@ func (l *Library) enqueueTranslationIDs(ids []int64) (int, error) {
 	return manager.EnqueueMany(requests, "")
 }
 
-func (l *Library) queueHighlightTask(h *video.Highlight, trigger tasks.Trigger) (tasks.Task, bool, error) {
-	manager, err := l.taskManager()
-	if err != nil {
-		return tasks.Task{}, false, err
-	}
-	payload, _ := json.Marshal(map[string]int64{"highlightId": h.ID})
-	return manager.Enqueue(tasks.NewTask{
-		Type:         tasks.TypeHighlight,
-		SubjectKind:  tasks.SubjectHighlight,
-		SubjectID:    strconv.FormatInt(h.ID, 10),
-		SubjectTitle: l.taskVideoTitle(h.VideoID),
-		VideoID:      h.VideoID,
-		Trigger:      trigger,
-		Payload:      payload,
-		DedupeKey:    "highlight:" + strconv.FormatInt(h.ID, 10),
-	})
-}
-
 func (l *Library) taskVideoTitle(videoID int64) string {
 	if l.videos == nil || videoID <= 0 {
 		return ""
@@ -459,39 +428,6 @@ func (l *Library) taskVideoTitle(videoID int64) string {
 		return ""
 	}
 	return taskTitleForVideo(*v)
-}
-
-func (l *Library) finishHighlightTaskSubject(task tasks.Task) {
-	if l.videos == nil {
-		return
-	}
-	id, err := strconv.ParseInt(task.SubjectID, 10, 64)
-	if err != nil || id <= 0 {
-		return
-	}
-	l.videos.FinishHighlightAsCancelled(id)
-}
-
-// RecoverHighlightTasks runs the highlight startup recovery and submits every
-// recovered row through the unified kernel.
-func (l *Library) RecoverHighlightTasks() error {
-	if l.videos == nil {
-		return nil
-	}
-	ids, err := l.videos.PrepareHighlightsForTaskKernel()
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		h, err := l.videos.GetHighlight(id)
-		if err != nil {
-			continue
-		}
-		if _, _, err := l.queueHighlightTask(h, tasks.TriggerStartup); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // ActorFillStatus adapts the legacy actor-index progress line to the unified

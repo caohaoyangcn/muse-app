@@ -305,7 +305,7 @@ func (m *Manager) Retry(id int64) (Task, error) {
 }
 
 // CancelBySubject cancels every active task of one type attached to a domain
-// subject (for example deleting a highlight cancels its pending generation).
+// subject.
 func (m *Manager) CancelBySubject(taskType Type, kind SubjectKind, subjectID string) (int, error) {
 	tasks, err := m.store.List(Query{
 		Types:  []Type{taskType},

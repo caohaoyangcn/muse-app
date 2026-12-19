@@ -1400,15 +1400,7 @@ func (l *Library) AddVideoHighlight(videoID, startMs, endMs int64) (*video.Highl
 	if l.videos == nil {
 		return nil, fmt.Errorf("视频服务未初始化")
 	}
-	h, err := l.videos.AddHighlightDeferred(videoID, startMs, endMs)
-	if err != nil {
-		return nil, err
-	}
-	if _, _, err := l.queueHighlightTask(h, tasks.TriggerManual); err != nil {
-		_ = l.videos.DeleteHighlight(videoID, h.ID)
-		return nil, err
-	}
-	return h, nil
+	return l.videos.AddHighlight(videoID, startMs, endMs)
 }
 
 // RetryVideoHighlight re-queues one highlight whose last generation failed.
@@ -1416,12 +1408,7 @@ func (l *Library) RetryVideoHighlight(videoID, highlightID int64) error {
 	if l.videos == nil {
 		return fmt.Errorf("视频服务未初始化")
 	}
-	h, err := l.videos.RetryHighlightDeferred(videoID, highlightID)
-	if err != nil {
-		return err
-	}
-	_, _, err = l.queueHighlightTask(h, tasks.TriggerManual)
-	return err
+	return l.videos.RetryHighlight(videoID, highlightID)
 }
 
 // DeleteVideoHighlight removes one highlight and the image it generated. The
@@ -1429,15 +1416,6 @@ func (l *Library) RetryVideoHighlight(videoID, highlightID int64) error {
 func (l *Library) DeleteVideoHighlight(videoID, highlightID int64) error {
 	if l.videos == nil {
 		return fmt.Errorf("视频服务未初始化")
-	}
-	if l.tasks != nil {
-		if _, err := l.tasks.CancelBySubject(
-			tasks.TypeHighlight,
-			tasks.SubjectHighlight,
-			strconv.FormatInt(highlightID, 10),
-		); err != nil && l.log != nil {
-			l.log.Warn("cancel highlight task before delete failed", "id", highlightID, "err", err)
-		}
 	}
 	return l.videos.DeleteHighlight(videoID, highlightID)
 }

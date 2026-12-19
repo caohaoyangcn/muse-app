@@ -38,10 +38,6 @@ const (
 	// and there is no size fallback: a 20 s clip at 480 px lands around 750 KB,
 	// far below the point where degrading it would buy anything.
 	highlightClipFPS = 60
-
-	// highlightTasksUpdateInterval coalesces the dashboard event the same way the
-	// translation queue does: a burst of finished rows is one redraw.
-	highlightTasksUpdateInterval = time.Second
 )
 
 // Per-attempt ffmpeg bounds. A remote favorite's first byte may wait on an
@@ -61,8 +57,8 @@ const (
 	highlightErrDeletedVideo  = "影片已被删除"
 )
 
-// HighlightTaskStatus is the read-only projection of the generator behind the
-// 后台任务 dashboard row.
+// HighlightTaskStatus is the read-only projection of the generator's current
+// or last round.
 //
 // The invariant is Done + Failed + pending == Total, where pending is derived
 // (Total - Done - Failed) rather than stored: a cancellation counts as Done and
@@ -189,8 +185,6 @@ type highlightState struct {
 	// in the same nanosecond cannot collide.
 	seq atomic.Int64
 	run highlightRunState
-	// emitScheduled is the coalescing flag for the dashboard event.
-	emitScheduled bool
 	// previewMu serializes preview rendering: the dialog's preview is a
 	// synchronous call, and two of them at once would only make each slower.
 	previewMu sync.Mutex
@@ -229,14 +223,13 @@ func (s *Service) StartHighlights() {
 	requeue, failed, err := s.repo.RecoverHighlights(highlightMaxInterruptions)
 	if err != nil {
 		s.log.Error("recover highlights failed", "err", err)
-		s.scheduleHighlightTasksUpdate()
 		return
 	}
 	if failed > 0 {
 		s.log.Warn("highlights abandoned after repeated interruptions", "count", failed)
 	}
-	// A recovery pass is a round of its own: the dashboard row describes the
-	// work the user is about to see, not what some earlier session did.
+	// A recovery pass is a round of its own: the in-memory progress describes
+	// the work the user is about to see, not what some earlier session did.
 	s.noteHighlightQueued(requeue...)
 	for _, id := range requeue {
 		s.enqueueHighlight(id)
@@ -244,7 +237,6 @@ func (s *Service) StartHighlights() {
 	if len(requeue) > 0 || failed > 0 {
 		s.log.Info("highlights recovered", "queued", len(requeue), "failed", failed)
 	}
-	s.scheduleHighlightTasksUpdate()
 }
 
 // CloseHighlights stops the generator: it cancels the running ffmpeg, ends the
@@ -298,19 +290,6 @@ func (s *Service) AddHighlight(videoID, startMs, endMs int64) (*Highlight, error
 		s.log.Warn("highlight queued during shutdown", "id", h.ID, "video", videoID)
 	}
 	s.log.Info("highlight queued", "id", h.ID, "video", videoID, "kind", h.Kind, "startMs", startMs, "endMs", endMs)
-	s.emitHighlightUpdated(h)
-	s.scheduleHighlightTasksUpdate()
-	return h, nil
-}
-
-// AddHighlightDeferred writes the queued row without handing it to the legacy
-// in-memory worker. The unified task kernel creates the matching task and its
-// highlight executor calls ExecuteHighlightTask.
-func (s *Service) AddHighlightDeferred(videoID, startMs, endMs int64) (*Highlight, error) {
-	h, err := s.createQueuedHighlight(videoID, startMs, endMs)
-	if err != nil {
-		return nil, err
-	}
 	s.emitHighlightUpdated(h)
 	return h, nil
 }
@@ -371,19 +350,7 @@ func (s *Service) RetryHighlight(videoID, id int64) error {
 	}
 	s.log.Info("highlight retried", "id", id, "video", videoID)
 	s.emitHighlightUpdated(h)
-	s.scheduleHighlightTasksUpdate()
 	return nil
-}
-
-// RetryHighlightDeferred re-queues a failed highlight for the unified kernel
-// without also submitting it to the legacy worker.
-func (s *Service) RetryHighlightDeferred(videoID, id int64) (*Highlight, error) {
-	h, err := s.retryHighlight(videoID, id)
-	if err != nil {
-		return nil, err
-	}
-	s.emitHighlightUpdated(h)
-	return h, nil
 }
 
 func (s *Service) retryHighlight(videoID, id int64) (*Highlight, error) {
@@ -437,7 +404,6 @@ func (s *Service) DeleteHighlight(videoID, id int64) error {
 	}
 	s.log.Info("highlight deleted", "id", id, "video", videoID, "status", h.Status)
 	s.emitHighlightRemoved(h)
-	s.scheduleHighlightTasksUpdate()
 	return nil
 }
 
@@ -480,7 +446,7 @@ func (s *Service) highlightWorker() {
 
 // processHighlight renders one row.
 //
-// Every early return leaves the dashboard counters consistent: either the row was
+// Every early return leaves the round counters consistent: either the row was
 // resolved here, or it was deleted by the user (which already counted the
 // cancellation), or a shutdown left it running for the next start to recover.
 func (s *Service) processHighlight(id int64) {
@@ -639,7 +605,6 @@ func (s *Service) finishHighlight(h *Highlight, status, message string) {
 		s.log.Info("highlight generated", "id", h.ID, "video", h.VideoID, "path", h.MediaPath)
 	}
 	s.emitHighlightUpdated(h)
-	s.scheduleHighlightTasksUpdate()
 }
 
 // ---- queue and counters ----
@@ -658,7 +623,7 @@ func (s *Service) enqueueHighlight(id int64) bool {
 
 // noteHighlightQueued accepts rows a producer has handed to the queue. When the
 // round has nothing pending this starts a new one and resets the counters, so the
-// dashboard row always describes the work that just arrived.
+// round always describes the work that just arrived.
 func (s *Service) noteHighlightQueued(ids ...int64) {
 	if len(ids) == 0 {
 		return
@@ -666,7 +631,6 @@ func (s *Service) noteHighlightQueued(ids ...int64) {
 	s.highlights.mu.Lock()
 	s.highlights.run.track(ids, nowMillis())
 	s.highlights.mu.Unlock()
-	s.scheduleHighlightTasksUpdate()
 }
 
 // resolveHighlight closes one row. A row the user already removed is not in the
@@ -697,7 +661,6 @@ func (s *Service) setHighlightCurrent(fileName string, h *Highlight) {
 	s.highlights.run.Current = label
 	s.highlights.run.UpdatedAt = nowMillis()
 	s.highlights.mu.Unlock()
-	s.scheduleHighlightTasksUpdate()
 }
 
 func (s *Service) clearHighlightCurrent() {
@@ -746,7 +709,7 @@ func (s *Service) removeHighlightFile(rel string) {
 
 // pendingHighlightIDs returns a favorite's still-pending highlights. A permanent
 // delete runs this first so the round can account for the rows its cascade is
-// about to remove: without it the dashboard would keep them as "pending" forever.
+// about to remove: without it the round would keep them as "pending" forever.
 func (s *Service) pendingHighlightIDs(videoID int64) []int64 {
 	list, err := s.repo.ListHighlights(videoID)
 	if err != nil {
@@ -784,26 +747,5 @@ func (s *Service) emitHighlightRemoved(h *Highlight) {
 		"id":      h.ID,
 		"videoId": h.VideoID,
 		"status":  "deleted",
-	})
-}
-
-// scheduleHighlightTasksUpdate emits one coalesced "the dashboard changed" event
-// per interval. The trailing timer guarantees the last result is announced
-// instead of being folded away.
-func (s *Service) scheduleHighlightTasksUpdate() {
-	s.highlights.mu.Lock()
-	if s.highlights.emitScheduled {
-		s.highlights.mu.Unlock()
-		return
-	}
-	s.highlights.emitScheduled = true
-	s.highlights.mu.Unlock()
-	time.AfterFunc(highlightTasksUpdateInterval, func() {
-		s.highlights.mu.Lock()
-		s.highlights.emitScheduled = false
-		s.highlights.mu.Unlock()
-		if s.emit != nil {
-			s.emit("tasks:updated")
-		}
 	})
 }

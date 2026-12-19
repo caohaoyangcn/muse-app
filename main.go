@@ -298,16 +298,17 @@ func main() {
 	app.setLLMClient(llmClient)
 	lib.SetJavService(javSvc)
 	lib.SetTaskManager(taskManager)
-	if err := taskexec.RegisterAll(taskManager, videoSvc, javSvc); err != nil {
+	if err := taskexec.RegisterAll(taskManager, javSvc); err != nil {
 		log.Error("register task executors failed", "err", err)
 		fatalExit(dataDir)
 	}
 	javSvc.SetExternalTaskManagement(true)
 	javSvc.Start()
+	// 精彩时刻: one background worker renders the user's saved moments into
+	// images. Starting it here also re-queues whatever the last process left
+	// queued or interrupted.
+	videoSvc.StartHighlights()
 	taskManager.Start()
-	if err := lib.RecoverHighlightTasks(); err != nil {
-		log.Warn("recover highlight tasks failed", "err", err)
-	}
 	// LAN web server: exposes the library + streaming to devices on the same
 	// network. It starts with the app so the phone URL is ready without opening
 	// the header toggle every session; the toggle still stops and restarts it.

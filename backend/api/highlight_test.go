@@ -7,13 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"testing"
 	"time"
 
 	"muse-app/backend/database"
 	"muse-app/backend/jav"
-	"muse-app/backend/taskexec"
 	"muse-app/backend/tasks"
 	"muse-app/backend/video"
 )
@@ -203,9 +201,6 @@ func newHighlightLibrary(t *testing.T) (*Library, *video.Service, int64) {
 	svc := video.NewService(vr, processor, dataDir, discard, nil)
 	lib := New(svc, discard)
 	manager := tasks.NewManager(tasks.NewSQLiteStore(db), discard)
-	if err := taskexec.RegisterAll(manager, svc, nil); err != nil {
-		t.Fatal(err)
-	}
 	lib.SetTaskManager(manager)
 	t.Cleanup(manager.Close)
 
@@ -223,45 +218,53 @@ func newHighlightLibrary(t *testing.T) (*Library, *video.Service, int64) {
 	return lib, svc, v.ID
 }
 
-// A highlight add creates one kernel task linked to the favorite; the executor
-// records the failed attempt without collapsing the task into a video aggregate.
-func TestHighlightTaskRunsThroughKernel(t *testing.T) {
+// A highlight add is handled by the video service's in-memory worker and never
+// creates a row in the persistent task center.
+func TestHighlightGenerationRunsOutsideTaskKernel(t *testing.T) {
 	lib, svc, videoID := newHighlightLibrary(t)
 	t.Cleanup(svc.CloseHighlights)
+	svc.StartHighlights()
 
 	added, err := lib.AddVideoHighlight(videoID, 1000, 0)
 	if err != nil {
 		t.Fatalf("add highlight: %v", err)
 	}
-	task := findHighlightTask(t, lib, added.ID)
-	if task.State != tasks.StateQueued || task.VideoID != videoID || task.SubjectID != strconv.FormatInt(added.ID, 10) {
-		t.Fatalf("queued task = %+v", task)
+	if added.Status != video.HighlightStatusQueued {
+		t.Fatalf("added highlight = %+v, want queued", added)
 	}
 
-	lib.tasks.Start()
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		task = findHighlightTask(t, lib, added.ID)
-		if task.State == tasks.StateFinished {
-			break
+		list, err := lib.ListVideoHighlights(videoID)
+		if err != nil {
+			t.Fatalf("list highlights: %v", err)
+		}
+		for i := range list {
+			if list[i].ID != added.ID {
+				continue
+			}
+			if list[i].Status == video.HighlightStatusFailed {
+				page, err := lib.QueryTasks(tasks.Query{Limit: 100})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if page.Total != 0 {
+					t.Fatalf("highlight created %d persisted tasks, want none", page.Total)
+				}
+				lib.tasks = nil
+				if err := lib.DeleteVideoHighlight(videoID, added.ID); err != nil {
+					t.Fatalf("delete highlight without task manager: %v", err)
+				}
+				return
+			}
+			if list[i].Status == video.HighlightStatusReady {
+				t.Fatalf("highlight generated without ffmpeg: %+v", list[i])
+			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("task did not finish: %+v", task)
+			t.Fatalf("highlight did not finish: %+v", list)
 		}
 		time.Sleep(5 * time.Millisecond)
-	}
-	if task.Outcome != tasks.OutcomeFailed {
-		t.Errorf("finished task = %+v, want failed generation", task)
-	}
-	detail, err := lib.TaskDetail(task.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(detail.Attempts) != 1 || detail.Attempts[0].State != tasks.AttemptFailed {
-		t.Errorf("attempts = %+v, want one failed attempt", detail.Attempts)
-	}
-	if detail.Task.StartedAt == 0 {
-		t.Error("a finished task must keep its start time")
 	}
 }
 
@@ -333,21 +336,6 @@ func TestHighlightPreviewPassThrough(t *testing.T) {
 	if err := lib.DiscardVideoHighlightPreview("../../etc/passwd"); err != nil {
 		t.Errorf("discard foreign path: %v", err)
 	}
-}
-
-func findHighlightTask(t *testing.T, lib *Library, highlightID int64) tasks.Task {
-	t.Helper()
-	page, err := lib.QueryTasks(tasks.Query{Types: []tasks.Type{tasks.TypeHighlight}, Limit: 100})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, item := range page.Items {
-		if item.Task.SubjectID == strconv.FormatInt(highlightID, 10) {
-			return item.Task
-		}
-	}
-	t.Fatalf("精彩时刻 %d 没有对应任务: %+v", highlightID, page.Items)
-	return tasks.Task{}
 }
 
 // TestListHighlightsGallery verifies that ListHighlights pairs ready highlights

@@ -57,7 +57,7 @@ func newBackgroundLibrary(t *testing.T) (*Library, *jav.Service, *tasks.Manager,
 	lib.SetJavService(svc)
 
 	manager := tasks.NewManager(tasks.NewSQLiteStore(db), discard)
-	if err := taskexec.RegisterAll(manager, videoSvc, svc); err != nil {
+	if err := taskexec.RegisterAll(manager, svc); err != nil {
 		t.Fatal(err)
 	}
 	lib.SetTaskManager(manager)
@@ -453,5 +453,55 @@ func TestContentScanRunsOutsideTaskKernel(t *testing.T) {
 	}
 	if len(rows) != 0 {
 		t.Fatalf("content scan created %d persisted tasks, want none", len(rows))
+	}
+}
+
+func TestHighlightRunsOutsideTaskKernel(t *testing.T) {
+	lib, _, manager, db, videoID := newBackgroundLibrary(t)
+	var mediaPath string
+	if err := db.QueryRow(`SELECT path FROM videos WHERE id = ?`, videoID).Scan(&mediaPath); err != nil {
+		t.Fatalf("read video path: %v", err)
+	}
+	if err := os.WriteFile(mediaPath, []byte("video"), 0o644); err != nil {
+		t.Fatalf("write media fixture: %v", err)
+	}
+	lib.videos.StartHighlights()
+	t.Cleanup(lib.videos.CloseHighlights)
+	lib.tasks = nil
+
+	added, err := lib.AddVideoHighlight(videoID, 1000, 0)
+	if err != nil {
+		t.Fatalf("add highlight: %v", err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	settled := false
+	for !settled {
+		list, err := lib.ListVideoHighlights(videoID)
+		if err != nil {
+			t.Fatalf("list highlights: %v", err)
+		}
+		for i := range list {
+			if list[i].ID != added.ID {
+				continue
+			}
+			if list[i].Status == video.HighlightStatusFailed {
+				settled = true
+				break
+			}
+			if list[i].Status == video.HighlightStatusReady {
+				t.Fatalf("highlight generated without a processor: %+v", list[i])
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("highlight did not finish: %+v", list)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	rows, err := manager.List(tasks.Query{Types: []tasks.Type{"highlight"}})
+	if err != nil {
+		t.Fatalf("list tasks: %v", err)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("highlight created %d persisted tasks, want none", len(rows))
 	}
 }

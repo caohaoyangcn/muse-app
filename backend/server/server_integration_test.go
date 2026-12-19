@@ -271,7 +271,6 @@ func (r *stubVideoRepo) ListVideoIDs() ([]int64, error) {
 func attachVideoTaskManager(
 	t *testing.T,
 	lib *api.Library,
-	svc *video.Service,
 	dir string,
 	log *slog.Logger,
 ) {
@@ -281,7 +280,7 @@ func attachVideoTaskManager(
 		t.Fatalf("open task database: %v", err)
 	}
 	manager := tasks.NewManager(tasks.NewSQLiteStore(db), log)
-	if err := taskexec.RegisterAll(manager, svc, nil); err != nil {
+	if err := taskexec.RegisterAll(manager, nil); err != nil {
 		_ = db.Close()
 		t.Fatalf("register task executors: %v", err)
 	}
@@ -318,7 +317,7 @@ func newTestServer(t *testing.T) (*Server, string /*dataDir*/, string /*base url
 	svc := video.NewService(repo, nil, dir, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	lib := api.New(svc, log)
-	attachVideoTaskManager(t, lib, svc, dir, log)
+	attachVideoTaskManager(t, lib, dir, log)
 
 	srv := New(lib, dir, log)
 	listenLoopback(srv)
@@ -1361,7 +1360,7 @@ func newContentDedupServer(t *testing.T) string {
 	svc.SetFingerprinter(fp)
 
 	lib := api.New(svc, log)
-	attachVideoTaskManager(t, lib, svc, dir, log)
+	attachVideoTaskManager(t, lib, dir, log)
 	srv := New(lib, dir, log)
 	listenLoopback(srv)
 	info, err := srv.Start(0)

@@ -19,7 +19,6 @@ const (
 	TypeScrape           Type = "scrape"
 	TypeTitleTranslation Type = "title_translation"
 	TypeActorFill        Type = "actor_fill"
-	TypeHighlight        Type = "highlight"
 )
 
 // SubjectKind names what a task is about. Video-linked tasks carry a real
@@ -28,10 +27,9 @@ const (
 type SubjectKind string
 
 const (
-	SubjectVideo     SubjectKind = "video"
-	SubjectActor     SubjectKind = "actor"
-	SubjectLibrary   SubjectKind = "library"
-	SubjectHighlight SubjectKind = "highlight"
+	SubjectVideo   SubjectKind = "video"
+	SubjectActor   SubjectKind = "actor"
+	SubjectLibrary SubjectKind = "library"
 )
 
 // Trigger explains why a task entered the queue. It never changes execution
@@ -110,8 +108,8 @@ type Progress struct {
 }
 
 // Task is the public control-plane record. Payload is deliberately absent:
-// it is executor-private data (a force flag, a highlight id, ...) and is only
-// supplied through Execution.
+// it is executor-private data (a force flag, ...) and is only supplied through
+// Execution.
 type Task struct {
 	ID            int64           `json:"id"`
 	Type          Type            `json:"type"`
@@ -314,7 +312,7 @@ func validTrigger(trigger Trigger) bool {
 
 func validSubjectKind(kind SubjectKind) bool {
 	switch kind {
-	case SubjectVideo, SubjectActor, SubjectLibrary, SubjectHighlight:
+	case SubjectVideo, SubjectActor, SubjectLibrary:
 		return true
 	default:
 		return false

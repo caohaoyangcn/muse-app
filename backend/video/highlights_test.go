@@ -189,7 +189,7 @@ func TestAddHighlightQueuesAndReturns(t *testing.T) {
 	if len(list) != 1 || list[0].ID != h.ID {
 		t.Fatalf("list = %+v", list)
 	}
-	// A queued row is already accounted for, so the dashboard shows the work.
+	// A queued row is already accounted for in the in-memory round.
 	st := svc.HighlightTaskStatus()
 	if !st.Active || st.Total != 1 || st.Pending() != 1 || st.StartedAt == 0 {
 		t.Errorf("task status = %+v, want one pending row", st)
