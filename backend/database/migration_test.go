@@ -1298,3 +1298,95 @@ func TestV33RemovesRetiredFileScanTasks(t *testing.T) {
 		}
 	}
 }
+
+// TestV34RemovesRetiredContentScanTasks verifies that the old per-video
+// content_scan history is deleted with its attempts and work items, while other
+// task types remain untouched.
+func TestV34RemovesRetiredContentScanTasks(t *testing.T) {
+	db := openMigrated(t)
+	if _, err := Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	insertTask := func(taskType, title string) int64 {
+		t.Helper()
+		res, err := db.Exec(
+			`INSERT INTO tasks (type, title, created_at, updated_at) VALUES (?, ?, 1, 1)`,
+			taskType, title,
+		)
+		if err != nil {
+			t.Fatalf("insert %s task: %v", taskType, err)
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			t.Fatalf("insert %s task id: %v", taskType, err)
+		}
+		return id
+	}
+	insertAttempt := func(taskID int64) int64 {
+		t.Helper()
+		res, err := db.Exec(
+			`INSERT INTO task_attempts (task_id, number, started_at) VALUES (?, 1, 1)`,
+			taskID,
+		)
+		if err != nil {
+			t.Fatalf("insert attempt for %d: %v", taskID, err)
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			t.Fatalf("insert attempt id for %d: %v", taskID, err)
+		}
+		return id
+	}
+
+	contentTaskID := insertTask("content_scan", "计算内容指纹")
+	contentAttemptID := insertAttempt(contentTaskID)
+	if _, err := db.Exec(
+		`INSERT INTO task_work_items (task_id, attempt_id, item_key, created_at, updated_at) VALUES (?, ?, 'fingerprint', 1, 1)`,
+		contentTaskID, contentAttemptID,
+	); err != nil {
+		t.Fatalf("insert content work item: %v", err)
+	}
+	otherTaskID := insertTask("highlight", "生成精彩时刻")
+	otherAttemptID := insertAttempt(otherTaskID)
+	if _, err := db.Exec(
+		`INSERT INTO task_work_items (task_id, attempt_id, item_key, created_at, updated_at) VALUES (?, ?, 'highlight', 1, 1)`,
+		otherTaskID, otherAttemptID,
+	); err != nil {
+		t.Fatalf("insert other work item: %v", err)
+	}
+	if _, err := db.Exec(`PRAGMA user_version = 33`); err != nil {
+		t.Fatalf("rewind to v33: %v", err)
+	}
+
+	res, err := Migrate(db)
+	if err != nil {
+		t.Fatalf("migrate v33 -> v34: %v", err)
+	}
+	if res.SchemaVersion != currentSchemaVersion {
+		t.Errorf("schema version = %d, want %d", res.SchemaVersion, currentSchemaVersion)
+	}
+
+	var contentTasks, contentAttempts, contentItems, otherTasks, otherAttempts, otherItems int
+	checks := []struct {
+		query string
+		args  []any
+		want  int
+		dest  *int
+	}{
+		{`SELECT COUNT(*) FROM tasks WHERE type = 'content_scan'`, nil, 0, &contentTasks},
+		{`SELECT COUNT(*) FROM task_attempts WHERE task_id = ?`, []any{contentTaskID}, 0, &contentAttempts},
+		{`SELECT COUNT(*) FROM task_work_items WHERE task_id = ?`, []any{contentTaskID}, 0, &contentItems},
+		{`SELECT COUNT(*) FROM tasks WHERE id = ?`, []any{otherTaskID}, 1, &otherTasks},
+		{`SELECT COUNT(*) FROM task_attempts WHERE task_id = ?`, []any{otherTaskID}, 1, &otherAttempts},
+		{`SELECT COUNT(*) FROM task_work_items WHERE task_id = ?`, []any{otherTaskID}, 1, &otherItems},
+	}
+	for _, check := range checks {
+		if err := db.QueryRow(check.query, check.args...).Scan(check.dest); err != nil {
+			t.Fatalf("check %q: %v", check.query, err)
+		}
+		if *check.dest != check.want {
+			t.Errorf("%q = %d, want %d", check.query, *check.dest, check.want)
+		}
+	}
+}

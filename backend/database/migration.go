@@ -8,7 +8,7 @@ import (
 // currentSchemaVersion is the highest applied schema version. It is tracked in
 // PRAGMA user_version. Bump it whenever a migration adds a column/table that
 // requires (or could benefit from) re-extracting data for pre-existing rows.
-const currentSchemaVersion = 33
+const currentSchemaVersion = 34
 
 // RequiredSchemaVersion is the schema version this build reads and writes.
 func RequiredSchemaVersion() int { return currentSchemaVersion }
@@ -573,6 +573,24 @@ func Migrate(db *sql.DB) (MigrationResult, error) {
 		version = 33
 	}
 
+	if version < 34 {
+		// Content fingerprints are maintained transparently by the duplicates
+		// page and the importer, not as user-visible tasks. Drop the history
+		// the old per-video content-scan queue left behind.
+		tx, err := db.Begin()
+		if err != nil {
+			return res, fmt.Errorf("migrate database v34: %w", err)
+		}
+		if _, err := tx.Exec(schemaV34); err != nil {
+			_ = tx.Rollback()
+			return res, fmt.Errorf("migrate database v34 content scans: %w", err)
+		}
+		if err := tx.Commit(); err != nil {
+			return res, fmt.Errorf("migrate database v34 commit: %w", err)
+		}
+		version = 34
+	}
+
 	res.SchemaVersion = version
 	if err := setUserVersion(db, version); err != nil {
 		return res, err
@@ -827,6 +845,13 @@ const schemaV33 = `
 DELETE FROM task_work_items WHERE task_id IN (SELECT id FROM tasks WHERE type = 'file_scan');
 DELETE FROM task_attempts WHERE task_id IN (SELECT id FROM tasks WHERE type = 'file_scan');
 DELETE FROM tasks WHERE type = 'file_scan';
+`
+
+// schemaV34 removes retired content-scan tasks and their attempt history.
+const schemaV34 = `
+DELETE FROM task_work_items WHERE task_id IN (SELECT id FROM tasks WHERE type = 'content_scan');
+DELETE FROM task_attempts WHERE task_id IN (SELECT id FROM tasks WHERE type = 'content_scan');
+DELETE FROM tasks WHERE type = 'content_scan';
 `
 
 // userVersion reads PRAGMA user_version.
