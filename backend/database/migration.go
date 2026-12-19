@@ -8,7 +8,7 @@ import (
 // currentSchemaVersion is the highest applied schema version. It is tracked in
 // PRAGMA user_version. Bump it whenever a migration adds a column/table that
 // requires (or could benefit from) re-extracting data for pre-existing rows.
-const currentSchemaVersion = 34
+const currentSchemaVersion = 35
 
 // RequiredSchemaVersion is the schema version this build reads and writes.
 func RequiredSchemaVersion() int { return currentSchemaVersion }
@@ -591,6 +591,24 @@ func Migrate(db *sql.DB) (MigrationResult, error) {
 		version = 34
 	}
 
+	if version < 35 {
+		// 精彩时刻 are rendered by the video service's in-memory worker rather
+		// than the persistent task center. Remove the history the old highlight
+		// tasks left behind.
+		tx, err := db.Begin()
+		if err != nil {
+			return res, fmt.Errorf("migrate database v35: %w", err)
+		}
+		if _, err := tx.Exec(schemaV35); err != nil {
+			_ = tx.Rollback()
+			return res, fmt.Errorf("migrate database v35 highlights: %w", err)
+		}
+		if err := tx.Commit(); err != nil {
+			return res, fmt.Errorf("migrate database v35 commit: %w", err)
+		}
+		version = 35
+	}
+
 	res.SchemaVersion = version
 	if err := setUserVersion(db, version); err != nil {
 		return res, err
@@ -852,6 +870,13 @@ const schemaV34 = `
 DELETE FROM task_work_items WHERE task_id IN (SELECT id FROM tasks WHERE type = 'content_scan');
 DELETE FROM task_attempts WHERE task_id IN (SELECT id FROM tasks WHERE type = 'content_scan');
 DELETE FROM tasks WHERE type = 'content_scan';
+`
+
+// schemaV35 removes retired highlight tasks and their attempt history.
+const schemaV35 = `
+DELETE FROM task_work_items WHERE task_id IN (SELECT id FROM tasks WHERE type = 'highlight');
+DELETE FROM task_attempts WHERE task_id IN (SELECT id FROM tasks WHERE type = 'highlight');
+DELETE FROM tasks WHERE type = 'highlight';
 `
 
 // userVersion reads PRAGMA user_version.
