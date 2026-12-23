@@ -236,7 +236,7 @@ func TestTaskCanRetryMatchesTerminalNonSuccessOutcomes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := taskCanRetry(tc.task); got != tc.want {
+			if got := taskCanRetry(tc.task, nil); got != tc.want {
 				t.Fatalf("taskCanRetry(%+v) = %v, want %v", tc.task, got, tc.want)
 			}
 		})
@@ -318,6 +318,76 @@ func TestQueryTasksFiltersRetryableWithUnfilteredFacet(t *testing.T) {
 	}
 	if intersected.Total != 0 {
 		t.Fatalf("intersected page = %+v, want no queued retryable task", intersected)
+	}
+}
+
+func TestQueryTasksExcludesRetriedTaskFromRetryableFilter(t *testing.T) {
+	lib, _, _, _, videoID := newBackgroundLibrary(t)
+	failed, _, err := lib.queueTitleTranslationTask(videoID, tasks.TriggerManual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.CancelTask(failed.ID); err != nil {
+		t.Fatal(err)
+	}
+	retried, err := lib.RetryTask(failed.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := lib.QueryTasks(tasks.Query{Retryable: true, Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 0 || len(page.Items) != 0 {
+		t.Fatalf("retryable page = %+v, want the superseded failure hidden", page)
+	}
+	if page.Facets.Retryable != 0 {
+		t.Fatalf("retryable facet = %d, want 0", page.Facets.Retryable)
+	}
+
+	history, err := lib.QueryTasks(tasks.Query{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if history.Total != 2 {
+		t.Fatalf("history total = %d, want both the failure and its retry", history.Total)
+	}
+	seen := make(map[int64]bool, len(history.Items))
+	for _, item := range history.Items {
+		seen[item.Task.ID] = true
+	}
+	if !seen[failed.ID] || !seen[retried.ID] {
+		t.Fatalf("history ids = %v, want failed %d and retried %d", seen, failed.ID, retried.ID)
+	}
+}
+
+func TestQueryTasksOffersOnlyLatestFailedRetryInChain(t *testing.T) {
+	lib, _, _, _, videoID := newBackgroundLibrary(t)
+	failed, _, err := lib.queueTitleTranslationTask(videoID, tasks.TriggerManual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.CancelTask(failed.ID); err != nil {
+		t.Fatal(err)
+	}
+	retried, err := lib.RetryTask(failed.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.CancelTask(retried.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := lib.QueryTasks(tasks.Query{Retryable: true, Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 1 || len(page.Items) != 1 || page.Items[0].Task.ID != retried.ID {
+		t.Fatalf("retryable page = %+v, want only the latest failure %d", page, retried.ID)
+	}
+	if page.Facets.Retryable != 1 {
+		t.Fatalf("retryable facet = %d, want 1", page.Facets.Retryable)
 	}
 }
 

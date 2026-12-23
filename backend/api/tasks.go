@@ -68,6 +68,7 @@ func (l *Library) QueryTasks(query tasks.Query) (TaskCenterPage, error) {
 	if err != nil {
 		return TaskCenterPage{}, err
 	}
+	retried := retriedTaskIDs(all)
 	base := query
 	base.Limit = 0
 	base.Offset = 0
@@ -81,7 +82,7 @@ func (l *Library) QueryTasks(query tasks.Query) (TaskCenterPage, error) {
 		if len(query.Statuses) > 0 && !taskStatusSelected(task, query.Statuses) {
 			continue
 		}
-		if query.Retryable && !taskCanRetry(task) {
+		if query.Retryable && !taskCanRetry(task, retried) {
 			continue
 		}
 		selected = append(selected, task)
@@ -133,7 +134,7 @@ func (l *Library) QueryTasks(query tasks.Query) (TaskCenterPage, error) {
 	page := TaskCenterPage{
 		Items:  pageItems,
 		Total:  total,
-		Facets: taskFacets(all),
+		Facets: taskFacets(all, retried),
 	}
 	return page, nil
 }
@@ -287,7 +288,20 @@ func taskTitleForVideo(v video.Video) string {
 	return v.FileName
 }
 
-func taskFacets(all []tasks.Task) TaskCenterFacets {
+// retriedTaskIDs returns every task that already has a newer retry row. Retry
+// rows are immutable history, so only the latest leaf in a retry chain remains
+// actionable.
+func retriedTaskIDs(all []tasks.Task) map[int64]struct{} {
+	retried := make(map[int64]struct{})
+	for _, task := range all {
+		if task.RetryOf > 0 {
+			retried[task.RetryOf] = struct{}{}
+		}
+	}
+	return retried
+}
+
+func taskFacets(all []tasks.Task, retried map[int64]struct{}) TaskCenterFacets {
 	facets := TaskCenterFacets{
 		Types:    make(map[string]int),
 		States:   make(map[string]int),
@@ -305,7 +319,7 @@ func taskFacets(all []tasks.Task) TaskCenterFacets {
 		if task.Trigger != "" {
 			facets.Triggers[string(task.Trigger)]++
 		}
-		if taskCanRetry(task) {
+		if taskCanRetry(task, retried) {
 			facets.Retryable++
 		}
 	}
@@ -334,9 +348,13 @@ func taskStatusSelected(task tasks.Task, selected []string) bool {
 	return false
 }
 
-// taskCanRetry mirrors the frontend's taskCanRetry predicate so the retry
-// filter and retry button agree on which terminal tasks are offerable.
-func taskCanRetry(task tasks.Task) bool {
+// taskCanRetry reports whether a terminal task is still the latest row in its
+// retry chain. The original failure remains in history after a retry, but it is
+// no longer offered by the retryable quick filter or its facet.
+func taskCanRetry(task tasks.Task, retried map[int64]struct{}) bool {
+	if _, ok := retried[task.ID]; ok {
+		return false
+	}
 	return task.State == tasks.StateFinished &&
 		task.Outcome != "" &&
 		task.Outcome != tasks.OutcomeSucceeded
