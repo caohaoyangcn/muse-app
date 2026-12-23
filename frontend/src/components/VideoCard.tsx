@@ -56,7 +56,7 @@ export default function VideoCard({
     >
       <ClickableCard
         className={cn(
-          "group relative overflow-hidden transition-colors",
+          "group relative isolate overflow-hidden transition-colors",
           "scroll-mt-28",
           missing && "opacity-75",
           focused && "shadow-[inset_0_0_0_2px_var(--accent)]",
