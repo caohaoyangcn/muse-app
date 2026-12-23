@@ -6,6 +6,7 @@ import {watch} from '../models';
 import {cloud} from '../models';
 import {context} from '../models';
 import {main} from '../models';
+import {javdb} from '../models';
 import {api} from '../models';
 import {tasks} from '../models';
 import {server} from '../models';
@@ -79,6 +80,10 @@ export function GetHiddenTags():Promise<Array<string>>;
 
 export function GetJavBusCookieStatus():Promise<main.JavBusCookieStatus>;
 
+export function GetJavDBExtensionInfo():Promise<main.JavDBExtensionInfo>;
+
+export function GetJavDBSettings():Promise<main.JavDBSettings>;
+
 export function GetLLMSettings():Promise<main.LLMSettings>;
 
 export function GetLanAccessKey():Promise<string>;
@@ -94,6 +99,8 @@ export function GetTrashRetentionDays():Promise<number>;
 export function IgnoreContentDuplicate(arg1:string):Promise<void>;
 
 export function IgnoreJavDuplicate(arg1:string):Promise<void>;
+
+export function JavDBSnapshot(arg1:number):Promise<javdb.Snapshot>;
 
 export function LikeVideo(arg1:number):Promise<video.Video>;
 
@@ -163,6 +170,8 @@ export function RetryVideoHighlight(arg1:number,arg2:number):Promise<void>;
 
 export function ReverifyContentDuplicate(arg1:string):Promise<void>;
 
+export function RotateJavDBPairingToken():Promise<string>;
+
 export function RotateLanAccessKey():Promise<string>;
 
 export function SaveCloudConnection(arg1:cloud.ConnectionInput):Promise<cloud.ConnectionView>;
@@ -184,6 +193,8 @@ export function SetFC2Cookie(arg1:string):Promise<void>;
 export function SetHiddenTags(arg1:Array<string>):Promise<void>;
 
 export function SetJavBusCookie(arg1:string):Promise<void>;
+
+export function SetJavDBSettings(arg1:main.JavDBSettings):Promise<void>;
 
 export function SetLLMSettings(arg1:main.LLMSettingsInput):Promise<void>;
 
@@ -216,6 +227,10 @@ export function StartActorFill():Promise<number>;
 export function StartServer(arg1:number):Promise<server.StartInfo>;
 
 export function StopServer():Promise<void>;
+
+export function SyncJavDB():Promise<number>;
+
+export function SyncVideoJavDB(arg1:number):Promise<void>;
 
 export function TaskDetail(arg1:number):Promise<api.TaskCenterDetail>;
 

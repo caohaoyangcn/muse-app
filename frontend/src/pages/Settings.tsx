@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
-import { client, checkJavCodes, getServerPort, serverStatus, setServerPort, listWatchDirs, addWatchDir, removeWatchDir, pickWatchDir, rescanWatchDirs, getJavBusCookieStatus, getLanAccessKey, rotateLanAccessKey, setJavBusCookie, clearJavBusCookie, getFC2CookieStatus, setFC2Cookie, clearFC2Cookie, getLLMSettings, setLLMSettings, clearLLMAPIKey, testLLMSettings, translateMissingTitles, retranslateAllTitles, getScrapeProxy, setScrapeProxy, getTrashRetentionDays, setTrashRetentionDays, purgeExpiredTrash, scrapeVideosJav, listCloudConnections, archiveCloudConnection, enableCloudConnection, saveCloudConnection, deleteCloudConnection, testCloudConnection, cloudStorageAvailable } from "../services/desktop";
+import { client, getJavDBExtensionInfo, getJavDBSettings, setJavDBSettings, rotateJavDBPairingToken, syncJavDB, getServerPort, serverStatus, setServerPort, listWatchDirs, addWatchDir, removeWatchDir, pickWatchDir, rescanWatchDirs, getJavBusCookieStatus, getLanAccessKey, rotateLanAccessKey, setJavBusCookie, clearJavBusCookie, getFC2CookieStatus, setFC2Cookie, clearFC2Cookie, getLLMSettings, setLLMSettings, clearLLMAPIKey, testLLMSettings, translateMissingTitles, retranslateAllTitles, getScrapeProxy, setScrapeProxy, getTrashRetentionDays, setTrashRetentionDays, purgeExpiredTrash, scrapeVideosJav, listCloudConnections, archiveCloudConnection, enableCloudConnection, saveCloudConnection, deleteCloudConnection, testCloudConnection, cloudStorageAvailable } from "../services/desktop";
 import type {
   CloudConnection,
   CloudConnectionInput,
   CloudTestResult,
-  ServerStartInfo,
+  JavDBExtensionInfo,
+  JavDBSettings,
   WatchedDir,
 } from "../types";
 import { BrowserOpenURL } from "../../wailsjs/runtime";
 import { invalidate } from "../services/live";
 import ConfirmDialog from "../components/ConfirmDialog";
-import { CheckboxInput } from "../ui/astryx";
+import { CheckboxInput, Switch } from "../ui/astryx";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { useLiveQuery } from "../hooks/useLiveQuery";
 import { cn } from "../lib/utils";
 import { ArrowRight, Cloud, Compass, Cookie, FolderSearch, Globe, Keyboard, Languages, Puzzle, Server, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -35,7 +37,7 @@ const NAV: { key: SectionKey; label: string; icon: LucideIcon }[] = [
   { key: "javbus", label: "JavBus", icon: Cookie },
   { key: "fc2", label: "FC2CMADB", icon: Cookie },
   { key: "llm", label: "片名翻译", icon: Languages },
-  { key: "extension", label: "浏览器扩展", icon: Puzzle },
+  { key: "extension", label: "JavDB 与评论", icon: Puzzle },
 ];
 
 /**
@@ -793,171 +795,301 @@ function JavBusSection() {
 }
 
 /**
- * 浏览器扩展: installs and explains the JavDB helper. The section answers two
- * practical questions — "is the LAN server this extension talks to up?" and
- * "does the query actually work?" — and repeats the port constraint, because a
- * changed port silently breaks every badge.
+ * JavDB 与评论：连接浏览器扩展、配对令牌、同步覆盖与筛选开关。评分与评论都由
+ * 扩展读取 JavDB 后写入本机；Muse 只保存结果，不接触浏览器 Cookie。
  */
 function ExtensionSection() {
-  const [server, setServer] = useState<ServerStartInfo | null>(null);
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<string | null>(null);
-  const [testError, setTestError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(true);
-
-  const copyBase = async (value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(false);
-      window.setTimeout(() => setCopied(true), 1600);
-    } catch {
-      // Clipboard unavailable: the value is visible and selectable anyway.
-    }
-  };
-
-  const load = useCallback(async () => {
-    try {
-      setServer(await serverStatus());
-    } catch (e) {
-      setServer({ running: false, urls: [], local: "", port: 0, error: String(e) });
-    }
-  }, []);
+  const fetchInfo = useCallback((): Promise<JavDBExtensionInfo> => getJavDBExtensionInfo(), []);
+  const fetchSettings = useCallback((): Promise<JavDBSettings> => getJavDBSettings(), []);
+  const infoQuery = useLiveQuery(fetchInfo, "javdb-extension-info");
+  const settingsQuery = useLiveQuery(fetchSettings, "javdb-settings");
+  const [settings, setSettings] = useState<JavDBSettings | null>(null);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [copied, setCopied] = useState<"endpoint" | "token" | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmRotate, setConfirmRotate] = useState(false);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (settingsQuery.data) setSettings(settingsQuery.data);
+  }, [settingsQuery.data]);
 
-  // "ABP-576" is a stable, well-known work; the test is about the query path,
-  // not about whether this particular title is collected.
-  const probe = async () => {
-    setTesting(true);
-    setTestResult(null);
-    setTestError(null);
+  const info = infoQuery.data;
+  const connected = info?.connected ?? false;
+  const loggedIn = connected && Boolean(info?.loggedIn);
+  const statusTone = !connected ? "muted" : loggedIn ? "good" : "warn";
+  const statusTitle = !info
+    ? "正在读取扩展状态…"
+    : !connected
+      ? "未检测到浏览器扩展"
+      : !loggedIn
+        ? "已连接，但浏览器尚未登录 JavDB"
+        : "扩展已连接";
+  const statusText = !info
+    ? ""
+    : !connected
+      ? "安装并启用 Muse JavDB 扩展后，评分和热评会自动同步。"
+      : !loggedIn
+        ? "请在浏览器中登录 JavDB；扩展会自动检测登录态并继续同步。"
+        : "浏览器扩展在线，且已登录 JavDB。扩展每 45 秒检查待办，每分钟最多抓取 2 部影片，验证或失败退避最长 2 分钟。";
+
+  const copyValue = async (field: "endpoint" | "token", value: string) => {
+    if (!value) return;
     try {
-      const [result] = await checkJavCodes(["ABP-576"]);
-      setTestResult(
-        result && result.matches.length > 0
-          ? `查询成功 ✓ 库中命中 ${result.matches.length} 条 ABP-576`
-          : "查询成功 ✓ 库中没有 ABP-576（同样说明查询链路可用）",
-      );
-    } catch (e) {
-      setTestError(String(e));
-    } finally {
-      setTesting(false);
+      await navigator.clipboard.writeText(value);
+      setCopied(field);
+      window.setTimeout(() => setCopied((current) => (current === field ? null : current)), 1600);
+    } catch {
+      setError("无法访问剪贴板，请手动选择文本复制。");
     }
   };
 
-  const port = server?.running ? server.port : DEFAULT_PORT;
-  const lanURL = server?.urls?.find((u) => !u.startsWith("http://localhost:"));
-  // A LAN address is what the phone opens, so the extension can use it too
-  // (same network, same server). The loopback URL is the fallback.
-  const lanAddress = server?.running ? (lanURL ?? `http://127.0.0.1:${server.port}`) : "";
+  const updateSettings = async (patch: Partial<JavDBSettings>) => {
+    if (!settings || savingSettings) return;
+    const previous = settings;
+    const next = { ...settings, ...patch };
+    setSettings(next);
+    setSavingSettings(true);
+    setNotice(null);
+    setError(null);
+    try {
+      await setJavDBSettings(next);
+      invalidate();
+    } catch (e) {
+      setSettings(previous);
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const syncNow = async () => {
+    setSyncing(true);
+    setNotice(null);
+    setError(null);
+    try {
+      const count = await syncJavDB();
+      setNotice(count > 0 ? `已加入 ${count} 个同步任务，扩展连接后会自动继续。` : "所有影片都已在同步队列中。");
+      invalidate();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const rotateToken = async () => {
+    setConfirmRotate(false);
+    setNotice(null);
+    setError(null);
+    try {
+      await rotateJavDBPairingToken();
+      invalidate();
+      setNotice("配对令牌已更换；请在扩展选项中填入新令牌。");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const scrollToInstall = () => {
+    document.getElementById("javdb-extension-install")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   return (
-    <section className="max-w-[640px]">
-      <h2 className="m-0 text-[17px] font-semibold leading-6">浏览器扩展</h2>
-      <p className="mb-5 mt-1 max-w-[560px] text-[12px] leading-5 text-[var(--muted)]">
-        安装 JavDB 助手扩展后，JavDB 的影片卡片右上角会出现一个状态角标：无需悬停，打开页面就会显示该番号是否已收藏到 Muse、收藏的是哪几个文件。番号直接取自页面渲染的片号，扩展只读取，不会修改收藏库，也不会把番号发到本机以外的地址。
+    <section className="max-w-[720px]">
+      <h2 className="m-0 text-[17px] font-semibold leading-6">JavDB 与评论</h2>
+      <p className="mb-5 mt-1 max-w-[620px] text-[12px] leading-5 text-[var(--muted)]">
+        连接浏览器扩展，统一管理 JavDB 评分、热门评论与后台同步。扩展使用浏览器现有的 JavDB 登录态；Muse 不保存账号或 Cookie。
       </p>
 
-      <div className="flex max-w-[560px] flex-col gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-5">
-        <div className="flex flex-wrap items-center gap-2 text-[12px]">
-          <span className="text-[var(--muted)]">局域网服务：</span>
-          {server?.running ? (
-            <>
-              <span className="text-[#7ad9a2]">运行中</span>
-              <span className="text-[var(--muted)]">
-                · 端口 {server.port}
-                {server.port !== DEFAULT_PORT ? "（非默认端口）" : ""}
-              </span>
-            </>
-          ) : (
-            <span className="text-[#e0b64f]">
-              未运行；扩展在服务启动前无法查询（顶部「📱 局域网访问」可启动）。
-            </span>
-          )}
+      <div className="flex flex-col gap-3">
+        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
+          <div className="flex flex-wrap items-start gap-3">
+            <span
+              aria-hidden="true"
+              className={cn(
+                "mt-1.5 size-2 shrink-0 rounded-full",
+                statusTone === "good"
+                  ? "bg-[#7ad9a2]"
+                  : statusTone === "warn"
+                    ? "bg-[#e0b64f]"
+                    : "bg-[var(--faint)]",
+              )}
+            />
+            <div className="min-w-0 flex-1">
+              <h3 className="m-0 text-[13px] font-semibold">{statusTitle}</h3>
+              {statusText ? <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">{statusText}</p> : null}
+              {info ? (
+                <p className="mb-0 mt-1.5 text-[11px] leading-4 text-[var(--faint)]">
+                  已同步 {info.ratedCount} / {info.totalCount} 部 · {info.waitingCount} 部等待扩展
+                  {info.version ? ` · 扩展 v${info.version}` : ""}
+                </p>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button disabled={syncing} onClick={() => void syncNow()} size="sm" variant="primary">
+                {syncing ? "入队中…" : "立即同步"}
+              </Button>
+              <Button onClick={() => { invalidate(); infoQuery.reload(); }} size="sm">刷新状态</Button>
+            </div>
+          </div>
+
+          <div className="mt-4 grid gap-2 border-t border-[var(--border)] pt-4">
+            <div className="grid items-center gap-1.5 sm:grid-cols-[88px_minmax(0,1fr)_auto]">
+              <span className="text-[11px] text-[var(--faint)]">Muse 地址</span>
+              <code className="min-w-0 truncate rounded bg-[var(--panel-2)] px-2 py-1 text-[12px] text-[var(--text)]">
+                {info?.endpoint || "—"}
+              </code>
+              <Button
+                disabled={!info?.endpoint}
+                onClick={() => void copyValue("endpoint", info?.endpoint ?? "")}
+                size="sm"
+              >
+                {copied === "endpoint" ? "已复制" : "复制"}
+              </Button>
+            </div>
+            <div className="grid items-center gap-1.5 sm:grid-cols-[88px_minmax(0,1fr)_auto]">
+              <span className="text-[11px] text-[var(--faint)]">配对令牌</span>
+              <code className="min-w-0 break-all rounded bg-[var(--panel-2)] px-2 py-1 text-[12px] text-[var(--text)]">
+                {info?.pairingToken || "—"}
+              </code>
+              <Button
+                disabled={!info?.pairingToken}
+                onClick={() => void copyValue("token", info?.pairingToken ?? "")}
+                size="sm"
+              >
+                {copied === "token" ? "已复制" : "复制"}
+              </Button>
+            </div>
+            <p className="m-0 text-[11px] leading-4 text-[var(--faint)]">
+              在浏览器工具栏打开 Muse JavDB 扩展的「选项」，填入上面的地址和令牌。更换令牌会让旧配对立即失效。
+            </p>
+          </div>
+
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button onClick={scrollToInstall} size="sm">查看安装说明</Button>
+            <Button onClick={() => setConfirmRotate(true)} size="sm">更换配对令牌</Button>
+          </div>
+        </div>
+
+        {settings ? (
+          <>
+            <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
+              <h3 className="m-0 text-[13px] font-semibold">抓取内容</h3>
+              <div className="mt-3 flex flex-col gap-3">
+                <Switch
+                  className="w-full"
+                  description="为单影片同步评分与评价人数；合集不显示评分。"
+                  isDisabled={savingSettings}
+                  label="JavDB 评分"
+                  labelPosition="start"
+                  labelSpacing="spread"
+                  onChange={(checked) => void updateSettings({ ratingsEnabled: checked })}
+                  value={settings.ratingsEnabled}
+                />
+                <Switch
+                  className="w-full"
+                  description="按有用数取最多 30 条候选，过滤后保留最多 5 条影片内容评价。"
+                  isDisabled={savingSettings}
+                  label="最热评论"
+                  labelPosition="start"
+                  labelSpacing="spread"
+                  onChange={(checked) => void updateSettings({ commentsEnabled: checked })}
+                  value={settings.commentsEnabled}
+                />
+                <Switch
+                  className="w-full"
+                  description="扩展每 45 秒检查待办；每 60 秒最多抓取 2 部，验证或失败退避最长 2 分钟。"
+                  isDisabled={savingSettings}
+                  label="扩展后台同步"
+                  labelPosition="start"
+                  labelSpacing="spread"
+                  onChange={(checked) => void updateSettings({ backgroundSync: checked })}
+                  value={settings.backgroundSync}
+                />
+              </div>
+            </div>
+
+            <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
+              <h3 className="m-0 text-[13px] font-semibold">评论筛选</h3>
+              <div className="mt-3 flex flex-col gap-3">
+                <Switch
+                  className="w-full"
+                  description="先过滤灌水、求资源、无意义符号等明显无关评论。"
+                  isDisabled={savingSettings}
+                  label="规则过滤"
+                  labelPosition="start"
+                  labelSpacing="spread"
+                  onChange={(checked) => void updateSettings({ ruleFilterEnabled: checked })}
+                  value={settings.ruleFilterEnabled}
+                />
+                <Switch
+                  className="w-full"
+                  description="使用现有 LLM 配置复核是否为影片内容评价；关闭或失败时自动退回规则过滤。评论保持原文，不翻译。"
+                  isDisabled={savingSettings}
+                  label="LLM 辅助判断"
+                  labelPosition="start"
+                  labelSpacing="spread"
+                  onChange={(checked) => void updateSettings({ llmReviewEnabled: checked })}
+                  value={settings.llmReviewEnabled}
+                />
+              </div>
+              <p className="mb-0 mt-3 text-[11px] leading-4 text-[var(--faint)]">
+                LLM 复用「片名翻译」中的 OpenAI 兼容配置；未配置或请求失败时，规则过滤仍会继续工作。
+              </p>
+            </div>
+          </>
+        ) : (
+          <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4 text-[12px] text-[var(--muted)]">
+            {settingsQuery.error ?? "正在读取 JavDB 同步设置…"}
+          </div>
+        )}
+
+        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
+          <h3 className="m-0 text-[13px] font-semibold">隐私与权限</h3>
+          <div className="mt-3 flex flex-col gap-2 text-[12px] leading-5 text-[var(--muted)]">
+            <p className="m-0"><strong className="text-[var(--text)]">Cookie 只保存在浏览器中</strong>，不会上传到 Muse 后端。</p>
+            <p className="m-0">扩展只读取 JavDB 页面与评论，不评分、不评论，也不修改 JavDB 收藏；本机结果接口仅接受回环连接和配对令牌。</p>
+            <p className="m-0">抓取默认在扩展后台静默完成，不打开网页；仅失败时回退为后台标签页。全局限流每 60 秒最多抓取 2 部，验证或失败退避最长 2 分钟。</p>
+          </div>
         </div>
 
         <div
-          className={cn(
-            "mb-4 rounded-[var(--radius)] border px-3 py-2.5 text-[13px] leading-relaxed",
-            server?.running
-              ? "border-[var(--border)] bg-[var(--panel)]"
-              : "border-[#e0b64f55] bg-[var(--panel)] text-[#e0b64f]",
-          )}
+          className="scroll-mt-6 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4"
+          id="javdb-extension-install"
         >
-          {server?.running ? (
-            <>
-              <div className="text-[var(--muted)]">扩展需要连接的 Muse 地址：</div>
-              <div className="mt-1 flex items-center gap-2">
-                <code className="min-w-0 flex-1 truncate rounded bg-[var(--panel-2)] px-1.5 py-0.5">
-                  {lanAddress || "—"}
-                </code>
-                <Button
-                  className="shrink-0"
-                  onClick={() => void copyBase(lanAddress)}
-                  disabled={!lanAddress || !copied}
-                >
-                  {copied ? "已复制 ✓" : "复制"}
-                </Button>
-              </div>
-              <div className="mt-1.5 text-[12px] text-[var(--muted)]">
-                打开扩展的「选项」页，把它粘贴到「服务地址」并保存即可。端口已随服务端配置同步，
-                改端口不需要改扩展文件。
-              </div>
-            </>
-          ) : (
-            "启动局域网服务后才能得到扩展地址。"
-          )}
-        </div>
-
-        <div className="flex flex-wrap gap-2.5">
-          <Button onClick={() => void probe()} disabled={testing}>
-            {testing ? "测试中…" : "测试查询"}
-          </Button>
-          <Button onClick={() => void load()}>刷新服务状态</Button>
-        </div>
-        {testResult && <p className="mt-2.5 text-[13px] text-[#7ad9a2]">{testResult}</p>}
-        {testError && <p className="mt-2.5 text-[13px] text-[var(--danger)]">{testError}</p>}
-
-        <div className="mt-6 border-t border-[var(--border)] pt-5">
-          <h3 className="text-sm font-semibold">安装</h3>
-          <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-[13px] leading-relaxed text-[var(--muted)]">
+          <h3 className="m-0 text-[13px] font-semibold">安装与配对</h3>
+          <ol className="mb-0 mt-2 list-decimal space-y-1.5 pl-5 text-[12px] leading-5 text-[var(--muted)]">
             <li>
-              找到 Muse 目录下的{" "}
-              <code className="rounded bg-[var(--panel-2)] px-1 py-0.5">browser-extension</code>{" "}
+              找到 Muse 目录下的 <code className="rounded bg-[var(--panel-2)] px-1 py-0.5">browser-extension</code>{" "}
               文件夹（便携版解压目录里与 <code>Muse.exe</code> 同级）。
             </li>
             <li>
-              打开 <code>chrome://extensions</code>（Edge 为 <code>edge://extensions</code>），
-              打开右上角「开发者模式」。
+              打开 <code>chrome://extensions</code>（Edge 为 <code>edge://extensions</code>），开启「开发者模式」，再点「加载已解压的扩展程序」选中该文件夹。
             </li>
-            <li>点「加载已解压的扩展程序」，选中该文件夹。</li>
-            <li>右键扩展图标 →「选项」，粘贴上面的 Muse 地址并保存。</li>
-            <li>打开 JavDB 任意列表页，卡片角标会自动显示是否已收藏。</li>
+            <li>在浏览器工具栏打开扩展「选项」，粘贴上面的 Muse 地址与配对令牌并保存。</li>
+            <li>在浏览器中登录 JavDB；扩展会复用现有登录态，每 45 秒检查一次待办，每分钟最多抓取 2 部。</li>
+            <li>打开 JavDB 页面时扩展会立即检查并同步；也可以在设置页点击「立即同步」。</li>
           </ol>
         </div>
-
-        <div className="mt-6 border-t border-[var(--border)] pt-5">
-          <h3 className="text-sm font-semibold">端口</h3>
-          <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--muted)]">
-            {server?.running ? (
-              <>
-                当前服务端口为 <code>{port}</code>
-                {port !== DEFAULT_PORT
-                  ? "（非默认端口）：扩展默认连接 8899，请把上面的地址填进扩展选项。"
-                  : "，与扩展默认值一致，多数情况下无需手动配置。"}
-              </>
-            ) : (
-              <>
-                服务未运行。启用后会在这里给出准确地址（端口默认为{" "}
-                <code>{DEFAULT_PORT}</code>，可在「服务器」里修改）。
-              </>
-            )}
-            {lanURL ? ` 本机之外的设备也可通过 ${lanURL} 访问收藏库。` : ""}
-          </p>
-        </div>
       </div>
+
+      {notice ? <p className="mt-3 text-[12px] text-[#7ad9a2]">{notice}</p> : null}
+      {error ? <p className="mt-3 text-[12px] text-[var(--danger)]">{error}</p> : null}
+      {infoQuery.error ? <p className="mt-3 text-[12px] text-[var(--danger)]">读取扩展状态失败：{infoQuery.error}</p> : null}
+
+      {confirmRotate ? (
+        <ConfirmDialog
+          cancelLabel="取消"
+          confirmLabel="更换令牌"
+          danger
+          message="旧令牌会立即失效；需要在浏览器扩展选项中填入新令牌后，评分与评论同步才会恢复。"
+          onCancel={() => setConfirmRotate(false)}
+          onConfirm={() => void rotateToken()}
+          title="更换配对令牌"
+        />
+      ) : null}
     </section>
   );
 }

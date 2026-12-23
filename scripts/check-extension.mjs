@@ -12,7 +12,7 @@
 // Usage: node scripts/check-extension.mjs   (from the repo root)
 import { readFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -24,7 +24,15 @@ function fail(message) {
 }
 
 // ---------- scripts parse ----------
-for (const name of ["config.js", "background.js", "content.js", "open.js", "options.js"]) {
+for (const name of [
+  "config.js",
+  "background.js",
+  "content.js",
+  "open.js",
+  "options.js",
+  "offscreen.js",
+  "rate-limit.js",
+]) {
   const file = path.join(extDir, name);
   if (!existsSync(file)) {
     fail(`${name}: missing`);
@@ -110,6 +118,22 @@ if (!/requestOriginPermission/.test(configSource)) {
 if (!(manifest.permissions ?? []).includes("storage")) {
   fail("manifest.json: the storage permission is required for the Muse address");
 }
+if (!(manifest.permissions ?? []).includes("offscreen")) {
+  fail("manifest.json: the offscreen permission is required for pure-fetch HTML parsing");
+}
+const minChrome = Number.parseInt(String(manifest.minimum_chrome_version ?? ""), 10);
+if (!Number.isFinite(minChrome) || minChrome < 109) {
+  fail("manifest.json: minimum_chrome_version must be at least 109 for chrome.offscreen");
+}
+for (const rel of ["offscreen.html", "offscreen.js", "rate-limit.js"]) {
+  if (!existsSync(path.join(extDir, rel))) fail(`browser-extension: missing required file: ${rel}`);
+}
+const offscreenSource = readFileSync(path.join(extDir, "offscreen.js"), "utf8");
+for (const selector of [".review-items .review-item .content", ".review-content", ".review-tab", "csrf-token"]) {
+  if (!offscreenSource.includes(selector)) {
+    fail(`offscreen.js: missing ${selector} — the pure-fetch parser must mirror content.js`);
+  }
+}
 for (const pattern of hostPermissions) {
   if (!SHARED_SPECIAL.includes(pattern) && !MATCH_PATTERN.test(pattern)) {
     fail(`manifest.json: invalid host_permissions pattern ${pattern}`);
@@ -179,6 +203,45 @@ const mirrorRule = allowlistBody.indexOf('strings.CutSuffix(host, ".com")');
 const digitsGuard = allowlistBody.indexOf("isDigits(label)");
 if (mirrorRule === -1 || digitsGuard === -1) {
   fail("extension.go: the numbered-mirror origin rule is missing — mirrors would be refused even after the manifest lists them");
+}
+
+// ---------- global JavDB rate limit and backoff ----------
+try {
+  const rateLimit = await import(pathToFileURL(path.join(extDir, "rate-limit.js")).href);
+  const first = rateLimit.reserveMovieSlot({ starts: [] }, 1_000_000);
+  if (!first.allowed || first.starts.length !== 1) {
+    fail("rate-limit.js: the first movie should be allowed");
+  }
+  const second = rateLimit.reserveMovieSlot({ starts: first.starts }, 1_001_000);
+  if (!second.allowed || second.starts.length !== 2) {
+    fail("rate-limit.js: the second movie in the window should be allowed");
+  }
+  const third = rateLimit.reserveMovieSlot({ starts: second.starts }, 1_002_000);
+  if (third.allowed || third.reason !== "rate_limit" || third.retryAt !== 1_060_000) {
+    fail("rate-limit.js: a third movie within 60s must be refused with retryAt = first + 60000");
+  }
+  const rolled = rateLimit.reserveMovieSlot({ starts: second.starts }, 1_060_000);
+  if (!rolled.allowed) {
+    fail("rate-limit.js: a slot must free up once the oldest start leaves the 60s window");
+  }
+  const cooldown = rateLimit.reserveMovieSlot({ starts: [], cooldownUntil: 2_000_000 }, 1_990_000);
+  if (cooldown.allowed || cooldown.reason !== "cooldown") {
+    fail("rate-limit.js: cooldown must block the next movie");
+  }
+  const delays = [0, 1, 2, 3, 99].map(rateLimit.backoffDelay);
+  if (delays.join(",") !== "30000,60000,120000,120000,120000") {
+    fail(`rate-limit.js: backoff must be 30/60/120s capped at 2m, got ${delays.join(",")}`);
+  }
+  const stepped = rateLimit.applyBackoff({ starts: [], backoffLevel: 0 }, 5_000);
+  if (stepped.cooldownUntil !== 35_000 || stepped.backoffLevel !== 1) {
+    fail("rate-limit.js: the first backoff step must cool down for 30s");
+  }
+  const capped = rateLimit.applyBackoff({ starts: [], backoffLevel: 2 }, 5_000);
+  if (capped.cooldownUntil !== 125_000 || capped.backoffLevel !== 2) {
+    fail("rate-limit.js: backoff must cap at 120s");
+  }
+} catch (error) {
+  fail(`rate-limit.js: could not run rate-limit assertions (${error.message})`);
 }
 
 process.exit(report());

@@ -139,6 +139,15 @@ export default function VideoList({
                         />
                       </span>
                     ) : null}
+                    {!isCollection && v.javdbRating > 0 ? (
+                      <span
+                        className="absolute left-1 top-1 inline-flex items-center gap-0.5 rounded-full bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-[#f2c94c]"
+                        title={`JavDB 评分 ${v.javdbRating.toFixed(2)} / 5${v.javdbRatingCount > 0 ? `（${v.javdbRatingCount} 人评价）` : ""}`}
+                      >
+                        <span aria-hidden="true">★</span>
+                        <span className="tabular-nums">{v.javdbRating.toFixed(2)}</span>
+                      </span>
+                    ) : null}
                   </span>
                 </span>
 

@@ -13,6 +13,7 @@ export interface SortField {
 }
 
 export const SORT_FIELDS: readonly SortField[] = [
+  { key: "javdbRating", label: "JavDB 评分", defaultDir: "desc" },
   { key: "createdAt", label: "添加时间", defaultDir: "desc" },
   { key: "lastOpenedAt", label: "最近播放", defaultDir: "desc" },
   { key: "fileSize", label: "文件大小", defaultDir: "desc" },

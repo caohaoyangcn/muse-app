@@ -152,6 +152,7 @@ export const mockClient: MuseClient = {
     Promise.resolve(ACTORS.find((actor) => actor.name === name)?.profile ?? null),
 
   videoJav: (id) => Promise.resolve(javDetailFor(byId(id))),
+  javdbSnapshot: () => Promise.resolve(null),
   videoJavTask: (id) =>
     Promise.resolve(
       JAV_TASK_OVERVIEWS.find((task) => task.videoId === id) ?? null,

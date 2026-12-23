@@ -64,7 +64,7 @@ import {
 import { groupRecentlyPlayed } from "../utils/recent";
 
 import { copyText } from "../utils/clipboard";
-import { compareLastOpened } from "../utils/sortVideos";
+import { compareJavDBRating, compareLastOpened } from "../utils/sortVideos";
 import { planVideoTabGroups } from "../utils/tabGroups";
 import { videoDisplayName } from "../utils/videoName";
 import { FilterChips } from "../views/library/FilterChips";
@@ -646,6 +646,7 @@ export default function Library({
     }
     const dir = sortDir === "asc" ? 1 : -1;
     list.sort((a, b) => {
+      if (sortBy === "javdbRating") return compareJavDBRating(a, b, sortDir);
       if (sortBy === "lastOpenedAt") return compareLastOpened(a, b, sortDir);
       let c: number;
       if (sortBy === "fileName") c = nameCollator.compare(a.fileName, b.fileName);

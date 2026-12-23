@@ -3,7 +3,7 @@ import { client } from "../services/desktop";
 import { invalidate } from "../services/live";
 import type { ActorProfile, SortDir, SortKey, Video, ViewMode } from "../types";
 import { actorAvatarURL, actorProfileMeta as profileMeta } from "../utils/format";
-import { compareLastOpened } from "../utils/sortVideos";
+import { compareJavDBRating, compareLastOpened } from "../utils/sortVideos";
 import { groupVideos } from "../utils/collections";
 import { readViewMode, writeViewMode } from "../utils/viewPrefs";
 import SearchBar from "./SearchBar";
@@ -45,7 +45,7 @@ export default function ActorFilmsView({
 }) {
   const { videos, visible: visibleVideos, profile, keyword, setKeyword, filtering, loading, error } =
     useActorFilms(name);
-  const [sortBy, setSortBy] = useState<SortKey>("createdAt");
+  const [sortBy, setSortBy] = useState<SortKey>("javdbRating");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [view, setView] = useState<ViewMode>(readViewMode);
 
@@ -57,6 +57,7 @@ export default function ActorFilmsView({
     const list = [...visibleVideos];
     const dir = sortDir === "asc" ? 1 : -1;
     list.sort((a, b) => {
+      if (sortBy === "javdbRating") return compareJavDBRating(a, b, sortDir);
       if (sortBy === "lastOpenedAt") return compareLastOpened(a, b, sortDir);
       let c: number;
       if (sortBy === "fileName") c = nameCollator.compare(a.fileName, b.fileName);

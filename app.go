@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -12,6 +13,7 @@ import (
 	"muse-app/backend/api"
 	"muse-app/backend/cloud"
 	"muse-app/backend/jav"
+	"muse-app/backend/javdb"
 	"muse-app/backend/llm"
 	"muse-app/backend/netproxy"
 	"muse-app/backend/platform"
@@ -77,6 +79,121 @@ type App struct {
 	proxy             *netproxy.Config
 	dataDir           string
 	log               *slog.Logger
+}
+
+// JavDBSettings is the flat desktop binding shape for the JavDB switches.
+type JavDBSettings struct {
+	RatingsEnabled    bool `json:"ratingsEnabled"`
+	CommentsEnabled   bool `json:"commentsEnabled"`
+	BackgroundSync    bool `json:"backgroundSync"`
+	RuleFilterEnabled bool `json:"ruleFilterEnabled"`
+	LLMReviewEnabled  bool `json:"llmReviewEnabled"`
+}
+
+// JavDBExtensionInfo combines the local pairing material with live extension
+// presence and library coverage for the settings page.
+type JavDBExtensionInfo struct {
+	Endpoint     string `json:"endpoint"`
+	PairingToken string `json:"pairingToken"`
+	Connected    bool   `json:"connected"`
+	LoggedIn     bool   `json:"loggedIn"`
+	LastSeenAt   int64  `json:"lastSeenAt"`
+	Version      string `json:"version"`
+	RatedCount   int    `json:"ratedCount"`
+	TotalCount   int    `json:"totalCount"`
+	WaitingCount int    `json:"waitingCount"`
+}
+
+func (a *App) GetJavDBSettings() (JavDBSettings, error) {
+	if a.lib == nil {
+		return JavDBSettings{}, fmt.Errorf("library not initialized")
+	}
+	value, err := a.lib.JavDBSettings()
+	if err != nil {
+		return JavDBSettings{}, err
+	}
+	return JavDBSettings{
+		RatingsEnabled: value.RatingsEnabled, CommentsEnabled: value.CommentsEnabled,
+		BackgroundSync: value.BackgroundSync, RuleFilterEnabled: value.RuleFilterEnabled,
+		LLMReviewEnabled: value.LLMReviewEnabled,
+	}, nil
+}
+
+func (a *App) SetJavDBSettings(input JavDBSettings) error {
+	if a.lib == nil {
+		return fmt.Errorf("library not initialized")
+	}
+	return a.lib.SetJavDBSettings(settings.JavDBSyncSettings{
+		RatingsEnabled: input.RatingsEnabled, CommentsEnabled: input.CommentsEnabled,
+		BackgroundSync: input.BackgroundSync, RuleFilterEnabled: input.RuleFilterEnabled,
+		LLMReviewEnabled: input.LLMReviewEnabled,
+	})
+}
+
+func (a *App) GetJavDBExtensionInfo() (JavDBExtensionInfo, error) {
+	if a.lib == nil {
+		return JavDBExtensionInfo{}, fmt.Errorf("library not initialized")
+	}
+	token, err := a.lib.JavDBPairingToken()
+	if err != nil {
+		return JavDBExtensionInfo{}, err
+	}
+	status := a.lib.JavDBExtensionStatus()
+	info := JavDBExtensionInfo{
+		Endpoint:     "http://127.0.0.1:" + strconv.Itoa(settings.DefaultServerPort),
+		PairingToken: token, Connected: status.Connected, LoggedIn: status.LoggedIn,
+		LastSeenAt: status.LastSeenAt, Version: status.Version,
+	}
+	if a.server != nil {
+		serverInfo := a.server.Status()
+		if serverInfo.Local != "" {
+			info.Endpoint = serverInfo.Local
+		} else if serverInfo.Port > 0 {
+			info.Endpoint = "http://127.0.0.1:" + strconv.Itoa(serverInfo.Port)
+		}
+	}
+	info.Endpoint = strings.Replace(info.Endpoint, "localhost", "127.0.0.1", 1)
+	if videos, err := a.lib.ListVideos(); err == nil {
+		info.TotalCount = len(videos)
+		for _, video := range videos {
+			if video.JavDBRating > 0 {
+				info.RatedCount++
+			}
+		}
+	}
+	if page, err := a.lib.QueryTasks(tasks.Query{Types: []tasks.Type{tasks.TypeJavDBSync}, States: []tasks.State{tasks.StateWaiting}}); err == nil {
+		info.WaitingCount = page.Total
+	}
+	return info, nil
+}
+
+func (a *App) RotateJavDBPairingToken() (string, error) {
+	if a.lib == nil {
+		return "", fmt.Errorf("library not initialized")
+	}
+	return a.lib.RotateJavDBPairingToken()
+}
+
+func (a *App) SyncJavDB() (int, error) {
+	if a.lib == nil {
+		return 0, fmt.Errorf("library not initialized")
+	}
+	return a.lib.SyncJavDBAll(tasks.TriggerManual)
+}
+
+func (a *App) SyncVideoJavDB(videoID int64) error {
+	if a.lib == nil {
+		return fmt.Errorf("library not initialized")
+	}
+	_, _, err := a.lib.QueueJavDBSync(videoID, tasks.TriggerManual)
+	return err
+}
+
+func (a *App) JavDBSnapshot(videoID int64) (*javdb.Snapshot, error) {
+	if a.lib == nil {
+		return nil, fmt.Errorf("library not initialized")
+	}
+	return a.lib.JavDBSnapshot(videoID)
 }
 
 // SetServer wires the LAN server (see SetLibrary).

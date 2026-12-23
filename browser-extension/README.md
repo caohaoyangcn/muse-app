@@ -1,6 +1,7 @@
 # Muse 收藏助手 for JavDB
 
-在 JavDB 的影片卡片上，一眼看出这个番号是否已经收藏到本机 Muse。
+在 JavDB 的影片卡片上，一眼看出这个番号是否已经收藏到本机 Muse；同时用浏览器现有
+JavDB 登录态，把本机收藏的评分、评价人数和热门短评同步到 Muse。
 
 ## 它做什么
 
@@ -18,6 +19,13 @@ JavDB 的每张影片卡片右上角会出现一个角标。打开页面后扩�
 点击角标会展开命中的收藏（封面、文件名、分辨率、大小、演员，以及「回收站」「网盘」
 「磁盘未接入」标记），点其中一条即可在 Muse 中打开该收藏。
 
+评分与评论走扩展配对接口：在 Muse「设置 → JavDB 与评论」复制配对令牌到扩展选项页，
+扩展会在后台每 30–60 秒检查一次待办（默认 45 秒），打开 JavDB 详情页时立即继续，也可在
+扩展选项页点「立即同步」。评论按有用数取最多 30 条候选，由 Muse 后端过滤无关内容后
+保留最多 5 条影片内容评价；原文不翻译，Cookie 只留在浏览器里。抓取优先在扩展后台用
+纯 fetch 静默完成，不打开网页；仅在失败时回退为后台标签页。全局限制任意 60 秒最多抓取
+2 部影片，验证或失败按 30 秒 → 60 秒 → 120 秒指数退避（封顶 2 分钟）。
+
 ## 番号从哪里来
 
 **直接读 JavDB 页面上已经渲染出来的片号**（卡片标题里的 `<strong>` 元素），
@@ -33,19 +41,31 @@ Muse 后端统一回答，细节见 `docs/spec/javdb-browser-extension.md`。
 2. 点「加载已解压的扩展程序」，选择本目录。
 3. 启动 Muse。局域网服务随应用自动开启，默认端口 **8899**。
 4. 打开 JavDB 任意列表页（搜索结果、演员页、排行榜）。
+5. 在 Muse「设置 → JavDB 与评论」复制配对令牌，打开扩展选项页粘贴并保存，确认显示
+   「Muse 已连接」和 JavDB 登录态。
 
 ## 权限与隐私
 
 | 权限 | 为什么需要 |
 |---|---|
+| `cookies` | 检测浏览器当前是否已登录 JavDB；Cookie 不会离开浏览器 |
+| `alarms` | 每 30–60 秒在后台检查一次 Muse 待办 |
+| `offscreen` | 用隐藏文档解析 fetch 到的 JavDB HTML，正常情况下不打开标签页（Chromium 109+） |
 | `host_permissions: 127.0.0.1:8899` | 向本机 Muse 发查询，默认端口 8899 |
 | `optional_host_permissions: 127.0.0.1:* / localhost:*` | 改过端口时，按你在设置里填的地址再申请一次授权 |
-| `storage` | 记住 Muse 地址 |
-| 内容脚本（JavDB 域名） | 在卡片上显示角标 |
+| `host_permissions: javdb.com / jav.app` | 在扩展后台 fetch JavDB 搜索页、详情与短评（只读） |
+| `storage` | 记住 Muse 地址、配对令牌与轮询设置 |
+| 内容脚本（JavDB 域名） | 在卡片上显示角标并读取当前详情页 |
 
-- 只读：扩展没有任何修改收藏库的动作。
-- 只有番号会离开浏览器，而且只发给本机 `127.0.0.1`；不发送页面地址、Cookie 或浏览记录。
-- Muse 端只为这一个端点开启了 CORS，并限定 JavDB 的域名；其他 `/api` 路径仍然只允许同源。
+- 只读：扩展不会在 JavDB 评分、评论、加收藏，也不会修改 Muse 收藏库。
+- 抓取默认在扩展后台静默完成，不打开页面；fetch/解析失败时才回退为一个非激活后台标签页，
+  并在任务结束后自动关闭。
+- 全局限流持久化在浏览器本地：任意 60 秒最多抓取 2 部影片，验证或失败退避 30 秒 → 60 秒
+  → 120 秒（最多 2 分钟）；成功同步后重置退避。
+- 扩展只向本机 `127.0.0.1` / `localhost` 的配对接口发送番号、评分、人数和已整理的评论候选；
+  不发送 JavDB Cookie、账号密码、页面地址或浏览记录。
+- 配对接口要求 loopback、`chrome-extension://` 来源和配对令牌，不使用公开的
+  `/api/extension/check` CORS 面。
 
 ## 修改端口
 
@@ -55,8 +75,12 @@ Muse 后端统一回答，细节见 `docs/spec/javdb-browser-extension.md`。
 ## 已知限制
 
 - 只支持桌面 Chrome / Edge（Manifest V3）；手机浏览器不能安装扩展。
+- 纯 fetch 解析需要 Chromium 109+ 的 `offscreen` API；更低版本会自动回退到后台标签页。
+- 完整短评列表需要浏览器已登录 JavDB；未登录时任务会显示「需要登录 JavDB」，不会要求
+  用户手工复制 Cookie。
 - 只注入 `javdb.com` / `www.javdb.com` / `jav.app` 及其子域。JavDB 的编号镜像
   （如 `javdb581.com`）无法写成合法的 match pattern（host 通配符只能是整个最左标签），
   需要使用时把该域名加进 `manifest.json` 的 `matches`；Muse 端已允许这些镜像来源。
-- JavDB 改版导致卡片结构变化时，角标可能不出现：`content.js` 顶部的
-  `CARD_SELECTOR` / `CODE_SELECTOR` 两行是唯一需要改的地方。
+- JavDB 改版导致卡片或评论结构变化时，角标可能不出现或评论抓取失败；卡片改
+  `content.js` 顶部的 `CARD_SELECTOR` / `CODE_SELECTOR`，评分/评论需同步修改
+  `content.js` 与 `offscreen.js` 的详情解析、`reviewContentNodes` / `fetchReviewCandidates`。

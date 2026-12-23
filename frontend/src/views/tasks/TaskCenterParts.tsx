@@ -34,6 +34,7 @@ type BadgeTone = "neutral" | "purple" | "success" | "warning" | "error";
 
 const ATTEMPT_STATE_META: Record<string, { label: string; tone: BadgeTone }> = {
   running: { label: "执行中", tone: "purple" },
+  waiting: { label: "等待浏览器扩展", tone: "warning" },
   succeeded: { label: "成功", tone: "success" },
   partial: { label: "部分完成", tone: "warning" },
   failed: { label: "失败", tone: "error" },
@@ -62,6 +63,7 @@ function progressVariant(task: TaskRecord): "accent" | "success" | "warning" | "
     case "succeeded":
       return "success";
     case "partial":
+    case "waiting":
     case "paused":
     case "cancelling":
       return "warning";
@@ -222,6 +224,7 @@ export function TaskRow({
   const task = item.task;
   const meta = taskTypeMeta(task.type);
   const failed = taskDisplayStatus(task) === "failed";
+  const waiting = taskDisplayStatus(task) === "waiting";
   const retryable = taskCanRetry(task);
   const progressKnown = taskProgressPercent(task) !== null;
   return (
@@ -255,7 +258,7 @@ export function TaskRow({
           <span
             className={cn(
               "truncate text-[11px] leading-4",
-              failed ? "text-[var(--danger)]" : "text-[var(--muted)]",
+              failed ? "text-[var(--danger)]" : waiting ? "text-[var(--warning)]" : "text-[var(--muted)]",
             )}
           >
             {taskCurrentText(task)}
@@ -433,6 +436,7 @@ function TaskProgressSection({ task }: { task: TaskRecord }) {
   const percent = taskProgressPercent(task);
   const meta = taskTypeMeta(task.type);
   const current = taskCurrentText(task);
+  const status = taskDisplayStatus(task);
   return (
     <div className="flex flex-col gap-3">
       <DetailSection title="任务进度">
@@ -457,11 +461,13 @@ function TaskProgressSection({ task }: { task: TaskRecord }) {
           <Icon
             className={cn(
               "mt-0.5 size-3.5 shrink-0",
-              taskDisplayStatus(task) === "failed"
+              status === "failed"
                 ? "text-[var(--danger)]"
-                : "text-[var(--accent-text)]",
+                : status === "waiting"
+                  ? "text-[var(--warning)]"
+                  : "text-[var(--accent-text)]",
             )}
-            name={taskDisplayStatus(task) === "failed" ? "alert" : "list-checks"}
+            name={status === "failed" ? "alert" : status === "waiting" ? "star" : "list-checks"}
           />
           <span className="min-w-0 break-words">{current}</span>
         </div>

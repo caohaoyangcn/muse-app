@@ -176,7 +176,15 @@ func (l *Library) PauseTask(id int64) error {
 	if err != nil {
 		return err
 	}
-	return manager.Pause(id)
+	task, err := manager.Get(id)
+	if err != nil {
+		return err
+	}
+	if err := manager.Pause(id); err != nil {
+		return err
+	}
+	l.PauseJavDBTask(task, false)
+	return nil
 }
 
 func (l *Library) ResumeTask(id int64) error {
@@ -184,7 +192,15 @@ func (l *Library) ResumeTask(id int64) error {
 	if err != nil {
 		return err
 	}
-	return manager.Resume(id)
+	task, err := manager.Get(id)
+	if err != nil {
+		return err
+	}
+	if err := manager.Resume(id); err != nil {
+		return err
+	}
+	l.PauseJavDBTask(task, true)
+	return nil
 }
 
 func (l *Library) CancelTask(id int64) error {
@@ -192,7 +208,15 @@ func (l *Library) CancelTask(id int64) error {
 	if err != nil {
 		return err
 	}
-	return manager.Cancel(id)
+	task, err := manager.Get(id)
+	if err != nil {
+		return err
+	}
+	if err := manager.Cancel(id); err != nil {
+		return err
+	}
+	l.PauseJavDBTask(task, false)
+	return nil
 }
 
 func (l *Library) RetryTask(id int64) (tasks.Task, error) {
@@ -514,7 +538,7 @@ func (l *Library) recentTaskBatch(taskType tasks.Type) ([]tasks.Task, bool) {
 
 func hasActiveTask(rows []tasks.Task) bool {
 	for _, row := range rows {
-		if row.State == tasks.StateQueued || row.State == tasks.StateRunning || row.State == tasks.StatePaused || row.State == tasks.StateCancelling {
+		if row.State == tasks.StateQueued || row.State == tasks.StateRunning || row.State == tasks.StateWaiting || row.State == tasks.StatePaused || row.State == tasks.StateCancelling {
 			return true
 		}
 	}

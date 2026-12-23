@@ -285,6 +285,9 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/videos/{id}", s.handleGetVideo)
 	mux.HandleFunc("GET /api/videos/{id}/jav", s.handleVideoJav)
 	mux.HandleFunc("GET /api/videos/{id}/jav/task", s.handleVideoJavTask)
+	// Read-only JavDB rating/comment snapshot for the desktop detail panel and
+	// the phone shell. Collection itself happens only on the desktop extension.
+	mux.HandleFunc("GET /api/videos/{id}/javdb", s.handleVideoJavDB)
 	// 详情页底部的「类似影片」. Computed on read from the scrape results, so
 	// there is nothing to keep in sync; `limit` bounds the row.
 	mux.HandleFunc("GET /api/videos/{id}/similar", s.handleSimilarVideos)
@@ -316,6 +319,13 @@ func (s *Server) routes() http.Handler {
 	extensionCheck := withExtensionCORS(http.HandlerFunc(s.handleExtensionCheck))
 	mux.Handle("POST /api/extension/check", extensionCheck)
 	mux.Handle("OPTIONS /api/extension/check", extensionCheck)
+	pairedExtension := s.withPairedExtension()
+	mux.Handle("GET /api/extension/javdb/jobs", pairedExtension(http.HandlerFunc(s.handleJavDBJobs)))
+	mux.Handle("POST /api/extension/javdb/result", pairedExtension(http.HandlerFunc(s.handleJavDBResult)))
+	mux.Handle("POST /api/extension/javdb/heartbeat", pairedExtension(http.HandlerFunc(s.handleJavDBHeartbeat)))
+	mux.Handle("OPTIONS /api/extension/javdb/jobs", pairedExtension(http.HandlerFunc(s.handleJavDBJobs)))
+	mux.Handle("OPTIONS /api/extension/javdb/result", pairedExtension(http.HandlerFunc(s.handleJavDBResult)))
+	mux.Handle("OPTIONS /api/extension/javdb/heartbeat", pairedExtension(http.HandlerFunc(s.handleJavDBHeartbeat)))
 
 	// Writes (API reachable; no Web front-end control).
 	mux.HandleFunc("POST /api/videos", s.handleAddVideos)

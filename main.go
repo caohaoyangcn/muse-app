@@ -25,6 +25,7 @@ import (
 	"muse-app/backend/database"
 	"muse-app/backend/jav"
 	"muse-app/backend/jav/providers"
+	"muse-app/backend/javdb"
 	"muse-app/backend/llm"
 	"muse-app/backend/netproxy"
 	"muse-app/backend/platform"
@@ -289,6 +290,8 @@ func main() {
 	llmTransport.MaxIdleConnsPerHost = 8
 	llmClient := llm.NewClient(settingsStore.LLMConfig, &http.Client{Transport: llmTransport})
 	javSvc.SetTitleTranslator(llmClient)
+	javdbSvc := javdb.NewService(javdb.NewSQLiteRepository(db), settingsStore, llmClient, log)
+	javdbSvc.SetTaskWake(taskManager.Wake)
 	// The in-memory translation queue dies with the process, so a batch cut
 	// short by a quit or crash does not resume by itself. This switch (default
 	// off, because every translation costs a provider request) lets Start queue
@@ -297,9 +300,14 @@ func main() {
 	javSvc.SetTitleResumeOnStart(settingsStore.LLMResumeMissingTitles)
 	app.setLLMClient(llmClient)
 	lib.SetJavService(javSvc)
+	lib.SetJavDBService(javdbSvc)
 	lib.SetTaskManager(taskManager)
 	if err := taskexec.RegisterAll(taskManager, javSvc); err != nil {
 		log.Error("register task executors failed", "err", err)
+		fatalExit(dataDir)
+	}
+	if err := taskexec.RegisterJavDB(taskManager, javdbSvc); err != nil {
+		log.Error("register JavDB task executor failed", "err", err)
 		fatalExit(dataDir)
 	}
 	javSvc.SetExternalTaskManagement(true)
@@ -350,6 +358,7 @@ func main() {
 	// favorite older than the configured period is permanently removed; the
 	// source file is never touched.
 	stopTrashPurge := lib.StartTrashPurge(0)
+	stopJavDBBackfill := lib.StartJavDBBackfill(0)
 	shutdown := newShutdownManager(log,
 		shutdownStep{"window placement", placement.stop},
 		shutdownStep{"web server", func() {
@@ -369,6 +378,7 @@ func main() {
 		shutdownStep{"volume watch", stopVolumeWatch},
 		shutdownStep{"image sweep", stopImageSweep},
 		shutdownStep{"trash purge", stopTrashPurge},
+		shutdownStep{"JavDB backfill", stopJavDBBackfill},
 		shutdownStep{"task manager", taskManager.Close},
 		// Before the thumbnail processor: both drive ffmpeg, and the highlight
 		// worker owns its own context, so stopping it first means the shrink of

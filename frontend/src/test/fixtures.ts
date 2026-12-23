@@ -37,6 +37,8 @@ export function makeVideo(overrides: Partial<Video> = {}): Video {
     javTitleZh: "",
     actors: [],
     tags: [],
+    javdbRating: 0,
+    javdbRatingCount: 0,
     mosaicRestored: false,
     customCoverAt: 0,
     likeCount: 0,

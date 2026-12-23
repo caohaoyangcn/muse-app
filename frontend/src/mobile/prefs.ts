@@ -25,7 +25,8 @@ function write(key: string, value: string) {
 }
 
 export const readSortKey = (): SortKey =>
-  read<SortKey>(SORT_KEY_STORAGE, "createdAt", [
+  read<SortKey>(SORT_KEY_STORAGE, "javdbRating", [
+    "javdbRating",
     "createdAt",
     "lastOpenedAt",
     "fileSize",

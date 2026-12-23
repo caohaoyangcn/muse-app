@@ -69,8 +69,9 @@ export function TaskCenterView({
   const hasFilter = filterCount > 0;
   const totalAll = totalTaskCount(facets);
   const runningCount = facets?.statuses?.running ?? 0;
+  const waitingCount = facets?.statuses?.waiting ?? 0;
   const summary = data
-    ? `${data.total} 条任务${hasFilter ? `（共 ${totalAll} 条）` : ""} · ${runningCount} 条运行中`
+    ? `${data.total} 条任务${hasFilter ? `（共 ${totalAll} 条）` : ""} · ${runningCount} 条运行中${waitingCount > 0 ? ` · ${waitingCount} 条等待扩展` : ""}`
     : center.loading
       ? "正在读取任务…"
       : "无法读取任务状态";

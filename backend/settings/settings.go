@@ -6,7 +6,9 @@
 package settings
 
 import (
+	"crypto/rand"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -41,6 +43,12 @@ const (
 	keyLLMEnabled      = "llm_enabled"
 	keyLLMResumeTitles = "llm_resume_missing_titles"
 	keyLLMAPIKey       = "llm_api_key_dpapi"
+	keyJavDBRatings    = "javdb_ratings_enabled"
+	keyJavDBComments   = "javdb_comments_enabled"
+	keyJavDBBackground = "javdb_background_sync"
+	keyJavDBRuleFilter = "javdb_rule_filter"
+	keyJavDBLLMReview  = "javdb_llm_review"
+	keyExtensionPair   = "extension_pairing_token"
 	// Cookie headers are normally much smaller than this. The limit prevents
 	// accidentally persisting an unbounded paste while allowing complete
 	// browser Cookie headers with auxiliary session values.
@@ -66,6 +74,116 @@ var ErrSecretStorageUnsupported = secret.ErrUnsupported
 // opened with a single shared connection).
 type Store struct {
 	db *sql.DB
+}
+
+// JavDBSyncSettings are the product-level switches for the browser-assisted
+// JavDB sync. They deliberately do not contain a JavDB cookie: the browser
+// remains the only place that holds the JavDB session.
+type JavDBSyncSettings struct {
+	RatingsEnabled    bool `json:"ratingsEnabled"`
+	CommentsEnabled   bool `json:"commentsEnabled"`
+	BackgroundSync    bool `json:"backgroundSync"`
+	RuleFilterEnabled bool `json:"ruleFilterEnabled"`
+	LLMReviewEnabled  bool `json:"llmReviewEnabled"`
+}
+
+func defaultJavDBSyncSettings() JavDBSyncSettings {
+	return JavDBSyncSettings{
+		RatingsEnabled:    true,
+		CommentsEnabled:   true,
+		BackgroundSync:    true,
+		RuleFilterEnabled: true,
+		LLMReviewEnabled:  true,
+	}
+}
+
+func (s *Store) boolSetting(key string, fallback bool) (bool, error) {
+	raw, err := s.get(key)
+	if err != nil {
+		return fallback, err
+	}
+	if raw == "" {
+		return fallback, nil
+	}
+	return raw != "0", nil
+}
+
+func (s *Store) setBool(key string, value bool) error {
+	encoded := "0"
+	if value {
+		encoded = "1"
+	}
+	return s.set(key, encoded)
+}
+
+// JavDBSyncSettings returns the effective switches. Missing values use the
+// product defaults so an existing installation gains the feature without a
+// manual settings edit.
+func (s *Store) JavDBSyncSettings() (JavDBSyncSettings, error) {
+	out := defaultJavDBSyncSettings()
+	var err error
+	if out.RatingsEnabled, err = s.boolSetting(keyJavDBRatings, out.RatingsEnabled); err != nil {
+		return JavDBSyncSettings{}, err
+	}
+	if out.CommentsEnabled, err = s.boolSetting(keyJavDBComments, out.CommentsEnabled); err != nil {
+		return JavDBSyncSettings{}, err
+	}
+	if out.BackgroundSync, err = s.boolSetting(keyJavDBBackground, out.BackgroundSync); err != nil {
+		return JavDBSyncSettings{}, err
+	}
+	if out.RuleFilterEnabled, err = s.boolSetting(keyJavDBRuleFilter, out.RuleFilterEnabled); err != nil {
+		return JavDBSyncSettings{}, err
+	}
+	if out.LLMReviewEnabled, err = s.boolSetting(keyJavDBLLMReview, out.LLMReviewEnabled); err != nil {
+		return JavDBSyncSettings{}, err
+	}
+	return out, nil
+}
+
+// SetJavDBSyncSettings persists all switches together. A failed write leaves
+// the previous values intact as far as individual rows are concerned.
+func (s *Store) SetJavDBSyncSettings(value JavDBSyncSettings) error {
+	if err := s.setBool(keyJavDBRatings, value.RatingsEnabled); err != nil {
+		return err
+	}
+	if err := s.setBool(keyJavDBComments, value.CommentsEnabled); err != nil {
+		return err
+	}
+	if err := s.setBool(keyJavDBBackground, value.BackgroundSync); err != nil {
+		return err
+	}
+	if err := s.setBool(keyJavDBRuleFilter, value.RuleFilterEnabled); err != nil {
+		return err
+	}
+	return s.setBool(keyJavDBLLMReview, value.LLMReviewEnabled)
+}
+
+// ExtensionPairingToken returns the local-only bearer token shared with the
+// browser extension. It is generated lazily and stored like the LAN key: the
+// token is not a provider cookie and the desktop UI must be able to display it
+// so the user can paste it into the extension options page.
+func (s *Store) ExtensionPairingToken() (string, error) {
+	raw, err := s.get(keyExtensionPair)
+	if err != nil {
+		return "", err
+	}
+	if len(raw) >= 32 && !strings.ContainsAny(raw, "\r\n") {
+		return raw, nil
+	}
+	return s.RotateExtensionPairingToken()
+}
+
+// RotateExtensionPairingToken invalidates the previous extension pairing.
+func (s *Store) RotateExtensionPairingToken() (string, error) {
+	var key [32]byte
+	if _, err := rand.Read(key[:]); err != nil {
+		return "", fmt.Errorf("generate extension pairing token: %w", err)
+	}
+	token := base64.RawURLEncoding.EncodeToString(key[:])
+	if err := s.set(keyExtensionPair, token); err != nil {
+		return "", err
+	}
+	return token, nil
 }
 
 // New creates a Store backed by the app database.

@@ -94,7 +94,7 @@ func (s *SQLiteStore) Insert(req NewTask, executor string, now int64) (Task, boo
 		var activeID int64
 		err := tx.QueryRow(`
 			SELECT id FROM tasks
-			WHERE dedupe_key=? AND state IN ('queued','running','paused')
+		WHERE dedupe_key=? AND state IN ('queued','running','waiting','paused')
 			ORDER BY id LIMIT 1`, req.DedupeKey).Scan(&activeID)
 		switch {
 		case err == nil:
@@ -454,7 +454,7 @@ func finishTaskTx(tx *sql.Tx, t *storedTask, token string, outcome Outcome, erro
 		UPDATE tasks SET state='finished', outcome=?, error_code=?, error=?, message=?,
 		    worker_token='', lease_until=0, next_attempt_at=0, finished_at=?, updated_at=?,
 		    version=version+1
-		WHERE id=? AND state IN ('queued','running','paused','cancelling')`,
+		WHERE id=? AND state IN ('queued','running','waiting','paused','cancelling')`,
 		outcome, errorCode, errText, message, now, now, t.ID)
 	if err != nil {
 		return fmt.Errorf("finish task: %w", err)
@@ -516,6 +516,56 @@ func (s *SQLiteStore) RetryAfter(id int64, token string, result Result, nextAt, 
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit task retry: %w", err)
+	}
+	return nil
+}
+
+// Wait parks a running task until an external worker supplies its result. The
+// lease is released immediately because no Muse worker remains alive while the
+// task waits for the browser extension.
+func (s *SQLiteStore) Wait(id int64, token string, result Result, now int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin task wait: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	t, err := getStoredTask(tx, id)
+	if err != nil {
+		return err
+	}
+	if t.State != StateRunning || t.WorkerToken != token {
+		return ErrLeaseLost
+	}
+	if !validTransition(t.State, StateWaiting, "") {
+		return fmt.Errorf("%w: %s -> waiting", ErrInvalidTransition, t.State)
+	}
+	if _, err := tx.Exec(`
+		UPDATE tasks SET state='waiting', outcome='', worker_token='', lease_until=0,
+		    error_code=?, error=?, message=?, updated_at=?, version=version+1
+		WHERE id=? AND state='running' AND worker_token=?`,
+		result.ErrorCode, result.Error, result.Message, now, id, token); err != nil {
+		return fmt.Errorf("park task waiting: %w", err)
+	}
+	if _, err := tx.Exec(`
+		UPDATE task_attempts SET state='waiting', error_code=?, error=?, message=?, finished_at=?
+		WHERE task_id=? AND worker_token=? AND state='running'`,
+		result.ErrorCode, result.Error, result.Message, now, id, token); err != nil {
+		return fmt.Errorf("finish waiting attempt: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit task wait: %w", err)
+	}
+	return nil
+}
+
+// Wake moves a waiting task back to the queue after its external worker
+// reports that the expected result is available.
+func (s *SQLiteStore) Wake(id int64, now int64) error {
+	if _, err := s.db.Exec(`
+		UPDATE tasks SET state='queued', next_attempt_at=0, error_code='', error='',
+		    message='', updated_at=?, version=version+1
+		WHERE id=? AND state='waiting'`, now, id); err != nil {
+		return fmt.Errorf("wake waiting task: %w", err)
 	}
 	return nil
 }
@@ -595,7 +645,7 @@ func (s *SQLiteStore) Cancel(id int64, now int64) error {
 		return fmt.Errorf("任务已结束，不能取消")
 	case StateCancelling:
 		return nil
-	case StateQueued, StatePaused:
+	case StateQueued, StateWaiting, StatePaused:
 		if err := finishTaskTx(tx, t, t.WorkerToken, OutcomeCancelled, "", "", "已取消", now); err != nil {
 			return err
 		}
@@ -831,8 +881,12 @@ func validTransition(from, to State, outcome Outcome) bool {
 		return to == StateRunning || to == StatePaused || to == StateFinished
 	case StateRunning:
 		return to == StatePaused || to == StateCancelling || to == StateQueued ||
+			to == StateWaiting ||
 			(to == StateFinished && (outcome == OutcomeSucceeded || outcome == OutcomePartial ||
 				outcome == OutcomeFailed || outcome == OutcomeCancelled))
+	case StateWaiting:
+		return to == StateQueued || to == StatePaused ||
+			(to == StateFinished && outcome == OutcomeCancelled)
 	case StatePaused:
 		return to == StateQueued || (to == StateFinished && outcome == OutcomeCancelled)
 	case StateCancelling:

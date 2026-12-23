@@ -22,8 +22,9 @@ const (
 	// The two endpoints reachable without the key. /api/session is the log-in
 	// handshake itself; the extension endpoint is a read-only cross-origin
 	// route with its own host and origin checks (see extension.go).
-	sessionPath   = "/api/session"
-	extensionPath = "/api/extension/check"
+	sessionPath         = "/api/session"
+	extensionPath       = "/api/extension/check"
+	extensionPairPrefix = "/api/extension/javdb/"
 
 	// loginMaxFailures/loginWindow throttle password guessing. The key has 80
 	// bits of entropy, so this only stops a noisy client from hammering the
@@ -86,6 +87,9 @@ func keyMatches(candidate, key string) bool {
 // reads, writes, media, generated images — is behind the key.
 func requiresAccessKey(path string) bool {
 	if path == sessionPath || path == extensionPath {
+		return false
+	}
+	if strings.HasPrefix(path, extensionPairPrefix) {
 		return false
 	}
 	for _, prefix := range []string{"/api/", "/stream/", "/thumbnails/", "/covers/", "/avatars/", "/highlights/"} {

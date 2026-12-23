@@ -19,6 +19,7 @@ const (
 	TypeScrape           Type = "scrape"
 	TypeTitleTranslation Type = "title_translation"
 	TypeActorFill        Type = "actor_fill"
+	TypeJavDBSync        Type = "javdb_sync"
 )
 
 // SubjectKind names what a task is about. Video-linked tasks carry a real
@@ -51,6 +52,7 @@ type State string
 const (
 	StateQueued     State = "queued"
 	StateRunning    State = "running"
+	StateWaiting    State = "waiting"
 	StatePaused     State = "paused"
 	StateCancelling State = "cancelling"
 	StateFinished   State = "finished"
@@ -71,6 +73,7 @@ type AttemptState string
 
 const (
 	AttemptRunning     AttemptState = "running"
+	AttemptWaiting     AttemptState = "waiting"
 	AttemptSucceeded   AttemptState = "succeeded"
 	AttemptPartial     AttemptState = "partial"
 	AttemptFailed      AttemptState = "failed"
@@ -226,7 +229,10 @@ type Page struct {
 // Outcome is failed or partial; the manager decides whether the attempt budget
 // permits another queued attempt with backoff.
 type Result struct {
-	Outcome   Outcome
+	Outcome Outcome
+	// Wait parks the task until an external worker completes it. The manager
+	// records a waiting attempt and the task is neither claimable nor failed.
+	Wait      bool
 	ErrorCode string
 	Error     string
 	Message   string

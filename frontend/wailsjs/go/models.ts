@@ -738,6 +738,91 @@ export namespace jav {
 
 }
 
+export namespace javdb {
+	
+	export class Comment {
+	    author: string;
+	    content: string;
+	    usefulCount: number;
+	    postedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Comment(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.author = source["author"];
+	        this.content = source["content"];
+	        this.usefulCount = source["usefulCount"];
+	        this.postedAt = source["postedAt"];
+	    }
+	}
+	export class Snapshot {
+	    videoId: number;
+	    code: string;
+	    rating: number;
+	    ratingCount: number;
+	    ratingSyncedAt: number;
+	    syncStatus: string;
+	    waiting: boolean;
+	    commentsStatus: string;
+	    commentsSyncedAt: number;
+	    candidatesChecked: number;
+	    llmUsed: boolean;
+	    llmFallback: boolean;
+	    errorCode: string;
+	    errorMessage: string;
+	    comments: Comment[];
+	    requestedAt: number;
+	    updatedAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Snapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.videoId = source["videoId"];
+	        this.code = source["code"];
+	        this.rating = source["rating"];
+	        this.ratingCount = source["ratingCount"];
+	        this.ratingSyncedAt = source["ratingSyncedAt"];
+	        this.syncStatus = source["syncStatus"];
+	        this.waiting = source["waiting"];
+	        this.commentsStatus = source["commentsStatus"];
+	        this.commentsSyncedAt = source["commentsSyncedAt"];
+	        this.candidatesChecked = source["candidatesChecked"];
+	        this.llmUsed = source["llmUsed"];
+	        this.llmFallback = source["llmFallback"];
+	        this.errorCode = source["errorCode"];
+	        this.errorMessage = source["errorMessage"];
+	        this.comments = this.convertValues(source["comments"], Comment);
+	        this.requestedAt = source["requestedAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace main {
 	
 	export class FC2CookieStatus {
@@ -762,6 +847,54 @@ export namespace main {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.configured = source["configured"];
+	    }
+	}
+	export class JavDBExtensionInfo {
+	    endpoint: string;
+	    pairingToken: string;
+	    connected: boolean;
+	    loggedIn: boolean;
+	    lastSeenAt: number;
+	    version: string;
+	    ratedCount: number;
+	    totalCount: number;
+	    waitingCount: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new JavDBExtensionInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.endpoint = source["endpoint"];
+	        this.pairingToken = source["pairingToken"];
+	        this.connected = source["connected"];
+	        this.loggedIn = source["loggedIn"];
+	        this.lastSeenAt = source["lastSeenAt"];
+	        this.version = source["version"];
+	        this.ratedCount = source["ratedCount"];
+	        this.totalCount = source["totalCount"];
+	        this.waitingCount = source["waitingCount"];
+	    }
+	}
+	export class JavDBSettings {
+	    ratingsEnabled: boolean;
+	    commentsEnabled: boolean;
+	    backgroundSync: boolean;
+	    ruleFilterEnabled: boolean;
+	    llmReviewEnabled: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new JavDBSettings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ratingsEnabled = source["ratingsEnabled"];
+	        this.commentsEnabled = source["commentsEnabled"];
+	        this.backgroundSync = source["backgroundSync"];
+	        this.ruleFilterEnabled = source["ruleFilterEnabled"];
+	        this.llmReviewEnabled = source["llmReviewEnabled"];
 	    }
 	}
 	export class LLMSettings {
@@ -1112,6 +1245,8 @@ export namespace video {
 	    javTitleZh: string;
 	    actors: string[];
 	    tags: string[];
+	    javdbRating: number;
+	    javdbRatingCount: number;
 	    mosaicRestored: boolean;
 	    customCoverAt: number;
 	    likeCount: number;
@@ -1164,6 +1299,8 @@ export namespace video {
 	        this.javTitleZh = source["javTitleZh"];
 	        this.actors = source["actors"];
 	        this.tags = source["tags"];
+	        this.javdbRating = source["javdbRating"];
+	        this.javdbRatingCount = source["javdbRatingCount"];
 	        this.mosaicRestored = source["mosaicRestored"];
 	        this.customCoverAt = source["customCoverAt"];
 	        this.likeCount = source["likeCount"];

@@ -138,6 +138,14 @@ export function GetJavBusCookieStatus() {
   return window['go']['main']['App']['GetJavBusCookieStatus']();
 }
 
+export function GetJavDBExtensionInfo() {
+  return window['go']['main']['App']['GetJavDBExtensionInfo']();
+}
+
+export function GetJavDBSettings() {
+  return window['go']['main']['App']['GetJavDBSettings']();
+}
+
 export function GetLLMSettings() {
   return window['go']['main']['App']['GetLLMSettings']();
 }
@@ -168,6 +176,10 @@ export function IgnoreContentDuplicate(arg1) {
 
 export function IgnoreJavDuplicate(arg1) {
   return window['go']['main']['App']['IgnoreJavDuplicate'](arg1);
+}
+
+export function JavDBSnapshot(arg1) {
+  return window['go']['main']['App']['JavDBSnapshot'](arg1);
 }
 
 export function LikeVideo(arg1) {
@@ -306,6 +318,10 @@ export function ReverifyContentDuplicate(arg1) {
   return window['go']['main']['App']['ReverifyContentDuplicate'](arg1);
 }
 
+export function RotateJavDBPairingToken() {
+  return window['go']['main']['App']['RotateJavDBPairingToken']();
+}
+
 export function RotateLanAccessKey() {
   return window['go']['main']['App']['RotateLanAccessKey']();
 }
@@ -348,6 +364,10 @@ export function SetHiddenTags(arg1) {
 
 export function SetJavBusCookie(arg1) {
   return window['go']['main']['App']['SetJavBusCookie'](arg1);
+}
+
+export function SetJavDBSettings(arg1) {
+  return window['go']['main']['App']['SetJavDBSettings'](arg1);
 }
 
 export function SetLLMSettings(arg1) {
@@ -412,6 +432,14 @@ export function StartServer(arg1) {
 
 export function StopServer() {
   return window['go']['main']['App']['StopServer']();
+}
+
+export function SyncJavDB() {
+  return window['go']['main']['App']['SyncJavDB']();
+}
+
+export function SyncVideoJavDB(arg1) {
+  return window['go']['main']['App']['SyncVideoJavDB'](arg1);
 }
 
 export function TaskDetail(arg1) {

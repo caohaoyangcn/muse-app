@@ -155,6 +155,27 @@ func TestRetryCreatesNewTaskAndKeepsTerminalHistory(t *testing.T) {
 	}
 }
 
+func TestRetryBackoffGrowsExponentiallyAndCapsAtTwoMinutes(t *testing.T) {
+	cases := []struct {
+		attempt int
+		want    time.Duration
+	}{
+		{0, time.Second},
+		{1, time.Second},
+		{2, 2 * time.Second},
+		{3, 4 * time.Second},
+		{7, 64 * time.Second},
+		{8, 2 * time.Minute},
+		{9, 2 * time.Minute},
+		{50, 2 * time.Minute},
+	}
+	for _, tc := range cases {
+		if got := retryBackoff(tc.attempt); got != tc.want {
+			t.Errorf("retryBackoff(%d) = %v, want %v", tc.attempt, got, tc.want)
+		}
+	}
+}
+
 type interruptOnceExecutor struct {
 	calls int
 }
@@ -221,6 +242,96 @@ func (f executorFunc) Run(ctx context.Context, execution Execution, reporter Rep
 	return f(ctx, execution, reporter)
 }
 
+type waitingOnceExecutor struct {
+	calls int
+}
+
+func (e *waitingOnceExecutor) Run(context.Context, Execution, Reporter) Result {
+	e.calls++
+	if e.calls == 1 {
+		return Result{Wait: true, ErrorCode: "waiting_extension", Message: "等待浏览器扩展"}
+	}
+	return Result{Outcome: OutcomeSucceeded, Message: "完成"}
+}
+
+func TestWaitingTaskReleasesWorkerThenWakeContinues(t *testing.T) {
+	exec := &waitingOnceExecutor{}
+	manager, _ := testManager(t, ExecutorSpec{Type: TypeJavDBSync, Executor: exec})
+	request := NewTask{Type: TypeJavDBSync, VideoID: 11, DedupeKey: "javdb_sync:11"}
+	task, created, err := manager.Enqueue(request)
+	if err != nil || !created {
+		t.Fatalf("enqueue: task=%+v created=%v err=%v", task, created, err)
+	}
+	waiting := waitTask(t, manager, task.ID, func(task Task) bool { return task.State == StateWaiting })
+	if waiting.Outcome != "" {
+		t.Fatalf("waiting outcome = %q, want empty", waiting.Outcome)
+	}
+	if waiting.ErrorCode != "waiting_extension" {
+		t.Fatalf("waiting error code = %q", waiting.ErrorCode)
+	}
+
+	duplicate, created, err := manager.Enqueue(request)
+	if err != nil || created || duplicate.ID != task.ID {
+		t.Fatalf("dedupe while waiting = %+v created=%v err=%v", duplicate, created, err)
+	}
+	attempts, err := manager.Attempts(task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(attempts) != 1 || attempts[0].State != AttemptWaiting {
+		t.Fatalf("attempts after wait = %+v, want one waiting attempt", attempts)
+	}
+	if exec.calls != 1 {
+		t.Fatalf("executor calls while waiting = %d, want 1", exec.calls)
+	}
+
+	manager.Wake(task.ID)
+	finished := waitTask(t, manager, task.ID, func(task Task) bool { return task.State == StateFinished })
+	if finished.Outcome != OutcomeSucceeded || exec.calls != 2 {
+		t.Fatalf("after wake: outcome=%q calls=%d, want succeeded/2", finished.Outcome, exec.calls)
+	}
+}
+
+func TestWaitingTaskCanBeCancelledOrPaused(t *testing.T) {
+	t.Run("cancel", func(t *testing.T) {
+		exec := &waitingOnceExecutor{}
+		manager, _ := testManager(t, ExecutorSpec{Type: TypeJavDBSync, Executor: exec})
+		task, _, err := manager.Enqueue(NewTask{Type: TypeJavDBSync, VideoID: 12})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitTask(t, manager, task.ID, func(task Task) bool { return task.State == StateWaiting })
+		if err := manager.Cancel(task.ID); err != nil {
+			t.Fatalf("cancel waiting: %v", err)
+		}
+		finished := waitTask(t, manager, task.ID, func(task Task) bool { return task.State == StateFinished })
+		if finished.Outcome != OutcomeCancelled {
+			t.Fatalf("outcome = %q, want cancelled", finished.Outcome)
+		}
+	})
+
+	t.Run("pause and resume", func(t *testing.T) {
+		exec := &waitingOnceExecutor{}
+		manager, _ := testManager(t, ExecutorSpec{Type: TypeJavDBSync, Executor: exec, Pausable: true})
+		task, _, err := manager.Enqueue(NewTask{Type: TypeJavDBSync, VideoID: 13})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitTask(t, manager, task.ID, func(task Task) bool { return task.State == StateWaiting })
+		if err := manager.Pause(task.ID); err != nil {
+			t.Fatalf("pause waiting: %v", err)
+		}
+		waitTask(t, manager, task.ID, func(task Task) bool { return task.State == StatePaused })
+		if err := manager.Resume(task.ID); err != nil {
+			t.Fatalf("resume waiting: %v", err)
+		}
+		finished := waitTask(t, manager, task.ID, func(task Task) bool { return task.State == StateFinished })
+		if finished.Outcome != OutcomeSucceeded {
+			t.Fatalf("outcome after resume = %q, want succeeded", finished.Outcome)
+		}
+	})
+}
+
 func TestStateTransitionTableRejectsTerminalReopen(t *testing.T) {
 	if validTransition(StateFinished, StateQueued, "") {
 		t.Fatal("finished task must not reopen")
@@ -230,6 +341,12 @@ func TestStateTransitionTableRejectsTerminalReopen(t *testing.T) {
 	}
 	if !validTransition(StateRunning, StateQueued, "") {
 		t.Fatal("running task must be able to return to queued for a retry")
+	}
+	if !validTransition(StateRunning, StateWaiting, "") || !validTransition(StateWaiting, StateQueued, "") {
+		t.Fatal("waiting tasks must be parked and woken explicitly")
+	}
+	if validTransition(StateWaiting, StateFinished, OutcomeFailed) {
+		t.Fatal("a waiting task must not finish as a failure without a wake")
 	}
 }
 

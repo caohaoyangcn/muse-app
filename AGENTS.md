@@ -13,7 +13,7 @@ Muse Video 是一个面向 Windows / macOS 的本地视频收藏管理器，基�
 - `backend/video/`、`backend/jav/`、`backend/watch/`、`backend/thumbnail/`、`backend/settings/` —— 各领域模型的 model/repository/service 代码，测试（`*_test.go`）与源码同目录
 - `backend/server/` —— 局域网 Web 服务（SPA + JSON API + Range 串流，数据端点受访问口令保护）；`webui/` 内嵌静态资源
 - `frontend/src/` —— 两种客户端共用一份源码：`ui/` 是跨平台基元层（`Button`、`Input`、`Dialog` 等），`components/` 是桌面专属业务组件，`mobile/` 是局域网移动壳；`services/client.ts` 是两端共用契约、`services/desktop.ts` / `services/web.ts` 是平台门面（壳的唯一取数入口），`types.ts`、`utils/`、`hooks/` 为共享代码；`frontend/wailsjs/` 为生成产物，勿手改
-- `browser-extension/` —— JavDB 浏览器扩展（MV3，无构建步骤）：番号只读页面渲染的 `.video-title strong`，不做正则解析；它只调用只读端点 `POST /api/extension/check`（见 `docs/spec/javdb-browser-extension.md`）。改站点匹配域名时必须同步 `backend/server/extension.go` 的来源白名单，`scripts/check-extension.mjs` 会检查
+- `browser-extension/` —— JavDB 浏览器扩展（MV3，无构建步骤）：番号只读页面渲染的 `.video-title strong`，不做正则解析；卡片收藏状态调用只读端点 `POST /api/extension/check`，评分与热门评论通过配对令牌调用 `/api/extension/javdb/*`（Cookie 只留在浏览器，见 `docs/spec/javdb-browser-extension.md`）。改站点匹配域名时必须同步 `backend/server/extension.go` 的来源白名单，`scripts/check-extension.mjs` 会检查
 - `docs/spec/` 只保留仍被代码或脚本引用的契约（`lan-auth`、`astryx-design-system`、`javdb-browser-extension`）；根目录 `spec-v1.md` / `spec-v1.1.md` 是产品契约，不再新增 § 引用
 
 ## 构建、测试与开发命令

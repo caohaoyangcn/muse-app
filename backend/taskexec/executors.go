@@ -10,8 +10,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"muse-app/backend/jav"
+	"muse-app/backend/javdb"
 	"muse-app/backend/tasks"
 )
 
@@ -27,6 +29,11 @@ type JavService interface {
 // enqueue title translation). It is optional; nil simply skips the follow-up.
 type Enqueuer interface {
 	Enqueue(req tasks.NewTask) (tasks.Task, bool, error)
+}
+
+// JavDBService is the extension-backed part of the JavDB data pipeline.
+type JavDBService interface {
+	RunTask(ctx context.Context, videoID, taskID int64, code string) javdb.RunResult
 }
 
 // RegisterAll registers the three built-in metadata executors and their resource
@@ -62,6 +69,76 @@ func RegisterAll(manager *tasks.Manager, javSvc JavService) error {
 		}
 	}
 	return nil
+}
+
+// RegisterJavDB registers the browser-extension collection executor. It is a
+// separate call because the JavDB service depends on the LLM client that is
+// assembled after the metadata executors.
+func RegisterJavDB(manager *tasks.Manager, svc JavDBService) error {
+	if svc == nil {
+		return nil
+	}
+	return manager.Register(tasks.ExecutorSpec{
+		Type:        tasks.TypeJavDBSync,
+		Name:        "javdb-extension",
+		Executor:    &JavDBExecutor{JavDB: svc},
+		Concurrency: 2,
+		Lease:       30 * time.Second,
+		Pausable:    true,
+	})
+}
+
+// JavDBExecutor turns the extension result into the final snapshot. The fast
+// path parks the task when the browser has not answered yet.
+type JavDBExecutor struct {
+	JavDB JavDBService
+}
+
+func (e *JavDBExecutor) Run(ctx context.Context, execution tasks.Execution, reporter tasks.Reporter) tasks.Result {
+	var payload struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal(execution.Payload, &payload)
+	if payload.Code == "" {
+		return tasks.Result{
+			Outcome:   tasks.OutcomeFailed,
+			ErrorCode: javdb.ErrorParse,
+			Error:     "任务缺少番号",
+			Message:   "JavDB 同步任务无效",
+		}
+	}
+	_ = reporter.Progress(tasks.ProgressUpdate{
+		Done: intPtr(0), Total: intPtr(1), Unit: "部", Step: "等待浏览器扩展", Message: "准备同步 JavDB 数据",
+	})
+	result := e.JavDB.RunTask(ctx, execution.Task.VideoID, execution.Task.ID, payload.Code)
+	if ctx.Err() != nil {
+		return tasks.Result{}
+	}
+	if result.Wait {
+		return tasks.Result{
+			Wait:      true,
+			ErrorCode: result.ErrorCode,
+			Error:     result.Error,
+			Message:   firstNonEmpty(result.Message, "等待浏览器扩展"),
+		}
+	}
+	if result.Outcome == javdb.RunCancelled {
+		return tasks.Result{Outcome: tasks.OutcomeCancelled, Message: result.Message}
+	}
+	if result.Outcome == javdb.RunFailed {
+		return tasks.Result{
+			Outcome:   tasks.OutcomeFailed,
+			ErrorCode: result.ErrorCode,
+			Error:     firstNonEmpty(result.Error, result.Message),
+			Message:   result.Message,
+			Retryable: result.Retryable,
+		}
+	}
+	done, total := 1, 1
+	_ = reporter.Progress(tasks.ProgressUpdate{
+		Done: &done, Total: &total, Unit: "部", Step: "保存评分与评论", Message: result.Message,
+	})
+	return tasks.Result{Outcome: tasks.OutcomeSucceeded, Message: result.Message}
 }
 
 // ScrapeExecutor handles one metadata scrape for one favorite.

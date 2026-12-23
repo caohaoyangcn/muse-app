@@ -50,12 +50,13 @@ type Manager struct {
 	log   *slog.Logger
 	now   func() time.Time
 
-	mu     sync.RWMutex
-	specs  map[Type]ExecutorSpec
-	order  []Type
-	active map[Type]int
-	runs   map[int64]*runHandle
-	closed bool
+	mu          sync.RWMutex
+	specs       map[Type]ExecutorSpec
+	order       []Type
+	active      map[Type]int
+	runs        map[int64]*runHandle
+	pendingWake map[int64]bool
+	closed      bool
 
 	ctx    context.Context
 	cancel context.CancelCauseFunc
@@ -78,15 +79,16 @@ func NewManager(store *SQLiteStore, log *slog.Logger) *Manager {
 	}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	return &Manager{
-		store:  store,
-		log:    log,
-		now:    func() time.Time { return time.Now() },
-		specs:  make(map[Type]ExecutorSpec),
-		active: make(map[Type]int),
-		runs:   make(map[int64]*runHandle),
-		ctx:    ctx,
-		cancel: cancel,
-		wake:   make(chan struct{}, 1),
+		store:       store,
+		log:         log,
+		now:         func() time.Time { return time.Now() },
+		specs:       make(map[Type]ExecutorSpec),
+		active:      make(map[Type]int),
+		runs:        make(map[int64]*runHandle),
+		pendingWake: make(map[int64]bool),
+		ctx:         ctx,
+		cancel:      cancel,
+		wake:        make(chan struct{}, 1),
 	}
 }
 
@@ -276,6 +278,41 @@ func (m *Manager) Cancel(id int64) error {
 	return nil
 }
 
+// Wake requeues a task parked on external work. If the executor is still
+// unwinding its wait transition, the wake is remembered so the result is not
+// stranded between the two state changes.
+func (m *Manager) Wake(id int64) {
+	if id <= 0 {
+		return
+	}
+	now := m.now().UnixMilli()
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return
+	}
+	task, err := m.store.Get(id)
+	if err != nil {
+		m.mu.Unlock()
+		return
+	}
+	if task.State == StateWaiting {
+		if err := m.store.Wake(id, now); err != nil {
+			m.mu.Unlock()
+			m.log.Warn("wake waiting task failed", "task", id, "err", err)
+			return
+		}
+		m.mu.Unlock()
+		m.scheduleEmit()
+		m.nudge()
+		return
+	}
+	if task.State == StateRunning {
+		m.pendingWake[id] = true
+	}
+	m.mu.Unlock()
+}
+
 // Retry creates a fresh task for a terminal task. The original row stays
 // immutable as history; the new row points back through RetryOf.
 func (m *Manager) Retry(id int64) (Task, error) {
@@ -400,6 +437,7 @@ func (m *Manager) launch(spec ExecutorSpec, execution *Execution, token string) 
 			cancel(nil)
 			m.mu.Lock()
 			delete(m.runs, execution.Task.ID)
+			delete(m.pendingWake, execution.Task.ID)
 			if m.active[spec.Type] > 0 {
 				m.active[spec.Type]--
 			}
@@ -474,6 +512,25 @@ func (m *Manager) finishExecution(ctx context.Context, execution Execution, toke
 	if result.Outcome == "" {
 		result.Outcome = OutcomeFailed
 	}
+	if result.Wait {
+		if err := m.store.Wait(execution.Task.ID, token, result, now); err != nil && !errors.Is(err, ErrLeaseLost) {
+			m.log.Warn("park task waiting failed", "task", execution.Task.ID, "err", err)
+			return
+		}
+		m.mu.Lock()
+		shouldWake := m.pendingWake[execution.Task.ID]
+		delete(m.pendingWake, execution.Task.ID)
+		m.mu.Unlock()
+		if shouldWake {
+			if err := m.store.Wake(execution.Task.ID, now); err != nil && !errors.Is(err, ErrLeaseLost) {
+				m.log.Warn("wake task after wait failed", "task", execution.Task.ID, "err", err)
+			} else {
+				m.nudge()
+			}
+		}
+		m.scheduleEmit()
+		return
+	}
 	if result.Outcome == OutcomeFailed && result.Error == "" {
 		result.Error = "任务执行失败"
 	}
@@ -494,9 +551,9 @@ func retryBackoff(attempt int) time.Duration {
 	if attempt < 1 {
 		attempt = 1
 	}
-	delay := time.Second << min(attempt-1, 5)
-	if delay > 30*time.Second {
-		delay = 30 * time.Second
+	delay := time.Second << min(attempt-1, 7)
+	if delay > 2*time.Minute {
+		delay = 2 * time.Minute
 	}
 	return delay
 }

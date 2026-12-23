@@ -102,8 +102,17 @@ export default function VideoCard({
             ) : null}
             {offline ? <Badge label="磁盘未接入" variant="error" /> : null}
           </div>
+          {video.javdbRating > 0 ? (
+            <span
+              className="absolute left-2 top-2 z-10 inline-flex items-center gap-1 rounded-full bg-black/75 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-[#f2c94c] shadow-sm"
+              title={`JavDB 评分 ${video.javdbRating.toFixed(2)} / 5${video.javdbRatingCount > 0 ? `（${video.javdbRatingCount} 人评价）` : ""}`}
+            >
+              <span aria-hidden="true">★</span>
+              <span className="tabular-nums">{video.javdbRating.toFixed(2)}</span>
+            </span>
+          ) : null}
           {missing ? (
-            <span className="absolute left-2 top-2">
+            <span className={video.javdbRating > 0 ? "absolute left-2 top-9" : "absolute left-2 top-2"}>
               <Badge label="文件缺失" variant="error" />
             </span>
           ) : null}

@@ -31,6 +31,8 @@
   // The endpoint answers at most this many codes per request.
   const MAX_BATCH = 100;
   const CACHE_TTL_MS = 60000;
+  const DETAIL_CODE_SELECTORS = ["h2.title > strong:first-child", ".video-title strong"];
+  const MAX_REVIEW_CANDIDATES = 30;
 
   /** @type {Map<string, {result: any, at: number}>} */
   const cache = new Map();
@@ -341,6 +343,403 @@
     toastNode.museTimer = window.setTimeout(() => {
       toastNode?.classList.remove("muse-javdb-toast-visible");
     }, 4000);
+  }
+
+  // ---------- JavDB rating and review collection ----------
+
+  function normalizeCode(value) {
+    return String(value ?? "")
+      .replace(/[\u200b\ufeff]/g, "")
+      .replace(/[\s\u00a0\u3000]+/g, " ")
+      .trim()
+      .toUpperCase()
+      .replace(/^FC2-PPV-/, "FC2-");
+  }
+
+  function readDetailCode() {
+    for (const selector of DETAIL_CODE_SELECTORS) {
+      const node = document.querySelector(selector);
+      if (!node) continue;
+      const code = normalizeCode(node.textContent);
+      if (code) return code;
+    }
+    for (const block of document.querySelectorAll(".movie-panel-info .panel-block")) {
+      const label = String(block.querySelector("strong")?.textContent ?? "");
+      if (!/番號|番号|编号|編號/.test(label)) continue;
+      const code = normalizeCode(block.querySelector(".value")?.textContent ?? "");
+      if (code) return code;
+    }
+    return "";
+  }
+
+  function parseRating() {
+    let rating = 0;
+    let ratingCount = 0;
+    for (const block of document.querySelectorAll(".movie-panel-info .panel-block, .panel-block")) {
+      const label = String(block.querySelector("strong")?.textContent ?? "");
+      if (!/評分|评分/.test(label)) continue;
+      const text = String(block.querySelector(".value")?.textContent ?? block.textContent ?? "");
+      const scoreMatch = text.match(/([\d.]+)\s*分/);
+      const countMatch = text.match(/(?:由\s*)?([\d,]+)\s*人\s*(?:評價|评价|評分|评分)?/);
+      if (scoreMatch) rating = Number.parseFloat(scoreMatch[1]) || 0;
+      if (countMatch) ratingCount = Number.parseInt(countMatch[1].replace(/,/g, ""), 10) || 0;
+      if (rating > 0) break;
+    }
+    return { rating, ratingCount };
+  }
+
+  function reviewContainer(contentNode) {
+    return (
+      contentNode.closest(".review-item, .review, .item") ||
+      contentNode.parentElement?.parentElement ||
+      contentNode.parentElement
+    );
+  }
+
+  function parseCount(value) {
+    const parsed = Number.parseInt(String(value ?? "").replace(/,/g, ""), 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  }
+
+  function parseUsefulCount(container) {
+    if (!container) return 0;
+    for (const node of [container, ...container.querySelectorAll("[data-useful-count], [data-likes-count]")]) {
+      const dataValue = parseCount(node.dataset?.usefulCount ?? node.dataset?.likesCount);
+      if (dataValue > 0) return dataValue;
+    }
+    const likesNode = container.querySelector(".likes, .review-likes, .likes-count, .review-votes, .useful-count, .review-useful");
+    const nodes = likesNode ? [likesNode] : [...container.querySelectorAll("button, a")];
+    for (const node of nodes) {
+      const text = String(node.textContent ?? "").replace(/\s+/g, " ").trim();
+      const labelled =
+        text.match(/(?:有用|有幫助|有帮助|helpful|赞|讚|顶|頂)\D*(\d[\d,]*)/i) ||
+        text.match(/(\d[\d,]*)\s*(?:人\s*)?(?:覺得|觉得)?(?:有用|有幫助|有帮助|helpful|赞|讚|顶|頂)/i);
+      if (labelled) return parseCount(labelled[1]);
+      if (node === likesNode) {
+        const bare = text.match(/^\D*(\d[\d,]*)\D*$/);
+        if (bare) return parseCount(bare[1]);
+      }
+    }
+    return 0;
+  }
+
+  function reviewContentNodes(root) {
+    const nodes = [];
+    const seen = new Set();
+    const add = (node) => {
+      if (!node || seen.has(node) || node.closest(".muse-javdb-badge")) return;
+      seen.add(node);
+      nodes.push(node);
+    };
+    for (const selector of [".review-items .review-item .content", ".review-item .content", ".review-content"]) {
+      for (const node of root.querySelectorAll(selector)) add(node);
+    }
+    return nodes;
+  }
+
+  function extractReviewCandidates(root) {
+    const nodes = reviewContentNodes(root);
+    const seen = new Set();
+    const out = [];
+    for (const node of nodes) {
+      const content = String(node.innerText ?? node.textContent ?? "")
+        .replace(/[\u200b\ufeff]/g, "")
+        .replace(/[ \t]+\n/g, "\n")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+      if (!content) continue;
+      const key = content.toLowerCase().replace(/\s+/g, " ");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const container = reviewContainer(node);
+      const containerText = String(container?.innerText ?? container?.textContent ?? "");
+      const authorNode = container?.querySelector(
+        ".review-title a[href*='/users/'], .review-author, .author, .user-name, a[href*='/users/']",
+      );
+      const author = String(authorNode?.textContent ?? "").replace(/\s+/g, " ").trim();
+      const timeText = String(container?.querySelector(".time, time")?.textContent ?? "");
+      const dateMatch = timeText.match(/\d{4}-\d{2}-\d{2}/) || containerText.match(/\d{4}-\d{2}-\d{2}/);
+      out.push({
+        author,
+        content,
+        usefulCount: parseUsefulCount(container),
+        postedAt: dateMatch ? dateMatch[0] : "",
+      });
+      if (out.length >= 120) break;
+    }
+    return out;
+  }
+
+  function finalizeCandidates(candidates) {
+    const unique = [];
+    const seen = new Set();
+    for (const candidate of candidates) {
+      const key = String(candidate.content ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      unique.push(candidate);
+    }
+    const indexed = unique.map((candidate, index) => ({ candidate, index }));
+    if (indexed.some((entry) => entry.candidate.usefulCount > 0)) {
+      indexed.sort((left, right) => {
+        const delta = right.candidate.usefulCount - left.candidate.usefulCount;
+        return delta || left.index - right.index;
+      });
+    }
+    return {
+      candidates: indexed.slice(0, MAX_REVIEW_CANDIDATES).map((entry) => entry.candidate),
+      candidateCount: indexed.length,
+    };
+  }
+
+  function waitForAny(selectors, timeoutMs) {
+    return new Promise((resolve) => {
+      const find = () => selectors.some((selector) => document.querySelector(selector));
+      if (find()) {
+        resolve(true);
+        return;
+      }
+      const deadline = Date.now() + timeoutMs;
+      const timer = window.setInterval(() => {
+        if (find() || Date.now() >= deadline) {
+          window.clearInterval(timer);
+          resolve(find());
+        }
+      }, 200);
+    });
+  }
+
+  function looksBlockedHTML(html) {
+    const text = String(html ?? "");
+    return /Just a moment|cf-chl|cf-browser-verification|verify you are human|人机验证|人機驗證|安全验证/i.test(text) ||
+      /<title>[^<]*(?:Attention Required|Cloudflare)/i.test(text);
+  }
+
+  function looksLikeLoginPage(html) {
+    const text = String(html ?? "");
+    return /^\s*window\.(?:openAuthModal|location\.href)\b/i.test(text) ||
+      /<title>\s*(?:登入|登录|Sign in|Log in)\s*\|/i.test(text) ||
+      /<form[^>]+action=["']\/login["']/i.test(text) ||
+      /短評請[^<]{0,24}登入後查看|短评请[^<]{0,24}登录后查看/i.test(text);
+  }
+
+  function isLoginDocument() {
+    return /^\/login(?:\/|\?|$)/i.test(window.location.pathname) ||
+      /^(?:登入|登录|Sign in|Log in)\s*\|/i.test(String(document.title ?? "").trim());
+  }
+
+  async function fetchReviewCandidates(movieId) {
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") ?? "";
+    const headers = { "X-Requested-With": "XMLHttpRequest", Accept: "text/html" };
+    if (csrf) headers["X-CSRF-Token"] = csrf;
+    const all = [];
+    let authRequired = false;
+    let blocked = false;
+    const tabEndpoint = document.querySelector(".review-tab")?.dataset?.url || `/v/${movieId}/reviews/lastest`;
+    let nextURL = new URL(tabEndpoint, window.location.origin).href;
+    const visited = new Set();
+    for (let page = 0; page < 2 && nextURL && all.length < MAX_REVIEW_CANDIDATES; page++) {
+      if (visited.has(nextURL)) break;
+      visited.add(nextURL);
+      try {
+        const res = await fetch(nextURL, {
+          credentials: "same-origin",
+          headers,
+          cache: "no-store",
+        });
+        const text = await res.text();
+        if (res.redirected && /\/login(?:\/|\?|$)/i.test(new URL(res.url).pathname)) {
+          authRequired = true;
+          break;
+        }
+        if (res.status === 403 || res.status === 429) {
+          blocked = true;
+          break;
+        }
+        if (looksBlockedHTML(text)) {
+          blocked = true;
+          break;
+        }
+        if (looksLikeLoginPage(text)) {
+          authRequired = true;
+          break;
+        }
+        if (!res.ok) break;
+        let html = text;
+        if (text.trim().startsWith("{")) {
+          try {
+            const parsedJSON = JSON.parse(text);
+            html = String(parsedJSON.html ?? parsedJSON.content ?? parsedJSON.reviews ?? "");
+          } catch {
+            html = "";
+          }
+        }
+        if (!html) break;
+        const parsed = new DOMParser().parseFromString(html, "text/html");
+        const batch = extractReviewCandidates(parsed);
+        if (batch.length === 0) break;
+        all.push(...batch);
+        if (all.length >= MAX_REVIEW_CANDIDATES) break;
+        const nextAnchor = parsed.querySelector("a[rel='next'], .pagination-next a, a.pagination-next");
+        const nextHref = nextAnchor?.getAttribute("href");
+        if (!nextHref) break;
+        const resolved = new URL(nextHref, res.url || window.location.origin);
+        if (resolved.origin !== window.location.origin) break;
+        nextURL = resolved.href;
+      } catch {
+        break;
+      }
+    }
+    return { candidates: all, authRequired, blocked };
+  }
+
+  async function collectJavDB(job, commentsEnabled) {
+    const wanted = normalizeCode(job?.code);
+    if (isLoginDocument()) {
+      return {
+        videoId: job.videoId,
+        code: job.code,
+        result: "auth_required",
+        errorCode: "login_required",
+        message: "请在浏览器中登录 JavDB",
+        rating: 0,
+        ratingCount: 0,
+        candidates: [],
+        candidateCount: 0,
+      };
+    }
+    const pageCode = readDetailCode();
+    if (!wanted || normalizeCode(pageCode) !== wanted) {
+      return {
+        videoId: job.videoId,
+        code: job.code,
+        result: "error",
+        errorCode: "parse",
+        message: pageCode ? `页面番号 ${pageCode} 与任务不一致` : "页面没有番号字段",
+        rating: 0,
+        ratingCount: 0,
+        candidates: [],
+        candidateCount: 0,
+      };
+    }
+    if (looksBlockedHTML(document.title) || document.querySelector("#challenge-form, #cf-challenge-running")) {
+      return {
+        videoId: job.videoId,
+        code: job.code,
+        result: "blocked",
+        errorCode: "blocked",
+        message: "JavDB 触发了验证，请在浏览器中完成验证后重试",
+        rating: 0,
+        ratingCount: 0,
+        candidates: [],
+        candidateCount: 0,
+      };
+    }
+
+    const { rating, ratingCount } = parseRating();
+    let candidates = [];
+    let candidateCount = 0;
+    let commentsBlocked = false;
+    let authRequired = false;
+
+    if (commentsEnabled) {
+      const tab = document.querySelector(".review-tab");
+      const countText = String(tab?.textContent ?? "");
+      const declaredCount = Number.parseInt((countText.match(/\((\d+)\)/) || [])[1] ?? "", 10) || 0;
+      const loginWallPresent = /短評請[\s\S]{0,24}登入後查看|短评请[\s\S]{0,24}登录后查看/i.test(
+        String(document.body?.innerText ?? document.body?.textContent ?? ""),
+      );
+      if (tab && declaredCount > 0) {
+        tab.click();
+        if (!loginWallPresent) {
+          await waitForAny([".review-items .review-item .content", ".review-item .content", ".review-content"], 5000);
+        }
+      }
+      const movieId = window.location.pathname.match(/^\/v\/([^/]+)/)?.[1] ?? "";
+      if (movieId) {
+        const fetched = await fetchReviewCandidates(movieId);
+        commentsBlocked = fetched.blocked;
+        authRequired = fetched.authRequired || (loginWallPresent && fetched.candidates.length === 0);
+        candidates.push(...fetched.candidates);
+      }
+      candidates.push(...extractReviewCandidates(document));
+      if (candidates.length === 0 && authRequired) {
+        // The login stub is the authoritative signal; keep the result explicit
+        // instead of calling a sign-in wall "no comments".
+      }
+    }
+
+    if (commentsBlocked) {
+      return {
+        videoId: job.videoId,
+        code: job.code,
+        result: "blocked",
+        errorCode: "blocked",
+        message: "JavDB 评论请求触发了验证",
+        rating,
+        ratingCount,
+        candidates: [],
+        candidateCount: 0,
+      };
+    }
+    if (commentsEnabled && candidates.length === 0 && authRequired) {
+      return {
+        videoId: job.videoId,
+        code: job.code,
+        result: "auth_required",
+        errorCode: "login_required",
+        message: "请在浏览器中登录 JavDB",
+        rating,
+        ratingCount,
+        candidates: [],
+        candidateCount: 0,
+      };
+    }
+
+    const finalized = finalizeCandidates(candidates);
+    candidates = finalized.candidates;
+    candidateCount = finalized.candidateCount;
+    return {
+      videoId: job.videoId,
+      code: job.code,
+      result: "ok",
+      errorCode: "",
+      message: "",
+      rating,
+      ratingCount,
+      candidates,
+      candidateCount,
+    };
+  }
+
+  function prepareJavDBCollection() {
+    const tab = document.querySelector(".review-tab");
+    if (tab) tab.click();
+  }
+
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (!message || typeof message.type !== "string") return false;
+    if (message.type === "prepareJavDBCollection") {
+      prepareJavDBCollection();
+      sendResponse({ ok: true });
+      return false;
+    }
+    if (message.type === "collectJavDB") {
+      collectJavDB(message.job, message.commentsEnabled !== false).then(sendResponse);
+      return true;
+    }
+    return false;
+  });
+
+  function announceDetailPage() {
+    if (!window.location.pathname.startsWith("/v/")) return;
+    const code = readDetailCode();
+    if (!code) return;
+    void chrome.runtime.sendMessage({ type: "javdbPageReady", code }).catch(() => undefined);
+  }
+
+  if (window.location.pathname.startsWith("/v/")) {
+    window.setTimeout(announceDetailPage, 900);
   }
 
   // ---------- wiring ----------

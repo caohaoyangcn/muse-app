@@ -1,6 +1,6 @@
 // Types re-export the Wails-generated models so the bindings stay the single
 // source of truth for backend shapes.
-import { api, cloud, jav, main, server, tasks, video, watch } from "../wailsjs/go/models";
+import { api, cloud, jav, javdb, main, server, tasks, video, watch } from "../wailsjs/go/models";
 
 export type Video = video.Video;
 export type AddVideoResult = video.AddVideoResult;
@@ -35,6 +35,10 @@ export type JavDuplicateGroup = jav.DuplicateGroup;
 // 浏览器扩展查询一个番号在收藏库中的结果：命中的收藏（含回收站条目标记）。
 export type JavCodeCheck = jav.JavCodeCheck;
 export type JavCodeMatch = jav.JavCodeMatch;
+export type JavDBComment = Omit<javdb.Comment, "convertValues">;
+export type JavDBSnapshot = Omit<javdb.Snapshot, "convertValues" | "comments"> & {
+  comments: JavDBComment[];
+};
 // 内容重复（部分哈希去重）：同一份字节被收藏了两份。与番号查重是不同维度，两者
 // 可以同时命中同一组文件。
 export type ContentDuplicateGroup = video.ContentDuplicateGroup;
@@ -78,6 +82,8 @@ export type LLMSettings = main.LLMSettings;
 
 /** 片名翻译配置表单；apiKey 留空表示保留已保存的 Key。 */
 export type LLMSettingsInput = main.LLMSettingsInput;
+export type JavDBSettings = main.JavDBSettings;
+export type JavDBExtensionInfo = Omit<main.JavDBExtensionInfo, "convertValues">;
 
 export type FC2CookieStatus = {
   configured: boolean;
@@ -120,7 +126,13 @@ export const actorTabName = (tab: WorkspaceTab): string | null =>
 // Library grid sort options. Sorting happens in the frontend over the fully
 // loaded list, so it applies uniformly to every view (all / group / search
 // results).
-export type SortKey = "createdAt" | "lastOpenedAt" | "fileSize" | "fileName" | "likeCount";
+export type SortKey =
+  | "javdbRating"
+  | "createdAt"
+  | "lastOpenedAt"
+  | "fileSize"
+  | "fileName"
+  | "likeCount";
 export type SortDir = "asc" | "desc";
 
 // How the library grid renders the video list: thumbnail cards or compact

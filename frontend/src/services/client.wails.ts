@@ -18,6 +18,7 @@ export const wailsClient: MuseClient = {
 
   videoJav: (id) => api.videoJav(id),
   videoJavTask: (id) => api.videoJavTask(id),
+  javdbSnapshot: (id) => api.javdbSnapshot(id),
   listJavTaskOverviews: () => api.listJavTaskOverviews(),
   queryTasks: (query) => api.queryTasks(query),
   taskDetail: (id) => api.taskDetail(id),

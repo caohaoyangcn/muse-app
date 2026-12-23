@@ -16,6 +16,7 @@ import type {
   Highlight,
   HighlightItem,
   JavDetail,
+  JavDBSnapshot,
   JavDuplicateGroup,
   JavTask,
   JavTaskOverview,
@@ -174,6 +175,11 @@ export function javDetail(id: number): Promise<JavDetail | null> {
 /** The scrape task for a favorite, or null when no scrape was ever queued. */
 export function javTask(id: number): Promise<JavTask | null> {
   return request<JavTask | null>(`${API}/videos/${id}/jav/task`);
+}
+
+/** The extension-collected JavDB rating/comment snapshot, or null before sync. */
+export function javDBSnapshot(id: number): Promise<JavDBSnapshot | null> {
+  return request<JavDBSnapshot | null>(`${API}/videos/${id}/javdb`);
 }
 
 export function listJavTasks(): Promise<JavTaskOverview[]> {

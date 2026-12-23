@@ -20,6 +20,7 @@ import type {
   Highlight,
   HighlightItem,
   JavDetail,
+  JavDBSnapshot,
   JavDuplicateGroup,
   JavTask,
   JavTaskOverview,
@@ -55,6 +56,7 @@ export interface MuseClient {
   // ---- scrape reads ----
   videoJav(id: number): Promise<JavDetail | null>;
   videoJavTask(id: number): Promise<JavTask | null>;
+  javdbSnapshot(id: number): Promise<JavDBSnapshot | null>;
   listJavTaskOverviews(): Promise<JavTaskOverview[]>;
 
   // ---- unified task center ----
@@ -125,6 +127,7 @@ export const client: MuseClient = {
 
   videoJav: (id) => bound().videoJav(id),
   videoJavTask: (id) => bound().videoJavTask(id),
+  javdbSnapshot: (id) => bound().javdbSnapshot(id),
   listJavTaskOverviews: () => bound().listJavTaskOverviews(),
   queryTasks: (query) => bound().queryTasks(query),
   taskDetail: (id) => bound().taskDetail(id),

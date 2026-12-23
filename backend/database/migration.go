@@ -8,7 +8,7 @@ import (
 // currentSchemaVersion is the highest applied schema version. It is tracked in
 // PRAGMA user_version. Bump it whenever a migration adds a column/table that
 // requires (or could benefit from) re-extracting data for pre-existing rows.
-const currentSchemaVersion = 35
+const currentSchemaVersion = 36
 
 // RequiredSchemaVersion is the schema version this build reads and writes.
 func RequiredSchemaVersion() int { return currentSchemaVersion }
@@ -609,6 +609,30 @@ func Migrate(db *sql.DB) (MigrationResult, error) {
 		version = 35
 	}
 
+	if version < 36 {
+		// JavDB ratings and popular comments are collected by the browser
+		// extension, but their durable snapshots and the extension work queue
+		// belong to Muse. Keeping the queue separate from the task kernel lets a
+		// waiting task survive restarts while the extension remains the only
+		// component that talks to JavDB.
+		tx, err := db.Begin()
+		if err != nil {
+			return res, fmt.Errorf("migrate database v36: %w", err)
+		}
+		if _, err := tx.Exec(schemaV36TaskStates); err != nil {
+			_ = tx.Rollback()
+			return res, fmt.Errorf("migrate database v36 task waiting state: %w", err)
+		}
+		if _, err := tx.Exec(schemaV36); err != nil {
+			_ = tx.Rollback()
+			return res, fmt.Errorf("migrate database v36 JavDB data: %w", err)
+		}
+		if err := tx.Commit(); err != nil {
+			return res, fmt.Errorf("migrate database v36 commit: %w", err)
+		}
+		version = 36
+	}
+
 	res.SchemaVersion = version
 	if err := setUserVersion(db, version); err != nil {
 		return res, err
@@ -877,6 +901,153 @@ const schemaV35 = `
 DELETE FROM task_work_items WHERE task_id IN (SELECT id FROM tasks WHERE type = 'highlight');
 DELETE FROM task_attempts WHERE task_id IN (SELECT id FROM tasks WHERE type = 'highlight');
 DELETE FROM tasks WHERE type = 'highlight';
+`
+
+// schemaV36 stores the JavDB extension snapshot and its pending-work queue.
+// Snapshots retain the last successful rating when a refresh fails, while the
+// job row is deliberately separate: retrying a failed fetch must not erase what
+// the detail page can already show. Comments are a small ordered snapshot (at
+// most five rows), so replacing them per successful fetch is simpler than
+// versioning individual reviews.
+const schemaV36 = `
+CREATE TABLE IF NOT EXISTS javdb_snapshots (
+    video_id          INTEGER PRIMARY KEY,
+    code              TEXT NOT NULL DEFAULT '',
+    rating            REAL NOT NULL DEFAULT 0,
+    rating_count      INTEGER NOT NULL DEFAULT 0,
+    rating_synced_at  INTEGER NOT NULL DEFAULT 0,
+    comments_status   TEXT NOT NULL DEFAULT 'pending',
+    comments_synced_at INTEGER NOT NULL DEFAULT 0,
+    candidates_checked INTEGER NOT NULL DEFAULT 0,
+    llm_used          INTEGER NOT NULL DEFAULT 0,
+    llm_fallback      INTEGER NOT NULL DEFAULT 0,
+    updated_at        INTEGER NOT NULL,
+    FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS javdb_comments (
+    video_id      INTEGER NOT NULL,
+    position      INTEGER NOT NULL,
+    author        TEXT NOT NULL DEFAULT '',
+    content       TEXT NOT NULL,
+    useful_count  INTEGER NOT NULL DEFAULT 0,
+    posted_at     TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (video_id, position),
+    FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_javdb_comments_video ON javdb_comments(video_id, position);
+
+CREATE TABLE IF NOT EXISTS javdb_sync_jobs (
+    video_id          INTEGER PRIMARY KEY,
+    task_id           INTEGER NOT NULL DEFAULT 0,
+    code              TEXT NOT NULL DEFAULT '',
+    status            TEXT NOT NULL DEFAULT 'waiting',
+    active            INTEGER NOT NULL DEFAULT 1,
+    result_json       TEXT NOT NULL DEFAULT '',
+    candidates_checked INTEGER NOT NULL DEFAULT 0,
+    error_code        TEXT NOT NULL DEFAULT '',
+    last_error        TEXT NOT NULL DEFAULT '',
+    requested_at      INTEGER NOT NULL,
+    updated_at        INTEGER NOT NULL,
+    FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_javdb_sync_jobs_task ON javdb_sync_jobs(task_id);
+CREATE INDEX IF NOT EXISTS idx_javdb_sync_jobs_pending ON javdb_sync_jobs(active, status, video_id);
+`
+
+// schemaV36TaskStates rebuilds the two tables whose CHECK constraints predate
+// the waiting phase used while a task is parked on the browser extension.
+const schemaV36TaskStates = `
+DROP INDEX IF EXISTS idx_tasks_queue;
+DROP INDEX IF EXISTS idx_tasks_video;
+DROP INDEX IF EXISTS idx_tasks_state;
+DROP INDEX IF EXISTS idx_tasks_updated;
+DROP INDEX IF EXISTS idx_tasks_batch;
+DROP INDEX IF EXISTS idx_tasks_dedupe;
+ALTER TABLE tasks RENAME TO tasks_v35;
+CREATE TABLE tasks (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    type            TEXT NOT NULL,
+    title           TEXT NOT NULL,
+    description     TEXT NOT NULL DEFAULT '',
+    subject_kind    TEXT NOT NULL DEFAULT '',
+    subject_id      TEXT NOT NULL DEFAULT '',
+    subject_title   TEXT NOT NULL DEFAULT '',
+    video_id        INTEGER NOT NULL DEFAULT 0,
+    trigger         TEXT NOT NULL DEFAULT 'manual',
+    priority        INTEGER NOT NULL DEFAULT 50,
+    executor        TEXT NOT NULL DEFAULT '',
+    state           TEXT NOT NULL DEFAULT 'queued'
+                    CHECK (state IN ('queued','running','waiting','paused','cancelling','finished')),
+    outcome         TEXT NOT NULL DEFAULT ''
+                    CHECK (outcome IN ('','succeeded','partial','failed','cancelled')),
+    progress_done   INTEGER NOT NULL DEFAULT 0,
+    progress_total  INTEGER NOT NULL DEFAULT 0,
+    progress_failed INTEGER NOT NULL DEFAULT 0,
+    progress_unit   TEXT NOT NULL DEFAULT '',
+    current_step    TEXT NOT NULL DEFAULT '',
+    message         TEXT NOT NULL DEFAULT '',
+    error_code      TEXT NOT NULL DEFAULT '',
+    error           TEXT NOT NULL DEFAULT '',
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    max_attempts    INTEGER NOT NULL DEFAULT 3,
+    worker_token    TEXT NOT NULL DEFAULT '',
+    lease_until     INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at INTEGER NOT NULL DEFAULT 0,
+    started_at      INTEGER NOT NULL DEFAULT 0,
+    finished_at     INTEGER NOT NULL DEFAULT 0,
+    created_at      INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL,
+    batch_id        TEXT NOT NULL DEFAULT '',
+    retry_of        INTEGER NOT NULL DEFAULT 0,
+    dedupe_key      TEXT NOT NULL DEFAULT '',
+    payload         TEXT NOT NULL DEFAULT '{}',
+    version         INTEGER NOT NULL DEFAULT 1
+);
+INSERT INTO tasks (
+    id, type, title, description, subject_kind, subject_id, subject_title,
+    video_id, trigger, priority, executor, state, outcome,
+    progress_done, progress_total, progress_failed, progress_unit, current_step, message,
+    error_code, error, attempts, max_attempts, worker_token, lease_until,
+    next_attempt_at, started_at, finished_at, created_at, updated_at,
+    batch_id, retry_of, dedupe_key, payload, version
+) SELECT
+    id, type, title, description, subject_kind, subject_id, subject_title,
+    video_id, trigger, priority, executor, state, outcome,
+    progress_done, progress_total, progress_failed, progress_unit, current_step, message,
+    error_code, error, attempts, max_attempts, worker_token, lease_until,
+    next_attempt_at, started_at, finished_at, created_at, updated_at,
+    batch_id, retry_of, dedupe_key, payload, version
+FROM tasks_v35;
+DROP TABLE tasks_v35;
+CREATE INDEX IF NOT EXISTS idx_tasks_queue ON tasks(type, state, next_attempt_at, priority DESC, created_at);
+CREATE INDEX IF NOT EXISTS idx_tasks_video ON tasks(video_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tasks_state ON tasks(state, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tasks_updated ON tasks(updated_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_tasks_batch ON tasks(batch_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_dedupe ON tasks(dedupe_key, state);
+
+DROP INDEX IF EXISTS idx_task_attempts_task;
+ALTER TABLE task_attempts RENAME TO task_attempts_v35;
+CREATE TABLE task_attempts (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id      INTEGER NOT NULL,
+    number       INTEGER NOT NULL,
+    worker_token TEXT NOT NULL DEFAULT '',
+    state        TEXT NOT NULL DEFAULT 'running'
+                 CHECK (state IN ('running','waiting','succeeded','partial','failed','retryable','interrupted','cancelled')),
+    error_code   TEXT NOT NULL DEFAULT '',
+    error        TEXT NOT NULL DEFAULT '',
+    message      TEXT NOT NULL DEFAULT '',
+    started_at   INTEGER NOT NULL,
+    finished_at  INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO task_attempts (
+    id, task_id, number, worker_token, state, error_code, error, message, started_at, finished_at
+) SELECT id, task_id, number, worker_token, state, error_code, error, message, started_at, finished_at
+FROM task_attempts_v35;
+DROP TABLE task_attempts_v35;
+CREATE INDEX IF NOT EXISTS idx_task_attempts_task ON task_attempts(task_id, number DESC);
 `
 
 // userVersion reads PRAGMA user_version.

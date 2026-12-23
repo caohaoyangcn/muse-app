@@ -40,6 +40,7 @@ import { Icon } from "../../ui/icon";
 import { StatusLine, statusLineMetaClass } from "../../ui/status-line";
 import { SimilarVideos } from "./SimilarVideos";
 import { HighlightMoments } from "./HighlightMoments";
+import { JavDBCommentsCard, JavDBRatingCard } from "../../views/javdb/JavDBSections";
 
 /** 刮削元数据（「更多信息」展开后看到的那几行）。 */
 function javRows(d: JavDetail): [string, string][] {
@@ -106,17 +107,19 @@ export function VideoDetailView({
     const video = await getVideo(videoId);
     // A metadata failure must not hide the file info: the status section simply
     // reports "not scraped".
-    const [detail, task] = await Promise.all([
+    const [detail, task, javdb] = await Promise.all([
       client.videoJav(videoId).catch(() => null),
       client.videoJavTask(videoId).catch(() => null),
+      client.javdbSnapshot(videoId).catch(() => null),
     ]);
-    return { video, detail, task };
+    return { video, detail, task, javdb };
   }, [videoId]);
 
   const { data, error, reload } = useLiveQuery(fetchDetail, `video:${videoId}`);
   const v = data?.video ?? null;
   const detail = data?.detail ?? null;
   const task = data?.task ?? null;
+  const javdb = data?.javdb ?? null;
 
   const like = useCallback(async () => {
     if (!v) return;
@@ -271,6 +274,13 @@ export function VideoDetailView({
                   <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--danger)]">{statusReason}</p>
                 ) : null}
               </StatusLine>
+            </div>
+
+            <div className="mt-3">
+              <JavDBRatingCard platform="mobile" snapshot={javdb} />
+            </div>
+            <div className="mt-2.5">
+              <JavDBCommentsCard platform="mobile" snapshot={javdb} />
             </div>
 
             {detail && (

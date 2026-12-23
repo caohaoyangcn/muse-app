@@ -1,12 +1,16 @@
 {
   "manifest_version": 3,
   "name": "Muse 收藏助手 for JavDB",
-  "version": "0.1.0",
-  "description": "在 JavDB 影片卡片上查看该番号是否已收藏到本机 Muse。只读，不上传任何数据。",
-  "minimum_chrome_version": "102",
-  "permissions": ["storage"],
+  "version": "0.2.0",
+  "description": "在 JavDB 上查看 Muse 收藏，并使用浏览器登录态只读同步评分与热门评论。",
+  "minimum_chrome_version": "109",
+  "permissions": ["storage", "cookies", "alarms", "offscreen"],
   "optional_host_permissions": ["http://127.0.0.1:*/*", "http://localhost:*/*"],
   "host_permissions": [
+    "https://javdb.com/*",
+    "https://www.javdb.com/*",
+    "https://jav.app/*",
+    "https://*.jav.app/*",
     "http://127.0.0.1:8899/*",
     "http://localhost:8899/*"
   ],

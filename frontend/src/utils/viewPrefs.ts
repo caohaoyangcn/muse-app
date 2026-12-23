@@ -48,7 +48,8 @@ export const writeCardSize = (s: CardSize) => writeStoredCardSize(CARD_SIZE_STOR
 // Sort is a field plus a direction, stored as two values so a hand-edited or
 // half-written store can still fall back per axis instead of losing both.
 export const readSortKey = (): SortKey =>
-  readStored<SortKey>(SORT_KEY_STORAGE, "createdAt", [
+  readStored<SortKey>(SORT_KEY_STORAGE, "javdbRating", [
+    "javdbRating",
     "createdAt",
     "lastOpenedAt",
     "fileSize",

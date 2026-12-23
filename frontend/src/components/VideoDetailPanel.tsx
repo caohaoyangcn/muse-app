@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { JavDetail, JavTask, Video } from "../types";
-import { client, scrapeVideoJav, setVideoJavOverride, translateVideoTitle } from "../services/desktop";
+import { client, scrapeVideoJav, setVideoJavOverride, syncVideoJavDB, translateVideoTitle } from "../services/desktop";
+import { invalidate } from "../services/live";
 import { useLiveQuery } from "../hooks/useLiveQuery";
 import {
   formatBitrate,
@@ -33,6 +34,7 @@ import { Icon } from "../ui/icon";
 import { StatusLine, statusLineMetaClass } from "../ui/status-line";
 import SimilarVideos from "./SimilarVideos";
 import HighlightMomentsSection from "./HighlightMomentsSection";
+import { JavDBCommentsCard, JavDBRatingCard } from "../views/javdb/JavDBSections";
 
 type OverrideMode = "auto" | "manual" | "skip";
 
@@ -135,6 +137,8 @@ export default function VideoDetailPanel({
   const [saving, setSaving] = useState(false);
   const [scraping, setScraping] = useState(false);
   const [translating, setTranslating] = useState(false);
+  const [syncingJavDB, setSyncingJavDB] = useState(false);
+  const [javdbActionError, setJavdbActionError] = useState<string | null>(null);
   const [coverPreviewOpen, setCoverPreviewOpen] = useState(false);
   // 「番号与刮削模式」是低频设置，默认折叠、排在右栏最后；展开状态不记忆。
   const [overrideOpen, setOverrideOpen] = useState(false);
@@ -142,15 +146,16 @@ export default function VideoDetailPanel({
   // some other video must not overwrite what they are typing.
   const [formTouched, setFormTouched] = useState(false);
 
-  const fetchJav = useCallback(async (): Promise<{ detail: JavDetail | null; task: JavTask | null }> => {
-    const [detail, task] = await Promise.all([
+  const fetchJav = useCallback(async (): Promise<{ detail: JavDetail | null; task: JavTask | null; javdb: Awaited<ReturnType<typeof client.javdbSnapshot>> }> => {
+    const [detail, task, javdb] = await Promise.all([
       client.videoJav(video.id).catch((e) => {
         if (isMissingJavDetail(e)) return null;
         throw e;
       }),
       client.videoJavTask(video.id).catch(() => null),
+      client.javdbSnapshot(video.id).catch(() => null),
     ]);
-    return { detail, task };
+    return { detail, task, javdb };
   }, [video.id]);
 
   // The live query re-reads after every scrape event, so a finished scrape
@@ -158,7 +163,21 @@ export default function VideoDetailPanel({
   const jav = useLiveQuery(fetchJav, `jav:${video.id}`);
   const detail = jav.data?.detail ?? null;
   const task = jav.data?.task ?? null;
+  const javdb = jav.data?.javdb ?? null;
   const error = actionError ?? jav.error;
+
+  const syncJavDB = useCallback(async () => {
+    setSyncingJavDB(true);
+    setJavdbActionError(null);
+    try {
+      await syncVideoJavDB(video.id);
+      invalidate();
+    } catch (e) {
+      setJavdbActionError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSyncingJavDB(false);
+    }
+  }, [video.id]);
 
   // Seed the form from the record, but never step on an edit in progress.
   useEffect(() => {
@@ -527,6 +546,20 @@ export default function VideoDetailPanel({
                 )}
               </div>
             </section>
+
+            <div className="order-[2] flex flex-col gap-2">
+              <JavDBRatingCard snapshot={javdb} />
+              <JavDBCommentsCard
+                onOpenSettings={onOpenSettings}
+                onRefresh={() => void syncJavDB()}
+                onRetry={() => void syncJavDB()}
+                retrying={syncingJavDB}
+                snapshot={javdb}
+              />
+              {javdbActionError ? (
+                <p className="m-0 text-[11px] leading-4 text-[var(--danger)]">{javdbActionError}</p>
+              ) : null}
+            </div>
 
             <section className="order-[4] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3.5 py-3">
               <h3 className="text-xs font-semibold">更多信息</h3>

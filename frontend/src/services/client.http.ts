@@ -24,6 +24,7 @@ export const httpClient: MuseClient = {
 
   videoJav: (id) => http.javDetail(id),
   videoJavTask: (id) => http.javTask(id),
+  javdbSnapshot: (id) => http.javDBSnapshot(id),
   listJavTaskOverviews: () => http.listJavTasks(),
   queryTasks: (query) => http.queryTasks(query),
   taskDetail: (id) => http.taskDetail(id),

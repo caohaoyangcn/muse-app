@@ -10,6 +10,7 @@ import type { DropdownMenuOption } from "../ui/astryx";
 import { MoreMenu } from "../ui/astryx";
 
 const SORT_LABEL: Record<SortKey, string> = {
+  javdbRating: "JavDB 评分",
   createdAt: "添加时间",
   lastOpenedAt: "最近播放",
   fileSize: "文件大小",
@@ -17,7 +18,7 @@ const SORT_LABEL: Record<SortKey, string> = {
   likeCount: "点赞数",
 };
 
-const SORT_KEYS: SortKey[] = ["createdAt", "lastOpenedAt", "fileSize", "fileName", "likeCount"];
+const SORT_KEYS: SortKey[] = ["javdbRating", "createdAt", "lastOpenedAt", "fileSize", "fileName", "likeCount"];
 
 /**
  * 收藏库的工具栏（画布 `01 · 收藏库`：48 高、**一行**）。
@@ -164,7 +165,7 @@ export function SortAndView({
       label: `${SORT_LABEL[key]}${key === sortBy ? (sortDir === "asc" ? " ↑" : " ↓") : ""}`,
       onClick: () => {
         if (key === sortBy) onSortChange(key, sortDir === "asc" ? "desc" : "asc");
-        else onSortChange(key, "desc");
+        else onSortChange(key, key === "fileName" ? "asc" : "desc");
       },
     })),
     { type: "divider" as const },

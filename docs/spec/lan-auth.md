@@ -22,7 +22,7 @@
 | 口令明文存在 `settings` 表 | 它本来就要显示在桌面「设置 → 服务器」上；威胁模型是同网段设备，不是能读本机数据目录的攻击者。DPAPI/Keychain 只会增加跨平台失败面。 |
 | 继续监听 `0.0.0.0` | 这是手机可达的前提；问题不是“端口能连上”，而是“连上后没有门槛”。口令接管访问控制。 |
 | 保护**全部数据端点**，不只写 | 收藏库本身（文件名、路径、封面）就是隐私；读开放会让任意同网段设备看到整库。 |
-| 扩展只读端点免口令 | `/api/extension/check` 不写库，且已有 loopback/LAN Host 检查 + JavDB 来源白名单；见 §9。 |
+| 扩展端点免口令 | `/api/extension/check` 只读；`/api/extension/javdb/*` 写评分/评论快照但只接受 loopback + 扩展来源 + 配对令牌。两者都不走局域网口令，见 §9。 |
 | 不做 HTTPS | 明文口令对主动嗅探不设防，但实现与自签证书负担大。文档明确说明只应在可信局域网使用。 |
 
 ## 3. 口令生命周期
@@ -68,6 +68,7 @@
 | `/`、`/assets/*`、SPA 深链接（如 `/videos/5`） | 公开（否则登录页加载不出来） |
 | `GET/POST/DELETE /api/session` | 公开（登录握手，失败限流） |
 | `POST/OPTIONS /api/extension/check` | 公开（只读 + loopback Host + JavDB CORS） |
+| `GET/POST/OPTIONS /api/extension/javdb/*` | 免口令（不是公开：仅 loopback + `chrome-extension://` + 扩展配对 Bearer） |
 | `/api/*` 其余（含所有写端点） | 需要 |
 | `/stream/*` | 需要（唯一接受 `?key=` 的前缀） |
 | `/thumbnails/*`、`/covers/*`、`/avatars/*` | 需要（同源 `<img>` 自动带 Cookie） |
@@ -100,16 +101,27 @@
 
 ## 9. 浏览器扩展豁免
 
-`/api/extension/check` 是唯一不带口令的数据端点：
+不带局域网口令的扩展端点分为两类：
+
+`/api/extension/check`（只读）：
 
 - 只读，不修改任何状态；
 - `extensionHostAllowed` 只接受 loopback 与私网地址，挡住 DNS rebinding；
 - CORS 只对 JavDB 域名与 localhost 回写，且不允许凭据；
 - 测试锁死：带口令的服务器上，该端点仍返回 200（`backend/server/auth_test.go`）。
 
+`/api/extension/javdb/*`（评分/热门评论配对接口）：
+
+- 只接受 loopback 监听地址、回环 `RemoteAddr` 和 loopback `Host`；
+- `Origin` 若存在只能是 `chrome-extension://...`，不接受 JavDB 或任意网页来源；
+- 必须携带 Muse 设置页生成的扩展配对令牌（`Authorization: Bearer`）；局域网访问口令
+  不能替代它；
+- 令牌只能通过本机桌面设置页读取/轮换，接口不提供任何公开发现或写入入口；
+- 测试锁死：`backend/server/javdb_test.go` 覆盖缺令牌、错令牌、局域网口令冒充、非扩展
+  Origin、非 loopback Host、预检与结果提交。
+
 代价：扩展「打开详情」跳转到的 `/videos/{id}` 是 SPA 外壳，会显示登录页；同一
-浏览器登录一次后 Cookie 长期有效。若将来要求扩展完全免登录，可给扩展选项页增加
-口令字段并发送 Bearer，但这会扩大 CORS/请求头面，暂不做。
+浏览器登录一次后 Cookie 长期有效。JavDB 登录态仍由浏览器持有，Muse 不保存 Cookie。
 
 ## 10. 测试
 
@@ -117,7 +129,7 @@
 - `backend/settings`：首次生成并持久化、轮换、损坏值修复、展示形式。
 - `backend/server`：无口令时数据路由 401、外壳公开、登录握手与 Cookie 属性、
   Bearer、query 口令仅 `/stream/`、扩展豁免、失败限流、轮换使旧 Cookie 失效、
-  跨站写 403、安全响应头。
+  跨站写 403、安全响应头；`javdb_test.go` 另锁死配对令牌、扩展来源与 loopback 边界。
 - 前端：`externalStreamURL` 在登录后带 `?key=`；`npm run lint` / `build` /
   `build:mobile` / `test`。
 - 手动：桌面启动 → 手机打开带口令链接自动登录；裸地址要求输入；错口令 401/429；

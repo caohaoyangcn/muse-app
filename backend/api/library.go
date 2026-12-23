@@ -22,6 +22,7 @@ import (
 
 	"muse-app/backend/cloud"
 	"muse-app/backend/jav"
+	"muse-app/backend/javdb"
 	"muse-app/backend/similar"
 	"muse-app/backend/tasks"
 	"muse-app/backend/video"
@@ -52,6 +53,7 @@ type Library struct {
 	videos *video.Service
 	watch  *watch.Service
 	jav    *jav.Service
+	javdb  *javdb.Service
 	cloud  *cloud.Service
 	tasks  *tasks.Manager
 	log    *slog.Logger
@@ -85,6 +87,9 @@ func New(videos *video.Service, log *slog.Logger) *Library {
 
 // SetJavService wires optional JAV metadata enrichment into the façade.
 func (l *Library) SetJavService(svc *jav.Service) { l.jav = svc }
+
+// SetJavDBService wires the browser-extension backed JavDB data service.
+func (l *Library) SetJavDBService(svc *javdb.Service) { l.javdb = svc }
 
 // SetCloudService wires optional WebDAV sources into the façade.
 func (l *Library) SetCloudService(svc *cloud.Service) { l.cloud = svc }
@@ -163,6 +168,7 @@ type videoReadModel struct {
 	tags    map[int64][]string
 	sources map[int64]cloud.SourceState
 	backups map[string]bool
+	ratings map[int64]javdb.Rating
 }
 
 // loadVideoReadModel reads the projections a batch of favorites needs. Every
@@ -176,6 +182,7 @@ func (l *Library) loadVideoReadModel() videoReadModel {
 		tags:    l.scrapedTags(),
 		sources: l.cloudSources(),
 		backups: l.backedUpKeys(),
+		ratings: l.javdbRatings(),
 	}
 }
 
@@ -222,6 +229,10 @@ func (m videoReadModel) apply(v *video.Video) {
 			v.SourceOffline = false
 			v.CloudURL = ""
 		}
+	}
+	if rating, ok := m.ratings[v.ID]; ok {
+		v.JavDBRating = rating.Value
+		v.JavDBRatingCount = rating.Count
 	}
 }
 

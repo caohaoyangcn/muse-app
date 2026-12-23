@@ -90,6 +90,12 @@ type Video struct {
 	// from video_jav.tags_json. It is a read model, never a column on videos; the
 	// library filter uses it in place of the removed user-defined groups.
 	Tags []string `json:"tags"`
+	// JavDBRating is the last rating collected by the paired browser
+	// extension. Zero means no rating is known yet. It is a read-model
+	// projection and is deliberately not persisted on the videos row.
+	JavDBRating float64 `json:"javdbRating"`
+	// JavDBRatingCount is the number of JavDB users behind JavDBRating.
+	JavDBRatingCount int `json:"javdbRatingCount"`
 	// MosaicRestored reports that this favorite is a restored/mosaic-removed
 	// work. It is a persisted marker (videos.mosaic_restored) written by the
 	// import rule (file name contains "restored" or "ltx") and backfilled from

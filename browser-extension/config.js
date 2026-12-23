@@ -9,6 +9,8 @@
 export const DEFAULT_HOST = "127.0.0.1";
 export const DEFAULT_PORT = 8899;
 export const DEFAULT_MUSE_BASE = `http://${DEFAULT_HOST}:${DEFAULT_PORT}`;
+export const DEFAULT_BACKGROUND_INTERVAL = 45;
+export const DEFAULT_OPEN_ON_JAVDB = true;
 
 // The loopback hosts the extension will talk to. A remote host is refused: the
 // extension is read-only and only meaningful on the machine running Muse, so
@@ -83,6 +85,55 @@ export async function saveMuseAddress(host, port) {
   const base = buildBaseURL(host, port);
   await chrome.storage.local.set({ museBaseUrl: base });
   return base;
+}
+
+export async function loadPairingToken() {
+  try {
+    const stored = await chrome.storage.local.get("pairingToken");
+    return String(stored?.pairingToken ?? "").trim();
+  } catch {
+    return "";
+  }
+}
+
+export async function savePairingToken(token) {
+  await chrome.storage.local.set({ pairingToken: String(token ?? "").trim() });
+}
+
+export async function loadPollingSettings() {
+  try {
+    const stored = await chrome.storage.local.get([
+      "backgroundInterval",
+      "openOnJavDB",
+    ]);
+    const interval = Number(stored?.backgroundInterval);
+    return {
+      interval:
+        Number.isFinite(interval) && interval >= 30 && interval <= 60
+          ? interval
+          : DEFAULT_BACKGROUND_INTERVAL,
+      openOnJavDB:
+        typeof stored?.openOnJavDB === "boolean"
+          ? stored.openOnJavDB
+          : DEFAULT_OPEN_ON_JAVDB,
+    };
+  } catch {
+    return {
+      interval: DEFAULT_BACKGROUND_INTERVAL,
+      openOnJavDB: DEFAULT_OPEN_ON_JAVDB,
+    };
+  }
+}
+
+export async function savePollingSettings(settings) {
+  const interval = Number(settings?.interval);
+  await chrome.storage.local.set({
+    backgroundInterval:
+      Number.isFinite(interval) && interval >= 30 && interval <= 60
+        ? interval
+        : DEFAULT_BACKGROUND_INTERVAL,
+    openOnJavDB: Boolean(settings?.openOnJavDB),
+  });
 }
 
 /**

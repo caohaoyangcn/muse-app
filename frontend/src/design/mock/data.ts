@@ -317,6 +317,8 @@ function makeVideo(seed: Seed, index: number): Video {
     mosaicRestored: false,
     customCoverAt: 0,
     likeCount: seed.liked ?? 0,
+    javdbRating: 0,
+    javdbRatingCount: 0,
     coverSource: "thumbnail",
     scrapedCoverPath: "",
     allowScrapedCover: false,

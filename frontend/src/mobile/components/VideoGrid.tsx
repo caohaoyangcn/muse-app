@@ -52,11 +52,24 @@ function StatusBadges({ v }: { v: Video }) {
   const missing = !offline && v.status === "missing";
   if (!offline && !sourceOffline && !missing) return null;
   return (
-    <div className="absolute left-2 top-2 flex max-w-[calc(100%-2.75rem)] flex-wrap gap-1">
+    <div className={`absolute left-2 flex max-w-[calc(100%-2.75rem)] flex-wrap gap-1 ${v.javdbRating > 0 ? "top-9" : "top-2"}`}>
       {missing ? <Badge label="文件缺失" variant="error" /> : null}
       {offline ? <Badge label="磁盘未接入" variant="error" /> : null}
       {sourceOffline ? <Badge label="网盘离线" variant="warning" /> : null}
     </div>
+  );
+}
+
+function RatingBadge({ v }: { v: Video }) {
+  if (v.javdbRating <= 0) return null;
+  return (
+    <span
+      className="absolute left-2 top-2 z-10 inline-flex items-center gap-1 rounded-full bg-black/75 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-[#f2c94c]"
+      title={`JavDB 评分 ${v.javdbRating.toFixed(2)} / 5${v.javdbRatingCount > 0 ? `（${v.javdbRatingCount} 人评价）` : ""}`}
+    >
+      <span aria-hidden="true">★</span>
+      <span className="tabular-nums">{v.javdbRating.toFixed(2)}</span>
+    </span>
   );
 }
 
@@ -150,6 +163,7 @@ export function VideoGrid({
               <AspectRatio ratio={POSTER_RATIO}>
                 <div className="relative size-full">
                   <Thumb v={item.video} />
+                  <RatingBadge v={item.video} />
                   <StatusBadges v={item.video} />
                   <OverlayMeta v={item.video} />
                 </div>
@@ -298,6 +312,7 @@ export function VideoList({
               <div className="flex min-w-0 items-center gap-2 p-2">
                 <span className="relative aspect-video w-32 shrink-0 overflow-hidden rounded-[7px] bg-[#101013]">
                   <Thumb v={v} />
+                  {collection ? null : <RatingBadge v={v} />}
                   <StatusBadges v={v} />
                 </span>
                 <div className="flex min-w-0 flex-1 flex-col">

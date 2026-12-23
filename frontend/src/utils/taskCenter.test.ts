@@ -7,7 +7,9 @@ import {
   EMPTY_TASK_FILTERS,
   groupTasksByVideo,
   TASK_TYPE_ORDER,
+  taskCanCancel,
   taskCanRetry,
+  taskCurrentText,
   taskFilterCount,
   taskDisplayStatus,
   taskProgressPercent,
@@ -57,6 +59,7 @@ describe("taskDisplayStatus", () => {
   it.each([
     [{ state: "queued" }, "queued"],
     [{ state: "running" }, "running"],
+    [{ state: "waiting" }, "waiting"],
     [{ state: "paused" }, "paused"],
     [{ state: "cancelling" }, "cancelling"],
     [{ state: "finished", outcome: "succeeded" }, "succeeded"],
@@ -82,6 +85,19 @@ describe("taskCanRetry", () => {
     [{ state: "finished", outcome: "cancelled" }, true],
   ] as const)("maps %o to %s", (overrides, expected) => {
     expect(taskCanRetry(makeTask(overrides))).toBe(expected);
+  });
+});
+
+describe("waiting JavDB tasks", () => {
+  it("can still be cancelled while parked on the browser extension", () => {
+    expect(taskCanCancel(makeTask({ state: "waiting" }))).toBe(true);
+    expect(taskCanCancel(makeTask({ state: "finished", outcome: "succeeded" }))).toBe(false);
+  });
+
+  it("explains that the task is waiting for external collection", () => {
+    expect(taskCurrentText(makeTask({ state: "waiting" }))).toBe(
+      "等待浏览器扩展完成外部抓取",
+    );
   });
 });
 

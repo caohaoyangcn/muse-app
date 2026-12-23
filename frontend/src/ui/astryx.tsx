@@ -44,6 +44,7 @@ export { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/Segme
 export { Skeleton } from "@astryxdesign/core/Skeleton";
 export { Slider } from "@astryxdesign/core/Slider";
 export { Spinner } from "@astryxdesign/core/Spinner";
+export { Switch } from "@astryxdesign/core/Switch";
 export { Tab, TabList } from "@astryxdesign/core/TabList";
 export { Text } from "@astryxdesign/core/Text";
 export { TextArea } from "@astryxdesign/core/TextArea";

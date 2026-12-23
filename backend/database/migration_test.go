@@ -1482,3 +1482,104 @@ func TestV35RemovesRetiredHighlightTasks(t *testing.T) {
 		}
 	}
 }
+
+// TestV36PreservesTaskHistoryAndAllowsWaiting upgrades a v35 task kernel that
+// only knows queued/running/terminal states. Rebuilding the two tables must
+// retain every history row, recreate the dropped indexes, and accept the new
+// waiting state for both tasks and attempts.
+func TestV36PreservesTaskHistoryAndAllowsWaiting(t *testing.T) {
+	db := openMigrated(t)
+	if _, err := db.Exec(schemaV1); err != nil {
+		t.Fatalf("create base schema: %v", err)
+	}
+	if _, err := db.Exec(schemaV32); err != nil {
+		t.Fatalf("create v32 task schema: %v", err)
+	}
+	taskResult, err := db.Exec(`
+		INSERT INTO tasks (type, title, state, dedupe_key, created_at, updated_at)
+		VALUES ('title_translation', '翻译片名', 'queued', 'title:42', 11, 12)`)
+	if err != nil {
+		t.Fatalf("insert v35 task: %v", err)
+	}
+	taskID, err := taskResult.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	attemptResult, err := db.Exec(`
+		INSERT INTO task_attempts (task_id, number, state, started_at)
+		VALUES (?, 1, 'running', 13)`, taskID)
+	if err != nil {
+		t.Fatalf("insert v35 attempt: %v", err)
+	}
+	attemptID, err := attemptResult.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO task_work_items (task_id, attempt_id, item_key, created_at, updated_at)
+		VALUES (?, ?, 'translate-1', 14, 14)`, taskID, attemptID); err != nil {
+		t.Fatalf("insert v35 work item: %v", err)
+	}
+	if _, err := db.Exec(`PRAGMA user_version = 35`); err != nil {
+		t.Fatalf("rewind to v35: %v", err)
+	}
+
+	res, err := Migrate(db)
+	if err != nil {
+		t.Fatalf("migrate v35 -> v36: %v", err)
+	}
+	if res.SchemaVersion != 36 {
+		t.Fatalf("schema version = %d, want 36", res.SchemaVersion)
+	}
+
+	var title, state, dedupe string
+	if err := db.QueryRow(`SELECT title, state, dedupe_key FROM tasks WHERE id=?`, taskID).
+		Scan(&title, &state, &dedupe); err != nil {
+		t.Fatalf("read migrated task: %v", err)
+	}
+	if title != "翻译片名" || state != "queued" || dedupe != "title:42" {
+		t.Fatalf("migrated task = title:%q state:%q dedupe:%q", title, state, dedupe)
+	}
+	var attemptState, itemKey string
+	if err := db.QueryRow(`SELECT state FROM task_attempts WHERE id=?`, attemptID).Scan(&attemptState); err != nil {
+		t.Fatalf("read migrated attempt: %v", err)
+	}
+	if attemptState != "running" {
+		t.Fatalf("migrated attempt state = %q, want running", attemptState)
+	}
+	if err := db.QueryRow(`SELECT item_key FROM task_work_items WHERE task_id=?`, taskID).Scan(&itemKey); err != nil {
+		t.Fatalf("read migrated work item: %v", err)
+	}
+	if itemKey != "translate-1" {
+		t.Fatalf("migrated work item = %q, want translate-1", itemKey)
+	}
+
+	for _, index := range []string{
+		"idx_tasks_queue", "idx_tasks_video", "idx_tasks_state",
+		"idx_tasks_updated", "idx_tasks_batch", "idx_tasks_dedupe", "idx_task_attempts_task",
+	} {
+		var count int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name=?`, index).Scan(&count); err != nil {
+			t.Fatalf("check index %s: %v", index, err)
+		}
+		if count != 1 {
+			t.Errorf("index %s count = %d, want 1", index, count)
+		}
+	}
+
+	waitingTask, err := db.Exec(`
+		INSERT INTO tasks (type, title, state, created_at, updated_at)
+		VALUES ('javdb_sync', '等待扩展', 'waiting', 20, 20)`)
+	if err != nil {
+		t.Fatalf("insert waiting task: %v", err)
+	}
+	waitingTaskID, err := waitingTask.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO task_attempts (task_id, number, state, started_at, finished_at)
+		VALUES (?, 1, 'waiting', 20, 21)`, waitingTaskID); err != nil {
+		t.Fatalf("insert waiting attempt: %v", err)
+	}
+}

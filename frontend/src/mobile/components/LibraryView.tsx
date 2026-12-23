@@ -3,7 +3,7 @@ import { Shuffle } from "lucide-react";
 
 import type { SortDir, SortKey, Video, ViewMode } from "../../types";
 import { collectDiskOptions } from "../../utils/diskFilter";
-import { compareLastOpened } from "../../utils/sortVideos";
+import { compareJavDBRating, compareLastOpened } from "../../utils/sortVideos";
 import { groupVideos, type LibraryItem } from "../../utils/collections";
 import { client } from "../../services/web";
 import { useLiveQuery } from "../../hooks/useLiveQuery";
@@ -102,6 +102,7 @@ export function LibraryView({
     const copy = [...baseVideos];
     const dir = sortDir === "asc" ? 1 : -1;
     copy.sort((a, b) => {
+      if (sortKey === "javdbRating") return compareJavDBRating(a, b, sortDir);
       if (sortKey === "lastOpenedAt") return compareLastOpened(a, b, sortDir);
       let cmp: number;
       switch (sortKey) {

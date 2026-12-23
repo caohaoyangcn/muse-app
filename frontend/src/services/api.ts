@@ -60,6 +60,13 @@ import {
   StopServer,
   VideoJav,
   VideoJavTask,
+  JavDBSnapshot as JavDBSnapshotBinding,
+  GetJavDBExtensionInfo,
+  GetJavDBSettings,
+  SetJavDBSettings,
+  RotateJavDBPairingToken,
+  SyncJavDB,
+  SyncVideoJavDB,
   ListJavTaskOverviews,
   ListActors,
   ListTrash as ListTrashBinding,
@@ -116,6 +123,9 @@ import type {
   Video,
   WatchedDir,
   JavDetail,
+  JavDBSnapshot,
+  JavDBSettings,
+  JavDBExtensionInfo,
   JavTask,
   JavTaskOverview,
   JavBusCookieStatus,
@@ -269,7 +279,16 @@ export const discardVideoHighlightPreview = (previewPath: string): Promise<void>
 
 export const videoJav = (id: number): Promise<JavDetail> => VideoJav(id);
 export const videoJavTask = (id: number): Promise<JavTask> => VideoJavTask(id);
+export const javdbSnapshot = (id: number): Promise<JavDBSnapshot | null> =>
+  JavDBSnapshotBinding(id) as Promise<JavDBSnapshot | null>;
 export const listJavTaskOverviews = (): Promise<JavTaskOverview[]> => ListJavTaskOverviews();
+
+export const getJavDBExtensionInfo = (): Promise<JavDBExtensionInfo> => GetJavDBExtensionInfo();
+export const getJavDBSettings = (): Promise<JavDBSettings> => GetJavDBSettings();
+export const setJavDBSettings = (value: JavDBSettings): Promise<void> => SetJavDBSettings(value);
+export const rotateJavDBPairingToken = (): Promise<string> => RotateJavDBPairingToken();
+export const syncJavDB = (): Promise<number> => SyncJavDB();
+export const syncVideoJavDB = (id: number): Promise<void> => SyncVideoJavDB(id);
 
 /** 演员索引：刮削结果中聚合出的演员及其出演影片数。 */
 export const listActors = (): Promise<ActorSummary[]> => ListActors();

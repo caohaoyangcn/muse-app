@@ -26,7 +26,7 @@ body {
 }
 
 main {
-  max-width: 640px;
+  max-width: 720px;
   margin: 0 auto;
 }
 
@@ -79,7 +79,10 @@ label.field > span {
   color: var(--muted);
 }
 
-input[type="number"] {
+input[type="number"],
+input[type="text"],
+input[type="password"],
+select {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 7px;
@@ -88,13 +91,57 @@ input[type="number"] {
   font: inherit;
 }
 
-input[type="number"]:focus-visible {
+input[type="number"]:focus-visible,
+input[type="text"]:focus-visible,
+input[type="password"]:focus-visible,
+select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
 input[aria-invalid="true"] {
   border-color: var(--danger);
+}
+
+.fields {
+  margin-bottom: 12px;
+}
+
+label.field:not(.narrow) {
+  margin-bottom: 12px;
+}
+
+.status-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 14px;
+  padding: 9px 11px;
+  border: 1px solid rgba(122, 217, 162, 0.35);
+  border-radius: 8px;
+  background: rgba(122, 217, 162, 0.07);
+  color: var(--ok);
+  font-size: 13px;
+}
+
+.status-row .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: 0 0 auto;
+}
+
+.status-row.off {
+  border-color: var(--border);
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--muted);
+}
+
+.status-row.warn {
+  border-color: rgba(224, 182, 79, 0.35);
+  background: rgba(224, 182, 79, 0.07);
+  color: var(--accent);
 }
 
 .row {

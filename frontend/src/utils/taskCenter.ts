@@ -5,11 +5,13 @@ import { videoDisplayName } from "./videoName";
 export type TaskTypeKey =
   | "scrape"
   | "title_translation"
-  | "actor_fill";
+  | "actor_fill"
+  | "javdb_sync";
 
 export type TaskStatusKey =
   | "queued"
   | "running"
+  | "waiting"
   | "paused"
   | "cancelling"
   | "succeeded"
@@ -41,7 +43,7 @@ export const EMPTY_TASK_FILTERS: TaskCenterFilters = {
 type TaskTypeMeta = {
   label: string;
   taskName: string;
-  icon: "link" | "tag" | "users" | "hash" | "folder" | "sparkles" | "list";
+  icon: "link" | "tag" | "users" | "hash" | "folder" | "sparkles" | "list" | "star";
   color: string;
   background: string;
   border: string;
@@ -52,6 +54,7 @@ export const TASK_TYPE_ORDER: TaskTypeKey[] = [
   "scrape",
   "title_translation",
   "actor_fill",
+  "javdb_sync",
 ];
 
 export const TASK_TYPE_META: Record<TaskTypeKey, TaskTypeMeta> = {
@@ -82,11 +85,21 @@ export const TASK_TYPE_META: Record<TaskTypeKey, TaskTypeMeta> = {
     border: "rgba(122, 217, 162, 0.24)",
     steps: ["读取演员名", "查询演员资料", "保存头像与档案"],
   },
+  javdb_sync: {
+    label: "JavDB",
+    taskName: "JavDB 评分与热评",
+    icon: "star",
+    color: "#e0b64f",
+    background: "rgba(224, 182, 79, 0.12)",
+    border: "rgba(224, 182, 79, 0.26)",
+    steps: ["等待扩展读取 JavDB", "筛除无关评论", "保存评分与热评"],
+  },
 };
 
 export const TASK_STATUS_ORDER: TaskStatusKey[] = [
   "queued",
   "running",
+  "waiting",
   "paused",
   "cancelling",
   "succeeded",
@@ -103,6 +116,7 @@ export const TASK_STATUS_META: Record<
 > = {
   queued: { label: "排队中", variant: "neutral", color: "#9b9ba5" },
   running: { label: "运行中", variant: "purple", color: "#a897ff" },
+  waiting: { label: "等待浏览器扩展", variant: "warning", color: "#e0b64f" },
   paused: { label: "已暂停", variant: "warning", color: "#e0b64f" },
   cancelling: { label: "取消中", variant: "warning", color: "#e0b64f" },
   succeeded: { label: "已完成", variant: "success", color: "#7ad9a2" },
@@ -153,6 +167,7 @@ export function taskDisplayStatus(task: TaskRecord): TaskStatusKey {
   switch (task.state) {
     case "queued":
     case "running":
+    case "waiting":
     case "paused":
     case "cancelling":
       return task.state;
@@ -174,7 +189,7 @@ export function taskCanResume(task: TaskRecord): boolean {
 }
 
 export function taskCanCancel(task: TaskRecord): boolean {
-  return task.state === "queued" || task.state === "running" || task.state === "paused";
+  return task.state === "queued" || task.state === "running" || task.state === "waiting" || task.state === "paused";
 }
 
 export function taskCanRetry(task: TaskRecord): boolean {
@@ -211,6 +226,7 @@ export function taskCurrentText(task: TaskRecord): string {
     if (task.nextAttemptAt) return "等待重试时间到达";
     return "等待执行器调度";
   }
+  if (task.state === "waiting") return "等待浏览器扩展完成外部抓取";
   if (task.state === "paused") return "已暂停，等待继续";
   if (task.state === "cancelling") return "正在等待执行器安全停止";
   if (task.state === "finished") {

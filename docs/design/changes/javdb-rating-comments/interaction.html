@@ -1,0 +1,3576 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>JavDB 评分与热评 · 本地 UI 稿</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        --bg: #17171b;
+        --panel: #1d1d23;
+        --panel-2: #232329;
+        --card: #26262d;
+        --border: #32323a;
+        --text: #e9e9ec;
+        --muted: #9b9ba5;
+        --faint: #75757f;
+        --accent: #7c5cff;
+        --accent-hover: #8f74ff;
+        --accent-text: #b3a2ff;
+        --accent-bg: #2a2642;
+        --danger: #e5534b;
+        --success: #7ad9a2;
+        --warning: #e0b64f;
+        --media: #111114;
+        --radius: 10px;
+        --review-bg: #0f0f13;
+        --review-border: #292932;
+        --font: "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background: var(--review-bg);
+        color: var(--text);
+        font-family: var(--font);
+        font-size: 13px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+
+      button {
+        cursor: pointer;
+      }
+
+      .icon {
+        display: inline-flex;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .icon svg {
+        display: block;
+      }
+
+      .truncate {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      /* ---------- Review chrome ---------- */
+
+      .review-bar {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px 24px;
+        padding: 12px 24px;
+        border-bottom: 1px solid var(--review-border);
+        background: rgba(15, 15, 19, 0.95);
+        backdrop-filter: blur(14px);
+      }
+
+      .review-title {
+        display: flex;
+        flex: 1 1 300px;
+        align-items: center;
+        gap: 11px;
+        min-width: 280px;
+      }
+
+      .review-mark {
+        display: grid;
+        width: 30px;
+        height: 30px;
+        place-items: center;
+        border: 1px solid rgba(124, 92, 255, 0.42);
+        border-radius: 9px;
+        background: rgba(124, 92, 255, 0.14);
+        color: var(--accent-text);
+      }
+
+      .review-title h1 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 1.35;
+      }
+
+      .review-title p {
+        margin: 1px 0 0;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.4;
+      }
+
+      .review-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 16px;
+      }
+
+      .control-group {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .control-label {
+        color: var(--faint);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .segmented {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 2px;
+        padding: 3px;
+        border: 1px solid var(--review-border);
+        border-radius: 9px;
+        background: #15151a;
+      }
+
+      .segmented button {
+        height: 27px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 11px;
+        white-space: nowrap;
+        transition: background 0.15s ease, color 0.15s ease;
+      }
+
+      .segmented button:hover {
+        color: var(--text);
+      }
+
+      .segmented button[aria-pressed="true"] {
+        background: var(--accent-bg);
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .segmented button:focus-visible,
+      .zoom-btn:focus-visible {
+        outline: 2px solid var(--accent-text);
+        outline-offset: 2px;
+      }
+
+      .review-main {
+        width: min(1520px, calc(100% - 32px));
+        margin: 0 auto;
+        padding: 20px 0 36px;
+      }
+
+      .stage-card {
+        overflow: hidden;
+        border: 1px solid var(--review-border);
+        border-radius: 14px;
+        background: #131318;
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.38);
+      }
+
+      .stage-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px 16px;
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--review-border);
+        background: #17171c;
+      }
+
+      .stage-head h2 {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .stage-head p {
+        margin: 2px 0 0;
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .stage-meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .scenario-pill,
+      .zoom-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 24px;
+        padding: 0 9px;
+        border: 1px solid var(--review-border);
+        border-radius: 999px;
+        background: #1d1d23;
+        color: var(--muted);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .scenario-pill .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--accent);
+      }
+
+      .zoom-btn {
+        height: 24px;
+        padding: 0 9px;
+        border: 1px solid var(--review-border);
+        border-radius: 999px;
+        background: #1d1d23;
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .zoom-btn:hover {
+        color: var(--text);
+        border-color: #42424d;
+      }
+
+      .stage-scroll {
+        display: flex;
+        justify-content: center;
+        padding: 22px;
+        overflow: auto;
+        background:
+          radial-gradient(circle at 50% 0%, rgba(124, 92, 255, 0.07), transparent 45%),
+          #101014;
+      }
+
+      .stage-fit {
+        position: relative;
+        flex: 0 0 auto;
+      }
+
+      .app-frame {
+        position: absolute;
+        top: 0;
+        left: 0;
+        overflow: hidden;
+        border: 1px solid #3a3a44;
+        border-radius: 13px;
+        background: var(--bg);
+        box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
+        transform-origin: top left;
+      }
+
+      .review-notes {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+        margin-top: 16px;
+      }
+
+      .note-card {
+        padding: 14px 16px;
+        border: 1px solid var(--review-border);
+        border-radius: 12px;
+        background: #141419;
+      }
+
+      .note-card h3 {
+        margin: 0 0 6px;
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .note-card p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 11.5px;
+        line-height: 1.65;
+      }
+
+      .note-card code {
+        padding: 1px 4px;
+        border-radius: 4px;
+        background: #222229;
+        color: var(--text);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 10.5px;
+      }
+
+      .unchanged-note {
+        margin-top: 12px;
+        padding: 11px 14px;
+        border: 1px dashed #33333d;
+        border-radius: 10px;
+        color: var(--muted);
+        font-size: 11.5px;
+        line-height: 1.65;
+      }
+
+      .unchanged-note strong {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      /* ---------- Shared app chrome ---------- */
+
+      .desktop-app {
+        display: flex;
+        width: 100%;
+        height: 100%;
+        flex-direction: column;
+        background: var(--bg);
+      }
+
+      .app-topbar {
+        display: flex;
+        height: 56px;
+        flex: 0 0 56px;
+        align-items: center;
+        gap: 12px;
+        padding: 0 20px;
+        border-bottom: 1px solid var(--border);
+        background: var(--panel);
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .brand-mark {
+        display: grid;
+        width: 26px;
+        height: 26px;
+        place-items: center;
+        border-radius: 8px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1;
+      }
+
+      .brand-name {
+        font-size: 16px;
+        font-weight: 600;
+        line-height: 26px;
+        white-space: nowrap;
+      }
+
+      .icon-btn {
+        display: inline-grid;
+        width: 32px;
+        height: 32px;
+        flex: 0 0 32px;
+        place-items: center;
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--muted);
+      }
+
+      .icon-btn:hover {
+        background: var(--panel-2);
+        color: var(--text);
+      }
+
+      .add-btn {
+        display: inline-flex;
+        height: 32px;
+        align-items: center;
+        gap: 6px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: var(--radius);
+        background: var(--accent);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .topbar-spacer {
+        flex: 1;
+      }
+
+      .server-pill {
+        display: inline-flex;
+        height: 34px;
+        align-items: center;
+        gap: 8px;
+        padding: 0 14px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--panel-2);
+        color: var(--text);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      .server-pill .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--success);
+      }
+
+      .app-body {
+        display: flex;
+        min-height: 0;
+        flex: 1;
+      }
+
+      .app-sidebar {
+        display: flex;
+        width: 240px;
+        flex: 0 0 240px;
+        min-height: 0;
+        flex-direction: column;
+        padding: 12px 10px;
+        border-right: 1px solid var(--border);
+        background: var(--panel);
+      }
+
+      .side-section {
+        margin: 14px 8px 4px;
+        color: var(--faint);
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.02em;
+      }
+
+      .side-section:first-child {
+        margin-top: 0;
+      }
+
+      .side-row {
+        display: flex;
+        height: 32px;
+        align-items: center;
+        gap: 8px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 13px;
+        text-align: left;
+      }
+
+      .side-row.active {
+        background: var(--accent-bg);
+        color: var(--text);
+      }
+
+      .side-row .count {
+        margin-left: auto;
+        color: var(--faint);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .sidebar-foot {
+        margin-top: auto;
+        padding: 10px 8px 2px;
+        border-top: 1px solid var(--border);
+        color: var(--faint);
+        font-size: 11px;
+      }
+
+      .main-area {
+        min-width: 0;
+        flex: 1;
+        padding: 16px 20px;
+      }
+
+      /* ---------- Library ---------- */
+
+      .lib-toolbar {
+        position: relative;
+        z-index: 12;
+        display: flex;
+        height: 48px;
+        align-items: center;
+        gap: 8px;
+        margin: -16px -20px 12px;
+        padding: 0 20px;
+        border-bottom: 1px solid var(--border);
+        background: var(--bg);
+      }
+
+      .lib-title {
+        margin: 0;
+        flex: 0 0 auto;
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 24px;
+      }
+
+      .lib-count {
+        flex: 0 0 auto;
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .search-box {
+        display: flex;
+        height: 32px;
+        min-width: 130px;
+        max-width: 240px;
+        flex: 1;
+        align-items: center;
+        gap: 8px;
+        margin-left: 8px;
+        padding: 0 10px;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        background: var(--panel-2);
+        color: var(--faint);
+        font-size: 12px;
+      }
+
+      .tb-btn {
+        display: inline-flex;
+        height: 32px;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 6px;
+        padding: 0 10px;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        background: var(--panel);
+        color: var(--text);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      .tb-btn:hover {
+        background: var(--panel-2);
+      }
+
+      .tb-btn.active {
+        border-color: rgba(124, 92, 255, 0.55);
+        background: var(--panel-2);
+      }
+
+      .tb-btn.accent-outline {
+        border-color: rgba(124, 92, 255, 0.55);
+      }
+
+      .view-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 2px;
+        border-radius: 7px;
+        background: var(--panel-2);
+      }
+
+      .view-toggle button {
+        display: inline-flex;
+        height: 26px;
+        align-items: center;
+        gap: 5px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .view-toggle button[aria-pressed="true"] {
+        background: var(--card);
+        color: var(--text);
+      }
+
+      .toolbar-right {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-left: auto;
+      }
+
+      .sort-wrap {
+        position: relative;
+      }
+
+      .sort-menu {
+        position: absolute;
+        top: 38px;
+        left: 0;
+        z-index: 30;
+        width: 184px;
+        padding: 4px;
+        border: 1px solid #3b3b46;
+        border-radius: 10px;
+        background: var(--panel);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      }
+
+      .sort-item {
+        display: flex;
+        height: 30px;
+        align-items: center;
+        gap: 8px;
+        padding: 0 8px;
+        border-radius: 6px;
+        color: var(--text);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      .sort-item:hover {
+        background: var(--panel-2);
+      }
+
+      .sort-item.active {
+        background: var(--accent-bg);
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .sort-item .arrow {
+        margin-left: auto;
+        color: var(--accent-text);
+      }
+
+      .sort-divider {
+        height: 1px;
+        margin: 4px 2px;
+        background: var(--border);
+      }
+
+      .video-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 14px 16px;
+      }
+
+      .video-card {
+        overflow: hidden;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: #1f1f26;
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+      }
+
+      .video-card:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+      }
+
+      .cover {
+        position: relative;
+        overflow: hidden;
+        background: #202027;
+      }
+
+      .video-card .cover {
+        aspect-ratio: 16 / 9;
+      }
+
+      .cover::after {
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(circle at 63% 42%, rgba(255, 255, 255, 0.16) 0, rgba(255, 255, 255, 0.05) 23%, transparent 45%);
+        content: "";
+        pointer-events: none;
+      }
+
+      .cover-olive {
+        background: linear-gradient(135deg, #3f4634 0%, #5d6748 48%, #343b2c 100%);
+      }
+
+      .cover-purple {
+        background: linear-gradient(135deg, #2d2d4f 0%, #514b7b 50%, #2b2b47 100%);
+      }
+
+      .cover-blue {
+        background: linear-gradient(135deg, #24354f 0%, #395477 52%, #232e45 100%);
+      }
+
+      .cover-green {
+        background: linear-gradient(135deg, #24432f 0%, #3e6849 50%, #213a2a 100%);
+      }
+
+      .cover-dark {
+        background: #18181d;
+      }
+
+      .cover-scene {
+        position: absolute;
+        bottom: 22px;
+        left: 12px;
+        z-index: 1;
+        color: #fff;
+        font-size: 21px;
+        font-weight: 700;
+        letter-spacing: 0.4px;
+        line-height: 1;
+        text-shadow: 0 1px 5px rgba(0, 0, 0, 0.45);
+      }
+
+      .cover-studio {
+        position: absolute;
+        bottom: 11px;
+        left: 12px;
+        z-index: 1;
+        color: rgba(255, 255, 255, 0.6);
+        font-size: 7px;
+        letter-spacing: 1.8px;
+        text-transform: uppercase;
+      }
+
+      .rating-badge {
+        position: absolute;
+        top: 8px;
+        left: 8px;
+        z-index: 3;
+        display: inline-flex;
+        height: 20px;
+        align-items: center;
+        gap: 4px;
+        padding: 0 7px;
+        border: 1px solid rgba(255, 255, 255, 0.13);
+        border-radius: 5px;
+        background: rgba(17, 17, 20, 0.82);
+        color: #fff;
+        font-size: 11px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        line-height: 1;
+        backdrop-filter: blur(5px);
+      }
+
+      .duration-badge {
+        position: absolute;
+        right: 8px;
+        bottom: 6px;
+        z-index: 2;
+        display: inline-flex;
+        height: 18px;
+        align-items: center;
+        padding: 0 6px;
+        border-radius: 4px;
+        background: rgba(0, 0, 0, 0.72);
+        color: #fff;
+        font-size: 10px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .collection-badge,
+      .missing-badge {
+        position: absolute;
+        top: 8px;
+        left: 8px;
+        z-index: 3;
+        display: inline-flex;
+        height: 20px;
+        align-items: center;
+        padding: 0 7px;
+        border-radius: 5px;
+        color: #fff;
+        font-size: 10px;
+        font-weight: 600;
+      }
+
+      .collection-badge {
+        background: var(--accent);
+      }
+
+      .missing-badge {
+        background: var(--danger);
+      }
+
+      .card-body {
+        padding: 9px 12px 10px;
+      }
+
+      .card-title {
+        overflow: hidden;
+        color: var(--text);
+        font-size: 13px;
+        line-height: 20px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .card-sub {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 2px;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 16px;
+      }
+
+      .like {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        margin-left: auto;
+        flex: 0 0 auto;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .missing-icon {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        translate: -50% -50%;
+        color: var(--danger);
+        opacity: 0.8;
+      }
+
+      .lib-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .list-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 8px 12px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: #1f1f26;
+      }
+
+      .list-thumb {
+        position: relative;
+        width: 118px;
+        height: 66px;
+        flex: 0 0 118px;
+        border-radius: 7px;
+      }
+
+      .list-thumb .thumb-scene {
+        position: absolute;
+        bottom: 6px;
+        left: 8px;
+        z-index: 1;
+        color: #fff;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 0.4px;
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+      }
+
+      .list-thumb .rating-badge {
+        top: 6px;
+        left: 6px;
+        height: 18px;
+        padding: 0 5px;
+        font-size: 10px;
+      }
+
+      .list-body {
+        min-width: 0;
+        flex: 1;
+      }
+
+      .list-title {
+        overflow: hidden;
+        color: var(--text);
+        font-size: 14px;
+        line-height: 22px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .list-title .collection-inline {
+        display: inline-flex;
+        height: 18px;
+        align-items: center;
+        margin-left: 8px;
+        padding: 0 6px;
+        border-radius: 4px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 10px;
+        vertical-align: 1px;
+      }
+
+      .list-meta {
+        margin-top: 2px;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 16px;
+      }
+
+      .list-meta .rating-inline {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        margin-right: 7px;
+        color: var(--warning);
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .list-like {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex: 0 0 auto;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .lib-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: 12px;
+        color: var(--faint);
+        font-size: 11px;
+      }
+
+      .lib-footer .center {
+        color: var(--muted);
+      }
+
+      /* ---------- Detail ---------- */
+
+      .detail-main {
+        min-width: 0;
+        flex: 1;
+        padding: 14px 20px 18px;
+      }
+
+      .detail-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        padding-bottom: 12px;
+      }
+
+      .code-pill {
+        display: inline-flex;
+        height: 20px;
+        align-items: center;
+        padding: 0 7px;
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        background: var(--panel-2);
+        color: var(--muted);
+        font-size: 10px;
+      }
+
+      .detail-title {
+        margin: 5px 0 0;
+        font-size: 21px;
+        font-weight: 600;
+        line-height: 1.3;
+      }
+
+      .detail-sub {
+        margin: 4px 0 0;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .detail-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding-top: 4px;
+      }
+
+      .btn {
+        display: inline-flex;
+        height: 32px;
+        align-items: center;
+        gap: 6px;
+        padding: 0 12px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--panel-2);
+        color: var(--text);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      .btn:hover {
+        background: #2a2a32;
+      }
+
+      .btn.primary {
+        border-color: transparent;
+        background: var(--accent);
+        color: #fff;
+        font-weight: 600;
+      }
+
+      .btn.primary:hover {
+        background: var(--accent-hover);
+      }
+
+      .btn.ghost {
+        border-color: transparent;
+        background: transparent;
+        color: var(--muted);
+      }
+
+      .btn.ghost:hover {
+        background: var(--panel-2);
+        color: var(--text);
+      }
+
+      .btn.small {
+        height: 26px;
+        padding: 0 9px;
+        font-size: 11px;
+      }
+
+      .detail-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 372px;
+        gap: 24px;
+        align-items: start;
+      }
+
+      .detail-left,
+      .detail-right {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .media-well {
+        position: relative;
+        overflow: hidden;
+        width: 100%;
+        height: 330px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--media);
+      }
+
+      .media-well .cover {
+        width: 100%;
+        height: 100%;
+      }
+
+      .media-well .cover-scene {
+        bottom: 58px;
+        left: 30px;
+        font-size: 44px;
+        letter-spacing: 1px;
+      }
+
+      .media-well .cover-studio {
+        bottom: 38px;
+        left: 32px;
+        font-size: 11px;
+        letter-spacing: 4px;
+      }
+
+      .media-caption {
+        margin: -4px 0 0;
+        color: var(--faint);
+        font-size: 11px;
+        text-align: center;
+      }
+
+      .fact-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+
+      .fact-card {
+        min-height: 82px;
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--panel);
+      }
+
+      .fact-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 8px;
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .fact-head .count {
+        color: var(--faint);
+        font-size: 10px;
+      }
+
+      .pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .pill {
+        display: inline-flex;
+        height: 24px;
+        align-items: center;
+        padding: 0 10px;
+        border-radius: 999px;
+        background: var(--panel-2);
+        color: var(--text);
+        font-size: 11px;
+      }
+
+      .section-label {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 8px;
+      }
+
+      .section-label h3 {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .section-label .sub {
+        margin-left: 8px;
+        color: var(--faint);
+        font-size: 11px;
+        font-weight: 400;
+      }
+
+      .highlights {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      .highlight-card {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        background: var(--panel);
+      }
+
+      .highlight-thumb {
+        position: relative;
+        width: 76px;
+        height: 44px;
+        flex: 0 0 76px;
+        overflow: hidden;
+        border-radius: 6px;
+      }
+
+      .highlight-thumb .cover-scene {
+        bottom: 7px;
+        left: 7px;
+        font-size: 9px;
+      }
+
+      .highlight-meta {
+        min-width: 0;
+      }
+
+      .highlight-meta strong {
+        display: block;
+        font-size: 11px;
+        font-weight: 600;
+      }
+
+      .highlight-meta span {
+        display: block;
+        color: var(--faint);
+        font-size: 10px;
+      }
+
+      .panel-card {
+        padding: 11px 13px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--panel);
+      }
+
+      .status-line {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 9px 11px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--panel);
+      }
+
+      .status-dot {
+        width: 7px;
+        height: 7px;
+        flex: 0 0 7px;
+        margin-top: 5px;
+        border-radius: 50%;
+        background: var(--success);
+      }
+
+      .status-dot.warn {
+        background: var(--warning);
+      }
+
+      .status-dot.bad {
+        background: var(--danger);
+      }
+
+      .status-dot.muted {
+        background: var(--faint);
+      }
+
+      .status-copy {
+        min-width: 0;
+        flex: 1;
+      }
+
+      .status-copy .line1 {
+        color: var(--text);
+        font-size: 11px;
+        line-height: 16px;
+      }
+
+      .status-copy .line2 {
+        margin-top: 1px;
+        color: var(--muted);
+        font-size: 10px;
+        line-height: 15px;
+      }
+
+      .status-badge {
+        display: inline-flex;
+        height: 20px;
+        flex: 0 0 auto;
+        align-items: center;
+        padding: 0 7px;
+        border-radius: 5px;
+        background: rgba(122, 217, 162, 0.14);
+        color: var(--success);
+        font-size: 10px;
+        font-weight: 600;
+      }
+
+      .panel-card h3 {
+        margin: 0 0 8px;
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .meta-row {
+        display: grid;
+        grid-template-columns: 68px minmax(0, 1fr);
+        gap: 8px;
+        padding: 3px 0;
+        font-size: 11.5px;
+        line-height: 17px;
+      }
+
+      .meta-row .label {
+        color: var(--faint);
+      }
+
+      .meta-row .value {
+        min-width: 0;
+        color: var(--text);
+        overflow-wrap: anywhere;
+      }
+
+      .meta-row .value.muted {
+        color: var(--muted);
+      }
+
+      .meta-row.rating-row {
+        margin-top: 6px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .rating-value {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        color: var(--text);
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .rating-count {
+        color: var(--muted);
+        font-weight: 400;
+      }
+
+      .comments-card {
+        padding-bottom: 4px;
+      }
+
+      .comments-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 4px;
+      }
+
+      .comments-title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .comments-title h3 {
+        margin: 0;
+      }
+
+      .tiny-badge {
+        display: inline-flex;
+        height: 18px;
+        align-items: center;
+        padding: 0 6px;
+        border-radius: 4px;
+        background: var(--panel-2);
+        color: var(--muted);
+        font-size: 10px;
+        white-space: nowrap;
+      }
+
+      .tiny-badge.good {
+        background: rgba(122, 217, 162, 0.13);
+        color: var(--success);
+      }
+
+      .tiny-badge.warn {
+        background: rgba(224, 182, 79, 0.14);
+        color: var(--warning);
+      }
+
+      .comments-tools {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--faint);
+        font-size: 10px;
+        white-space: nowrap;
+      }
+
+      .refresh-btn {
+        display: inline-grid;
+        width: 24px;
+        height: 24px;
+        place-items: center;
+        padding: 0;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+      }
+
+      .refresh-btn:hover {
+        background: var(--panel-2);
+        color: var(--text);
+      }
+
+      .comment-item {
+        padding: 8px 0 9px;
+        border-top: 1px solid var(--border);
+      }
+
+      .comment-text {
+        margin: 0;
+        color: var(--text);
+        font-size: 12px;
+        line-height: 1.62;
+        overflow-wrap: anywhere;
+      }
+
+      .comment-text.clamped {
+        display: -webkit-box;
+        overflow: hidden;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+      }
+
+      .comment-more {
+        margin-top: 3px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--accent-text);
+        font-size: 11px;
+      }
+
+      .comment-meta {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        margin-top: 5px;
+        color: var(--faint);
+        font-size: 10px;
+      }
+
+      .comment-meta .author {
+        color: var(--muted);
+      }
+
+      .comment-meta .useful {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+      }
+
+      .comment-meta .date {
+        margin-left: auto;
+      }
+
+      .state-box {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 5px;
+        padding: 18px 10px 16px;
+        color: var(--muted);
+        text-align: center;
+      }
+
+      .state-icon {
+        display: grid;
+        width: 32px;
+        height: 32px;
+        place-items: center;
+        margin-bottom: 2px;
+        border-radius: 9px;
+        background: var(--panel-2);
+        color: var(--muted);
+      }
+
+      .state-icon.warn {
+        background: rgba(224, 182, 79, 0.13);
+        color: var(--warning);
+      }
+
+      .state-icon.bad {
+        background: rgba(229, 83, 75, 0.13);
+        color: var(--danger);
+      }
+
+      .state-box strong {
+        color: var(--text);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .state-box p {
+        max-width: 280px;
+        margin: 0;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.6;
+      }
+
+      .state-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 6px;
+        margin-top: 4px;
+      }
+
+      /* ---------- Settings ---------- */
+
+      .settings-app {
+        display: flex;
+        width: 100%;
+        height: 100%;
+        flex-direction: column;
+        background: var(--bg);
+      }
+
+      .settings-topbar {
+        display: flex;
+        height: 56px;
+        flex: 0 0 56px;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 24px;
+        border-bottom: 1px solid var(--border);
+        background: var(--panel);
+      }
+
+      .settings-topbar h1 {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 600;
+      }
+
+      .settings-body {
+        display: flex;
+        min-height: 0;
+        flex: 1;
+      }
+
+      .settings-nav {
+        display: flex;
+        width: 240px;
+        flex: 0 0 240px;
+        flex-direction: column;
+        gap: 2px;
+        padding: 12px 10px;
+        border-right: 1px solid var(--border);
+        background: var(--panel);
+      }
+
+      .settings-nav .side-row {
+        height: 34px;
+      }
+
+      .settings-content {
+        min-width: 0;
+        flex: 1;
+        overflow: hidden;
+        padding: 24px 32px;
+      }
+
+      .settings-inner {
+        max-width: 780px;
+      }
+
+      .settings-inner h2 {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 600;
+      }
+
+      .settings-lede {
+        margin: 6px 0 16px;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.65;
+      }
+
+      .settings-card {
+        margin-bottom: 12px;
+        padding: 14px 16px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--panel);
+      }
+
+      .settings-card h3 {
+        margin: 0 0 9px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .settings-card p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.65;
+      }
+
+      .ext-status {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+      }
+
+      .ext-status-copy {
+        min-width: 0;
+        flex: 1;
+      }
+
+      .ext-status-title {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 20px;
+      }
+
+      .ext-status-sub {
+        margin-top: 2px;
+        color: var(--muted);
+        font-size: 11.5px;
+        line-height: 1.55;
+      }
+
+      .ext-status-actions {
+        display: flex;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .progress-track {
+        overflow: hidden;
+        height: 6px;
+        margin-top: 10px;
+        border-radius: 999px;
+        background: var(--panel-2);
+      }
+
+      .progress-fill {
+        height: 100%;
+        width: 25%;
+        border-radius: 999px;
+        background: var(--accent);
+      }
+
+      .toggle-row {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 18px;
+        padding: 9px 0;
+        border-top: 1px solid var(--border);
+      }
+
+      .toggle-row:first-of-type {
+        padding-top: 0;
+        border-top: 0;
+      }
+
+      .toggle-row:last-of-type {
+        padding-bottom: 0;
+      }
+
+      .toggle-copy strong {
+        display: block;
+        color: var(--text);
+        font-size: 12.5px;
+        font-weight: 600;
+      }
+
+      .toggle-copy span {
+        display: block;
+        margin-top: 2px;
+        color: var(--muted);
+        font-size: 11.5px;
+        line-height: 1.55;
+      }
+
+      .toggle-copy a {
+        color: var(--accent-text);
+        text-decoration: none;
+      }
+
+      .switch {
+        position: relative;
+        width: 36px;
+        height: 20px;
+        flex: 0 0 36px;
+        margin-top: 1px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--panel-2);
+      }
+
+      .switch::after {
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--muted);
+        content: "";
+      }
+
+      .switch.on {
+        border-color: transparent;
+        background: var(--accent);
+      }
+
+      .switch.on::after {
+        left: 18px;
+        background: #fff;
+      }
+
+      .privacy-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin-top: 9px;
+      }
+
+      .privacy-item {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        color: var(--muted);
+        font-size: 11.5px;
+        line-height: 1.55;
+      }
+
+      .privacy-item strong {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      /* ---------- Tasks ---------- */
+
+      .tasks-main {
+        min-width: 0;
+        flex: 1;
+        padding: 20px 24px;
+      }
+
+      .tasks-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 12px;
+      }
+
+      .tasks-head h2 {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 600;
+      }
+
+      .tasks-head p {
+        margin: 4px 0 0;
+        color: var(--muted);
+        font-size: 11.5px;
+      }
+
+      .task-summary {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .task-filter-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 12px;
+      }
+
+      .filter-chip {
+        display: inline-flex;
+        height: 26px;
+        align-items: center;
+        gap: 5px;
+        padding: 0 9px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--panel);
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .filter-chip.active {
+        border-color: rgba(124, 92, 255, 0.5);
+        background: var(--accent-bg);
+        color: var(--text);
+      }
+
+      .task-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .task-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 11px 13px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--panel);
+      }
+
+      .task-icon {
+        display: grid;
+        width: 34px;
+        height: 34px;
+        flex: 0 0 34px;
+        place-items: center;
+        border-radius: 9px;
+        background: rgba(224, 182, 79, 0.13);
+        color: var(--warning);
+      }
+
+      .task-main {
+        min-width: 0;
+        flex: 1;
+      }
+
+      .task-topline {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .task-title {
+        overflow: hidden;
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 600;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .task-type {
+        display: inline-flex;
+        height: 18px;
+        align-items: center;
+        padding: 0 6px;
+        border-radius: 4px;
+        background: rgba(224, 182, 79, 0.13);
+        color: var(--warning);
+        font-size: 10px;
+        white-space: nowrap;
+      }
+
+      .task-state {
+        display: inline-flex;
+        height: 20px;
+        align-items: center;
+        gap: 4px;
+        margin-left: auto;
+        padding: 0 7px;
+        border-radius: 5px;
+        font-size: 10px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+
+      .task-state.success {
+        background: rgba(122, 217, 162, 0.13);
+        color: var(--success);
+      }
+
+      .task-state.waiting {
+        background: rgba(155, 155, 165, 0.13);
+        color: var(--muted);
+      }
+
+      .task-state.running {
+        background: rgba(124, 92, 255, 0.18);
+        color: var(--accent-text);
+      }
+
+      .task-state.failed {
+        background: rgba(229, 83, 75, 0.14);
+        color: var(--danger);
+      }
+
+      .task-detail {
+        margin-top: 3px;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.55;
+      }
+
+      .task-detail .warn {
+        color: var(--warning);
+      }
+
+      .task-detail .bad {
+        color: var(--danger);
+      }
+
+      .task-side {
+        display: flex;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .task-time {
+        color: var(--faint);
+        font-size: 10px;
+        white-space: nowrap;
+      }
+
+      /* ---------- Extension options ---------- */
+
+      .ext-app {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        padding: 26px 20px;
+        background: #141417;
+        color: #e8e8ec;
+        font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+      }
+
+      .ext-inner {
+        max-width: 680px;
+        margin: 0 auto;
+      }
+
+      .ext-inner h1 {
+        margin: 0 0 8px;
+        font-size: 20px;
+        font-weight: 600;
+      }
+
+      .ext-lede {
+        margin: 0 0 18px;
+        color: #9a9aa6;
+        font-size: 13px;
+        line-height: 1.65;
+      }
+
+      .ext-section {
+        margin-bottom: 16px;
+        padding: 15px 17px;
+        border: 1px solid #2c2c33;
+        border-radius: 10px;
+        background: #1b1b20;
+      }
+
+      .ext-section h2 {
+        margin: 0 0 9px;
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .ext-section p,
+      .ext-section li {
+        color: #9a9aa6;
+        font-size: 13px;
+        line-height: 1.62;
+      }
+
+      .ext-section p {
+        margin: 0 0 9px;
+      }
+
+      .ext-section p:last-child {
+        margin-bottom: 0;
+      }
+
+      .ext-section ul {
+        margin: 0;
+        padding-left: 20px;
+      }
+
+      .ext-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 9px;
+      }
+
+      .ext-field {
+        display: flex;
+        flex: 1 1 200px;
+        flex-direction: column;
+        gap: 5px;
+        min-width: 0;
+        color: #9a9aa6;
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .ext-input,
+      .ext-select {
+        height: 34px;
+        padding: 0 10px;
+        border: 1px solid #2c2c33;
+        border-radius: 7px;
+        background: #101013;
+        color: #e8e8ec;
+        font-size: 13px;
+        font-weight: 400;
+      }
+
+      .ext-btn {
+        display: inline-flex;
+        height: 34px;
+        align-items: center;
+        gap: 6px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: 7px;
+        background: #e0b64f;
+        color: #1b1508;
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .ext-btn.ghost {
+        border: 1px solid #2c2c33;
+        background: transparent;
+        color: #e8e8ec;
+      }
+
+      .ext-btn:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+
+      .ext-status-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 9px;
+        color: #e8e8ec;
+        font-size: 13px;
+      }
+
+      .ext-status-row .dot {
+        width: 8px;
+        height: 8px;
+        flex: 0 0 8px;
+        border-radius: 50%;
+        background: #7ad9a2;
+      }
+
+      .ext-status-row.warn .dot {
+        background: #e0b64f;
+      }
+
+      .ext-status-row.off .dot {
+        background: #75757f;
+      }
+
+      .ext-hint {
+        color: #7f7f8b !important;
+        font-size: 12px !important;
+      }
+
+      .ext-code {
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: #101013;
+        color: #e8e8ec;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+      }
+
+      /* ---------- Mobile ---------- */
+
+      .mobile-app {
+        display: flex;
+        width: 100%;
+        height: 100%;
+        flex-direction: column;
+        overflow: hidden;
+        background: var(--bg);
+      }
+
+      .m-topbar {
+        display: flex;
+        height: 56px;
+        flex: 0 0 56px;
+        align-items: center;
+        gap: 10px;
+        padding: 0 14px;
+        border-bottom: 1px solid var(--border);
+        background: var(--panel);
+      }
+
+      .m-brand {
+        font-size: 16px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+
+      .m-search {
+        display: flex;
+        height: 34px;
+        min-width: 0;
+        flex: 1;
+        align-items: center;
+        padding: 0 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--panel-2);
+        color: var(--faint);
+        font-size: 13px;
+      }
+
+      .m-navbar {
+        display: flex;
+        height: 44px;
+        flex: 0 0 44px;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 0 12px;
+        border-bottom: 1px solid var(--border);
+        background: var(--bg);
+        font-size: 13px;
+      }
+
+      .m-navbar .title {
+        overflow: hidden;
+        flex: 1;
+        font-weight: 600;
+        text-align: center;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .m-navbar .action {
+        color: var(--text);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      .m-toolbar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 10px 12px;
+        overflow: hidden;
+      }
+
+      .m-chip {
+        display: inline-flex;
+        height: 30px;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 5px;
+        padding: 0 10px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--panel);
+        color: var(--text);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .m-chip.accent-outline {
+        border-color: rgba(124, 92, 255, 0.55);
+      }
+
+      .m-count {
+        color: var(--faint);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .m-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        padding: 0 12px 12px;
+        overflow: hidden;
+      }
+
+      .m-card {
+        position: relative;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: #1f1f26;
+      }
+
+      .m-cover {
+        position: relative;
+        height: 106px;
+        overflow: hidden;
+      }
+
+      .m-cover .cover-scene {
+        bottom: 40px;
+        left: 10px;
+        font-size: 14px;
+      }
+
+      .m-cover .cover-studio {
+        display: none;
+      }
+
+      .m-cover .rating-badge {
+        top: 6px;
+        left: 6px;
+        height: 19px;
+        padding: 0 6px;
+        font-size: 10px;
+      }
+
+      .m-kebab {
+        position: absolute;
+        top: 5px;
+        right: 5px;
+        z-index: 4;
+        display: grid;
+        width: 26px;
+        height: 26px;
+        place-items: center;
+        border: 0;
+        border-radius: 50%;
+        background: rgba(17, 17, 20, 0.62);
+        color: #fff;
+      }
+
+      .m-card-title {
+        position: absolute;
+        right: 9px;
+        bottom: 7px;
+        left: 9px;
+        z-index: 2;
+        overflow: hidden;
+        color: #fff;
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 16px;
+        text-overflow: ellipsis;
+        text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+        white-space: nowrap;
+      }
+
+      .m-card-body {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 8px 7px;
+        color: var(--muted);
+        font-size: 10px;
+      }
+
+      .m-card-body .like {
+        font-size: 10px;
+      }
+
+      .m-sort-sheet {
+        position: absolute;
+        inset: 0;
+        z-index: 20;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        background: rgba(0, 0, 0, 0.55);
+      }
+
+      .m-sheet {
+        padding: 10px 14px 18px;
+        border-top: 1px solid var(--border);
+        border-radius: 16px 16px 0 0;
+        background: var(--panel);
+        box-shadow: 0 -10px 32px rgba(0, 0, 0, 0.45);
+      }
+
+      .m-sheet-handle {
+        width: 36px;
+        height: 4px;
+        margin: 0 auto 10px;
+        border-radius: 999px;
+        background: #42424d;
+      }
+
+      .m-sheet-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 6px;
+      }
+
+      .m-sheet-head strong {
+        font-size: 14px;
+      }
+
+      .m-sheet-row {
+        display: flex;
+        height: 42px;
+        align-items: center;
+        gap: 8px;
+        padding: 0 4px;
+        border-top: 1px solid var(--border);
+        color: var(--text);
+        font-size: 13px;
+      }
+
+      .m-sheet-row.active {
+        color: var(--accent-text);
+        font-weight: 600;
+      }
+
+      .m-sheet-row .check {
+        margin-left: auto;
+      }
+
+      .m-sheet-divider {
+        height: 1px;
+        margin: 4px 0;
+        background: var(--border);
+      }
+
+      .m-detail {
+        display: flex;
+        min-height: 0;
+        flex: 1;
+        flex-direction: column;
+        overflow: hidden;
+        padding: 8px 12px 8px;
+      }
+
+      .m-detail-cover {
+        position: relative;
+        height: 124px;
+        flex: 0 0 124px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+      }
+
+      .m-detail-cover .cover {
+        width: 100%;
+        height: 100%;
+      }
+
+      .m-detail-cover .cover-scene {
+        bottom: 32px;
+        left: 14px;
+        font-size: 26px;
+      }
+
+      .m-detail-cover .cover-studio {
+        bottom: 20px;
+        left: 15px;
+        font-size: 9px;
+      }
+
+      .m-caption {
+        margin: 3px 0 5px;
+        color: var(--faint);
+        font-size: 10px;
+        text-align: center;
+      }
+
+      .m-play-row {
+        display: flex;
+        gap: 8px;
+      }
+
+      .m-play-btn {
+        display: inline-flex;
+        height: 36px;
+        flex: 1;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        border: 0;
+        border-radius: 10px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      .m-like-btn {
+        display: inline-flex;
+        width: 84px;
+        height: 36px;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--panel);
+        color: var(--text);
+        font-size: 13px;
+      }
+
+      .m-status {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        margin-top: 5px;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        background: var(--panel);
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .m-status .grow {
+        min-width: 0;
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .m-accordion {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 6px;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        background: var(--panel);
+        color: var(--text);
+        font-size: 12px;
+      }
+
+      .m-accordion .caption {
+        min-width: 0;
+        flex: 1;
+        overflow: hidden;
+        color: var(--muted);
+        font-size: 11px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .m-rating-strip {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 5px;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        background: var(--panel);
+        color: var(--text);
+        font-size: 12px;
+      }
+
+      .m-rating-strip .grow {
+        flex: 1;
+      }
+
+      .m-rating-strip .muted {
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .m-section-title {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin: 7px 0 4px;
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .m-section-title .muted {
+        color: var(--faint);
+        font-size: 10px;
+        font-weight: 400;
+      }
+
+      .m-comments {
+        padding: 0 10px;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        background: var(--panel);
+      }
+
+      .m-comments .comment-item {
+        padding: 8px 0;
+      }
+
+      .m-comments .comment-text {
+        font-size: 11.5px;
+        line-height: 1.55;
+      }
+
+      .m-comments .state-box {
+        padding: 14px 6px;
+      }
+
+      .m-section-caption {
+        margin-top: 8px;
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      @media (max-width: 1000px) {
+        .review-bar {
+          padding: 10px 14px;
+        }
+
+        .review-notes {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      @media (max-width: 640px) {
+        .review-main {
+          width: calc(100% - 16px);
+        }
+
+        .stage-scroll {
+          padding: 12px;
+        }
+
+        .review-title p {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="review-bar">
+      <div class="review-title">
+        <span class="review-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9Z" />
+          </svg>
+        </span>
+        <div>
+          <h1>JavDB 评分与热评 · 本地 UI 稿</h1>
+          <p>交互稿 v1 · 2026-12-23 · 点击上方画面与状态切换预览</p>
+        </div>
+      </div>
+      <div class="review-controls">
+        <div class="control-group">
+          <span class="control-label">画面</span>
+          <div class="segmented" id="boardControl" role="group" aria-label="预览画面"></div>
+        </div>
+        <div class="control-group">
+          <span class="control-label">状态</span>
+          <div class="segmented" id="stateControl" role="group" aria-label="预览状态"></div>
+        </div>
+      </div>
+    </header>
+
+    <main class="review-main">
+      <section class="stage-card" aria-label="交互预览">
+        <div class="stage-head">
+          <div>
+            <h2 id="stageTitle">收藏库 · 桌面 1440×900</h2>
+            <p id="stageDescription"></p>
+          </div>
+          <div class="stage-meta">
+            <span class="scenario-pill"><span class="dot" aria-hidden="true"></span><span id="stateLabel">默认</span></span>
+            <span class="zoom-chip" id="zoomLabel">1440×900</span>
+            <button class="zoom-btn" id="zoomBtn" type="button">100%</button>
+          </div>
+        </div>
+        <div class="stage-scroll" id="stageScroll">
+          <div class="stage-fit" id="stageFit">
+            <div class="app-frame" id="deviceFrame" aria-live="polite"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="review-notes" aria-label="评审说明">
+        <article class="note-card">
+          <h3>统一由扩展抓取</h3>
+          <p>
+            评分和评论都由浏览器扩展使用 JavDB 登录态抓取；Muse 后端不直连 JavDB，也不保存 JavDB Cookie。
+            扩展离线时任务进入「等待浏览器扩展」，不当作失败。
+          </p>
+        </article>
+        <article class="note-card">
+          <h3>角标与排序</h3>
+          <p>
+            单影片卡封面左上角显示 <code>★ 4.43</code>；无评分和合集卡不显示。排序新增「JavDB 评分」，
+            默认高→低，可切低→高；未评分影片无论方向都排最后。
+          </p>
+        </article>
+        <article class="note-card">
+          <h3>热评筛选</h3>
+          <p>
+            取有用数降序的 20–30 条候选，先规则过滤，再可选 LLM 判断是否为影片内容评价；
+            按原热度取前 5 条，不足不凑数，评论不翻译。
+          </p>
+        </article>
+        <article class="note-card">
+          <h3>登录态与隐私</h3>
+          <p>
+            扩展使用 <code>cookies</code> 权限读取当前 JavDB 域登录态并发起请求；Cookie 只留在浏览器内，
+            不回传 Muse。只读抓取，不在 JavDB 上评分、评论或修改收藏。
+          </p>
+        </article>
+        <article class="note-card">
+          <h3>状态文案</h3>
+          <p>
+            详情与任务中心明确区分：等待扩展、未登录 JavDB、已获取评分等待评论、验证拦截、无评论、
+            过滤后无相关内容、失败可重试。
+          </p>
+        </article>
+        <article class="note-card">
+          <h3>两端差异</h3>
+          <p>
+            移动端可以查看评分角标、按评分排序、评分与评论；但不能主动发起抓取。
+            手机壳只展示桌面浏览器扩展已经同步的数据。
+          </p>
+        </article>
+      </section>
+
+      <div class="unchanged-note">
+        <strong>未变化：</strong>收藏库原有布局与封面裁切、详情页左栏媒体/演员/标签/精彩时刻/类似影片、
+        设置页其他分区、任务中心既有筛选与重试操作、移动端只读定位；本次新增仅围绕 JavDB 评分角标、
+        评分排序、热门评论、扩展连接状态与 JavDB 任务状态。
+      </div>
+    </main>
+
+    <script>
+      (function () {
+        const PATHS = {
+          menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
+          search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>',
+          filter: '<path d="M3 5h18"/><path d="M6 12h12"/><path d="M10 19h4"/>',
+          shuffle: '<path d="m18 14 4 4-4 4"/><path d="m18 2 4 4-4 4"/><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.8-1.1 2-1.7 3.3-1.7H22"/><path d="m2 6 6.6 9"/>',
+          grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+          list: '<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/>',
+          heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8Z"/>',
+          play: '<path d="m7 4 13 8-13 8Z" fill="currentColor" stroke="none"/>',
+          star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9Z" fill="currentColor" stroke="none"/>',
+          refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/>',
+          chevronDown: '<path d="m6 9 6 6 6-6"/>',
+          chevronRight: '<path d="m9 18 6-6-6-6"/>',
+          chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+          more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+          plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+          check: '<path d="m5 12 4 4L19 6"/>',
+          close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+          alert: '<path d="M10.3 3.8 2.6 17a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+          info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
+          comment: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/>',
+          thumbsUp: '<path d="M7 10v11"/><path d="M15 5.9 14 10h5.8a2 2 0 0 1 1.9 2.6l-2.3 6.8A2 2 0 0 1 17.5 21H4a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2h2.8a2 2 0 0 0 1.8-1.1L12 2a2.4 2.4 0 0 1 3 3.4Z"/>',
+          puzzle: '<path d="M19.4 9.5a2 2 0 0 1 0 3l-1 .5v3a2 2 0 0 1-2 2h-3l-.5 1a2 2 0 0 1-3 0l-.5-1h-3a2 2 0 0 1-2-2v-3l1-.5a2 2 0 0 1 0-3l-1-.5v-3a2 2 0 0 1 2-2h3l.5-1a2 2 0 0 1 3 0l.5 1h3a2 2 0 0 1 2 2v3Z"/>',
+          lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+          external: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="m10 14 11-11"/>',
+          users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/><path d="M16 3.1a4 4 0 0 1 0 7.8"/>',
+          tag: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z"/><circle cx="7.5" cy="7.5" r="1.2"/>',
+          listChecks: '<path d="m3 7 2 2 3-4"/><path d="m3 17 2 2 3-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
+          duplicate: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+          archive: '<path d="M4 9v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9"/><path d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M10 13h4"/>',
+          history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3.5 2"/>',
+          monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
+          help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.6 2.6 0 1 1 4.7 1.5c-.8.7-2.2 1.4-2.2 3"/><path d="M12 17h.01"/>',
+          settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.6V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.6 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>',
+          globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/>',
+          cookie: '<path d="M12 3a9 9 0 1 0 9 9 3.5 3.5 0 0 1-4.5-3.4A3.5 3.5 0 0 1 12 3Z"/><path d="M8.5 9.5h.01"/><path d="M9 15h.01"/><path d="M14.5 13.5h.01"/>',
+          sparkles: '<path d="m12 3 1.7 4.8L18.5 9.5l-4.8 1.7L12 16l-1.7-4.8L5.5 9.5l4.8-1.7Z"/><path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z"/><path d="m5 15 .8 2.2L8 18l-2.2.8L5 21l-.8-2.2L2 18l2.2-.8Z"/>',
+          clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+          wifiOff: '<path d="m2 2 20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 3.4-2.4"/><path d="M14.5 10.7a10 10 0 0 1 4.5 2.2"/><path d="M2 8.8a15 15 0 0 1 4.2-2.6"/><path d="M10.7 4.4A15 15 0 0 1 22 8.8"/><path d="M12 20h.01"/>',
+          dots: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>'
+        };
+
+        function icon(name, size, sw) {
+          const s = size || 16;
+          const strokeWidth = sw || 1.8;
+          return (
+            '<span class="icon" aria-hidden="true"><svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + strokeWidth + '" stroke-linecap="round" stroke-linejoin="round">' + (PATHS[name] || '') + '</svg></span>'
+          );
+        }
+
+        function h(value) {
+          return String(value == null ? '' : value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+        }
+
+        const VIDEOS = [
+          { code: 'MUSE-305', title: '雨夜办公室', scene: 'SCENE 09', studio: 'LUMI PICTURES', duration: '1:58:00', res: '1920×1080', size: '4.8 GB', rating: 4.61, ratingCount: 1862, likes: 6, tint: 'olive' },
+          { code: 'AURA-241', title: '终电之后', scene: 'SCENE 10', studio: 'AURA FILMS', duration: '2:21:00', res: '3840×2160', size: '7.4 GB', rating: 4.5, ratingCount: 1180, likes: 9, tint: 'purple' },
+          { code: 'MUSE-101', title: '盛夏海边，与你', scene: 'SCENE 01', studio: 'MUSE WORKS', duration: '2:28:00', res: '1920×1080', size: '6.4 GB', rating: 4.43, ratingCount: 2302, likes: 12, tint: 'olive' },
+          { code: 'AURA-233', title: '最初的夏天', scene: 'SCENE 06', studio: 'AURA FILMS', duration: '1:45:00', res: '1920×1080', size: '2.9 GB', rating: 4.24, ratingCount: 482, likes: 7, tint: 'blue' },
+          { code: 'NOCT-073', title: '末班车之后', scene: 'SCENE 11', studio: 'NOCT STUDIO', duration: '2:13:00', res: '1920×1080', size: '4.4 GB', rating: 4.16, ratingCount: 714, likes: 0, tint: 'green' },
+          { code: 'AURA-208', title: '加班之后', scene: 'SCENE 02', studio: 'AURA FILMS', duration: '2:06:00', res: '1920×1080', size: '4.2 GB', rating: 4.07, ratingCount: 462, likes: 4, tint: 'purple' },
+          { code: 'NOCT-044', title: '安静的夜晚教室', scene: 'SCENE 03', studio: 'NOCT STUDIO', duration: '2:52:00', res: '1920×1080', size: '7.8 GB', rating: 3.92, ratingCount: 329, likes: 31, tint: 'olive' },
+          { code: 'MUSE-124', title: '午后的咖啡露台', scene: 'SCENE 09', studio: 'MUSE WORKS', duration: '1:28:00', res: '1920×1080', size: '2.2 GB', rating: 3.78, ratingCount: 156, likes: 1, tint: 'green' },
+          { code: 'LUMI-317', title: '旅馆的女将', scene: 'SCENE 04', studio: 'LUMI PICTURES', duration: '2:14:00', res: '1920×1080', size: '5.1 GB', rating: null, ratingCount: null, likes: 0, tint: 'blue' },
+          { code: 'NOCT-061', title: '隔壁房间的灯', scene: 'SCENE 07', studio: 'NOCT STUDIO', duration: '2:38:00', res: '1920×1080', size: '6.0 GB', rating: null, ratingCount: null, likes: 0, tint: 'olive' },
+          { code: 'MUSE-130', title: '夏色的记忆', scene: 'SCENE 19', studio: 'LUMI PICTURES', duration: '4:08:00', res: '1920×1080', size: '12.3 GB', rating: null, ratingCount: null, likes: 0, tint: 'green', isCollection: true, collectionCount: 2 },
+          { code: 'LUMI-329', title: '海边写真集', scene: '', studio: '', duration: '1:32:00', res: '1920×1080', size: '3.1 GB', rating: null, ratingCount: null, likes: 0, tint: 'dark', missing: true }
+        ];
+
+        const COMMENTS = [
+          { author: 'akari_fan', text: '水野あかり的演技很自然，前半段的日常铺垫不拖沓，后半段的情绪推进也到位。镜头没有乱切，整体节奏让人很舒服。', useful: 128, date: '2025-09-12' },
+          { author: 'night_owl', text: '画面质感不错，海边的光线拍得很干净；剧情稍微单薄一些，适合喜欢氛围感的人。', useful: 86, date: '2025-09-10' },
+          { author: 'muse_guest', text: '冲着演员来的，表现没有让人失望。两个人的对手戏很有化学反应，值得二刷。', useful: 54, date: '2025-09-08' },
+          { author: 'kumo_77', text: '中段节奏有点慢，不过结尾收得不错，4K 版本的细节确实更好。', useful: 37, date: '2025-09-05' },
+          { author: 'harbor_light', text: '整体中上水平，配乐加分；剧本如果再扎实一点会更好。', useful: 21, date: '2025-09-01' }
+        ];
+
+        const LONG_COMMENT = {
+          author: 'akari_fan',
+          text: '水野あかり的演技很自然，前半段的日常铺垫不拖沓，后半段的情绪推进也到位。镜头没有乱切，海边的光线和配乐都很克制，给人物关系留了空间。唯一的问题是中段有一小段节奏偏慢，如果剪掉两三分钟会更紧凑。整体仍然是今年同类型里很值得看的一部，4K 版本细节提升明显，推荐。',
+          useful: 128,
+          date: '2025-09-12'
+        };
+
+        function starIcon(size) {
+          const s = size || 10;
+          return '<span class="icon" style="color:var(--warning)" aria-hidden="true"><svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="currentColor"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9Z"/></svg></span>';
+        }
+
+        function ratingBadge(v) {
+          if (v.rating == null) return '';
+          return '<span class="rating-badge" title="JavDB 评分 ' + h(v.rating.toFixed(2)) + ' / 5（' + h(v.ratingCount) + ' 人评价）">' + starIcon(10) + h(v.rating.toFixed(2)) + '</span>';
+        }
+
+        function videoTitle(v) {
+          return '【' + h(v.code) + '】' + h(v.title);
+        }
+
+        function videoCover(v) {
+          if (v.missing) {
+            return '<div class="cover cover-dark"><span class="missing-badge">文件缺失</span><span class="missing-icon">' + icon('alert', 22) + '</span></div>';
+          }
+          return (
+            '<div class="cover cover-' + v.tint + '">' +
+            ratingBadge(v) +
+            (v.isCollection ? '<span class="collection-badge">合集 · ' + v.collectionCount + ' 集</span>' : '') +
+            '<span class="cover-scene">' + h(v.scene) + '</span>' +
+            '<span class="cover-studio">' + h(v.studio) + '</span>' +
+            '<span class="duration-badge">' + h(v.duration) + '</span>' +
+            '</div>'
+          );
+        }
+
+        function videoMeta(v) {
+          if (v.missing) return '找不到文件';
+          if (v.isCollection) return v.collectionCount + ' 集 · ' + v.duration + ' · ' + v.size;
+          return v.res + ' · ' + v.size;
+        }
+
+        function commentItem(comment, options) {
+          const opts = options || {};
+          const shouldClamp = opts.clamped && comment.text.length > 82;
+          const textClass = shouldClamp ? 'comment-text clamped' : 'comment-text';
+          return (
+            '<div class="comment-item">' +
+              '<p class="' + textClass + '">' + h(comment.text) + '</p>' +
+              (shouldClamp ? '<button class="comment-more" type="button">展开全文</button>' : '') +
+              '<div class="comment-meta">' +
+                '<span class="author">' + h(comment.author) + '</span>' +
+                '<span class="useful">' + icon('thumbsUp', 11) + h(comment.useful) + ' 有用</span>' +
+                '<span class="date">' + h(comment.date) + '</span>' +
+              '</div>' +
+            '</div>'
+          );
+        }
+
+        function statusBox(tone, iconName, title, text, actions) {
+          return (
+            '<div class="state-box">' +
+              '<span class="state-icon ' + (tone || '') + '">' + icon(iconName, 16) + '</span>' +
+              '<strong>' + h(title) + '</strong>' +
+              '<p>' + h(text) + '</p>' +
+              (actions ? '<div class="state-actions">' + actions + '</div>' : '') +
+            '</div>'
+          );
+        }
+
+        function statusLine(tone, title, text, badge) {
+          return (
+            '<div class="status-line">' +
+              '<span class="status-dot ' + (tone || '') + '"></span>' +
+              '<div class="status-copy">' +
+                '<div class="line1">' + h(title) + '</div>' +
+                '<div class="line2">' + h(text) + '</div>' +
+              '</div>' +
+              (badge ? '<span class="status-badge">' + h(badge) + '</span>' : '') +
+            '</div>'
+          );
+        }
+
+        function sidebar(active) {
+          const row = (key, iconName, label, count) =>
+            '<button class="side-row ' + (active === key ? 'active' : '') + '" type="button">' +
+              icon(iconName, 15) + label + (count != null ? '<span class="count">' + count + '</span>' : '') +
+            '</button>';
+          return (
+            '<aside class="app-sidebar">' +
+              '<div class="side-section">浏览</div>' +
+              row('library', 'grid', '收藏库', 128) +
+              row('watch', 'clock', '待看', 14) +
+              row('collections', 'archive', '收藏夹', 6) +
+              row('history', 'history', '播放历史') +
+              '<div class="side-section">管理</div>' +
+              row('tasks', 'listChecks', '任务中心', 2) +
+              row('settings', 'settings', '设置') +
+              '<div class="sidebar-foot">Muse Video · 本地收藏</div>' +
+            '</aside>'
+          );
+        }
+
+        function topbar() {
+          return (
+            '<header class="app-topbar">' +
+              '<button class="icon-btn" type="button" aria-label="切换侧栏">' + icon('menu', 17) + '</button>' +
+              '<div class="brand"><span class="brand-mark">M</span><span class="brand-name">Muse Video</span></div>' +
+              '<div class="topbar-spacer"></div>' +
+              '<span class="server-pill"><span class="dot"></span>局域网服务已开启</span>' +
+              '<button class="icon-btn" type="button" aria-label="更多">' + icon('settings', 16) + '</button>' +
+              '<button class="add-btn" type="button">' + icon('plus', 14, 2.2) + '添加视频</button>' +
+            '</header>'
+          );
+        }
+
+        function shell(active, content, mainClass) {
+          return (
+            '<div class="desktop-app">' + topbar() +
+              '<div class="app-body">' + sidebar(active) +
+                '<main class="' + (mainClass || 'main-area') + '">' + content + '</main>' +
+              '</div>' +
+            '</div>'
+          );
+        }
+
+        function sortMenu(open) {
+          if (!open) return '';
+          return (
+            '<div class="sort-menu" role="menu">' +
+              '<div class="sort-item">最近添加</div>' +
+              '<div class="sort-item">文件名称</div>' +
+              '<div class="sort-item">文件大小</div>' +
+              '<div class="sort-divider"></div>' +
+              '<div class="sort-item active">' + starIcon(11) + 'JavDB 评分 · 高 → 低<span class="arrow">' + icon('check', 13) + '</span></div>' +
+              '<div class="sort-item">JavDB 评分 · 低 → 高</div>' +
+            '</div>'
+          );
+        }
+
+        function libraryToolbar(mode, menuOpen) {
+          const grid = mode === 'grid';
+          return (
+            '<div class="lib-toolbar">' +
+              '<h2 class="lib-title">收藏库</h2>' +
+              '<span class="lib-count">128 部</span>' +
+              '<div class="search-box">' + icon('search', 14) + '<span>搜索番号、标题或演员</span></div>' +
+              '<button class="tb-btn" type="button">' + icon('filter', 14) + '筛选</button>' +
+              '<div class="toolbar-right">' +
+                '<div class="sort-wrap">' +
+                  '<button class="tb-btn ' + (menuOpen ? 'active' : '') + '" type="button">' + starIcon(12) + '排序：JavDB 评分' + icon('chevronDown', 15) + '</button>' +
+                  sortMenu(menuOpen) +
+                '</div>' +
+                '<div class="view-toggle" role="group" aria-label="显示方式">' +
+                  '<button type="button" aria-pressed="' + grid + '">' + icon('grid', 13) + '网格</button>' +
+                  '<button type="button" aria-pressed="' + (!grid) + '">' + icon('list', 13) + '列表</button>' +
+                '</div>' +
+              '</div>' +
+            '</div>'
+          );
+        }
+
+        function desktopCard(v) {
+          const like = v.missing
+            ? ''
+            : '<span class="like">' + icon('heart', 12) + h(v.likes) + '</span>';
+          return (
+            '<article class="video-card">' +
+              videoCover(v) +
+              '<div class="card-body">' +
+                '<div class="card-title">' + videoTitle(v) + '</div>' +
+                '<div class="card-sub"><span>' + h(videoMeta(v)) + '</span>' + like + '</div>' +
+              '</div>' +
+            '</article>'
+          );
+        }
+
+        function listRow(v) {
+          const coverClass = v.missing ? 'cover-dark' : 'cover-' + v.tint;
+          const rating = v.rating == null
+            ? ''
+            : '<span class="rating-inline">' + starIcon(10) + h(v.rating.toFixed(2)) + '</span>';
+          const collection = v.isCollection
+            ? '<span class="collection-inline">合集 · ' + v.collectionCount + ' 集</span>'
+            : '';
+          return (
+            '<article class="list-row">' +
+              '<div class="list-thumb cover ' + coverClass + '">' +
+                (v.missing ? '<span class="missing-icon">' + icon('alert', 18) + '</span>' : '<span class="thumb-scene">' + h(v.scene) + '</span>') +
+              '</div>' +
+              '<div class="list-body">' +
+                '<div class="list-title">' + videoTitle(v) + collection + '</div>' +
+                '<div class="list-meta">' + rating + h(videoMeta(v)) + '</div>' +
+              '</div>' +
+              '<span class="list-like">' + icon('heart', 13) + h(v.likes) + '</span>' +
+            '</article>'
+          );
+        }
+
+        function libraryDesktop(state) {
+          const mode = state === 'list' ? 'list' : 'grid';
+          const menuOpen = state === 'sortMenu';
+          const shown = mode === 'list' ? VIDEOS.slice(0, 8) : VIDEOS;
+          const body = mode === 'list'
+            ? '<div class="lib-list">' + shown.map(listRow).join('') + '</div>'
+            : '<div class="video-grid">' + shown.map(desktopCard).join('') + '</div>';
+          const content =
+            libraryToolbar(mode, menuOpen) +
+            body +
+            '<div class="lib-footer">' +
+              '<span>显示 1–' + shown.length + ' / 128</span>' +
+              '<span class="center">已同步 JavDB 评分 86 部 · 42 部暂无评分</span>' +
+              '<span>' + (mode === 'grid' ? '网格 · 4 列' : '列表') + '</span>' +
+            '</div>';
+          return shell('library', content);
+        }
+
+        function detailRatingCard(v) {
+          return (
+            '<div class="panel-card">' +
+              '<h3>JavDB 评分</h3>' +
+              '<div class="rating-value">' + starIcon(17) + ' ' + h(v.rating.toFixed(2)) +
+                '<span class="rating-count">/ 5 · ' + h(v.ratingCount) + ' 人评价</span>' +
+              '</div>' +
+              '<div class="status-copy" style="margin-top:7px"><div class="line2">通过浏览器扩展同步 · 2026-12-23 10:42</div></div>' +
+            '</div>'
+          );
+        }
+
+        function detailCommentCard(state) {
+          let badge = '<span class="tiny-badge good">5 条</span>';
+          let tool = '已过滤无关内容';
+          let body = COMMENTS.map(function (comment) { return commentItem(comment, { clamped: true }); }).join('');
+
+          if (state === 'waitingExt') {
+            badge = '<span class="tiny-badge warn">等待扩展</span>';
+            tool = '';
+            body = statusBox('', 'puzzle', '等待浏览器扩展', '已获取评分；打开浏览器后，扩展会自动继续获取评论。', '<button class="btn small" type="button" data-jump="settings">查看扩展设置</button>');
+          } else if (state === 'loginRequired') {
+            badge = '<span class="tiny-badge warn">需要登录</span>';
+            tool = '';
+            body = statusBox('warn', 'lock', '需要登录 JavDB', '请在浏览器中登录 JavDB，扩展会自动获取评论。', '<button class="btn small" type="button" data-jump="extension">查看扩展状态</button>');
+          } else if (state === 'noComments') {
+            badge = '<span class="tiny-badge">0 条</span>';
+            tool = '已检查 20 条候选';
+            body = statusBox('', 'comment', '暂无评论', '这部影片还没有短评，或评论尚未同步。');
+          } else if (state === 'filteredEmpty') {
+            badge = '<span class="tiny-badge">0 条</span>';
+            tool = '已过滤无关内容';
+            body = statusBox('', 'filter', '过滤后没有相关内容', '已检查 24 条候选，未发现与影片内容直接相关的评价。');
+          } else if (state === 'failed') {
+            badge = '<span class="tiny-badge warn">同步失败</span>';
+            tool = '';
+            body = statusBox('bad', 'alert', '获取失败', 'JavDB 返回了异常响应，已保留上一次成功的评分。', '<button class="btn small primary" type="button" data-jump="tasks">重试</button><button class="btn small" type="button" data-jump="extension">查看扩展</button>');
+          } else if (state === 'long') {
+            badge = '<span class="tiny-badge good">5 条</span>';
+            tool = '超长评论示例';
+            body = commentItem(LONG_COMMENT, { clamped: false }) +
+              COMMENTS.slice(1, 3).map(function (comment) { return commentItem(comment, { clamped: true }); }).join('');
+          }
+
+          return (
+            '<section class="panel-card comments-card">' +
+              '<div class="comments-head">' +
+                '<div class="comments-title"><h3>热门评论</h3>' + badge + '</div>' +
+                '<div class="comments-tools">' + h(tool) + '<button class="refresh-btn" type="button" data-jump="tasks" aria-label="重新同步">' + icon('refresh', 14) + '</button></div>' +
+              '</div>' +
+              body +
+            '</section>'
+          );
+        }
+
+        function detailStatus(state) {
+          if (state === 'waitingExt') return statusLine('warn', '已获取评分，等待评论', '打开浏览器后会自动继续同步评论');
+          if (state === 'loginRequired') return statusLine('warn', '需要登录 JavDB', '请在浏览器中登录，扩展会自动继续');
+          if (state === 'noComments') return statusLine('', '评分已同步', '这部影片目前没有可展示的短评', '已完成');
+          if (state === 'filteredEmpty') return statusLine('', '评论已过滤', '24 条候选中没有影片内容评价', '已完成');
+          if (state === 'failed') return statusLine('bad', '评论获取失败', '评分仍可查看；可在任务中心重试');
+          return statusLine('', 'JavDB 数据已同步', '评分与 5 条热评 · 2026-12-23 10:42', '已同步');
+        }
+
+        function detailLeft(v) {
+          const cover =
+            '<div class="cover cover-' + v.tint + '">' +
+              '<span class="cover-scene">' + h(v.scene) + '</span>' +
+              '<span class="cover-studio">' + h(v.studio) + '</span>' +
+              '<span class="duration-badge">' + h(v.duration) + '</span>' +
+            '</div>';
+          const highlights = [
+            ['scene-01', '开场 · 海边', '00:04:18'],
+            ['scene-04', '对手戏', '00:38:52'],
+            ['scene-09', '结尾', '01:52:06']
+          ].map(function (item) {
+            return (
+              '<div class="highlight-card">' +
+                '<div class="highlight-thumb cover cover-' + v.tint + '"><span class="cover-scene">' + item[0] + '</span></div>' +
+                '<div class="highlight-meta"><strong>' + item[1] + '</strong><span>' + item[2] + '</span></div>' +
+              '</div>'
+            );
+          }).join('');
+          const similar = [
+            { code: 'AURA-241', title: '终电之后', scene: 'SCENE 10', tint: 'purple', meta: '★ 4.50 · 2:21:00' },
+            { code: 'AURA-233', title: '最初的夏天', scene: 'SCENE 06', tint: 'blue', meta: '★ 4.24 · 1:45:00' },
+            { code: 'NOCT-073', title: '末班车之后', scene: 'SCENE 11', tint: 'green', meta: '★ 4.16 · 2:13:00' }
+          ].map(function (item) {
+            return (
+              '<div class="highlight-card">' +
+                '<div class="highlight-thumb cover cover-' + item.tint + '"><span class="cover-scene">' + item.scene + '</span></div>' +
+                '<div class="highlight-meta"><strong>【' + item.code + '】' + item.title + '</strong><span>' + item.meta + '</span></div>' +
+              '</div>'
+            );
+          }).join('');
+          return (
+            '<section class="detail-left">' +
+              '<div class="media-well">' + cover + '</div>' +
+              '<p class="media-caption">' + h(v.code) + ' · ' + h(v.res) + ' · ' + h(v.size) + '</p>' +
+              '<div class="fact-grid">' +
+                '<div class="fact-card">' +
+                  '<div class="fact-head">' + icon('users', 13) + '演员<span class="count">3 人</span></div>' +
+                  '<div class="pills"><span class="pill">水野あかり</span><span class="pill">白石まひる</span><span class="pill">一ノ瀬りか</span></div>' +
+                '</div>' +
+                '<div class="fact-card">' +
+                  '<div class="fact-head">' + icon('tag', 13) + '标签<span class="count">6 个</span></div>' +
+                  '<div class="pills"><span class="pill">剧情</span><span class="pill">海边</span><span class="pill">夏日</span><span class="pill">4K</span><span class="pill">中文字幕</span></div>' +
+                '</div>' +
+              '</div>' +
+              '<div class="section-label"><h3>精彩时刻<span class="sub">3 个片段</span></h3><span class="sub">按播放顺序</span></div>' +
+              '<div class="highlights">' + highlights + '</div>' +
+              '<div class="section-label"><h3>类似影片<span class="sub">3 部</span></h3><span class="sub">按标签与演员</span></div>' +
+              '<div class="highlights">' + similar + '</div>' +
+            '</section>'
+          );
+        }
+
+        function detailDesktop(state) {
+          const v = VIDEOS[2];
+          const content =
+            '<div class="detail-head">' +
+              '<div>' +
+                '<span class="code-pill">' + h(v.code) + '</span>' +
+                '<h1 class="detail-title">' + h(v.title) + '</h1>' +
+                '<p class="detail-sub">' + h(v.studio) + ' · ' + h(v.duration) + ' · ' + h(v.res) + ' · ' + h(v.size) + '</p>' +
+              '</div>' +
+              '<div class="detail-actions">' +
+                '<button class="btn primary" type="button">' + icon('play', 13) + '播放</button>' +
+                '<button class="btn" type="button">打开文件位置</button>' +
+                '<button class="btn ghost" type="button" aria-label="更多">' + icon('more', 16) + '</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="detail-grid">' +
+              detailLeft(v) +
+              '<aside class="detail-right">' +
+                detailStatus(state) +
+                detailRatingCard(v) +
+                detailCommentCard(state) +
+              '</aside>' +
+            '</div>';
+          return shell('library', content, 'detail-main');
+        }
+
+        function settingsNav() {
+          const row = (label, iconName, active) =>
+            '<button class="side-row ' + (active ? 'active' : '') + '" type="button">' + icon(iconName, 15) + label + '</button>';
+          return (
+            '<aside class="settings-nav">' +
+              row('常规', 'settings', false) +
+              row('外观', 'monitor', false) +
+              row('网络与访问', 'globe', false) +
+              row('JavDB 与评论', 'puzzle', true) +
+              row('LLM 服务', 'sparkles', false) +
+              '<div class="side-section">其他</div>' +
+              row('关于 Muse', 'info', false) +
+              '<div class="sidebar-foot">设置会自动保存</div>' +
+            '</aside>'
+          );
+        }
+
+        function extensionStatusCard(state) {
+          let tone = '';
+          let iconName = 'puzzle';
+          let title = '扩展已连接';
+          let sub = '浏览器扩展在线，且已登录 JavDB。上次同步：2026-12-23 10:42';
+          let actions = '<button class="btn small primary" type="button" data-jump="tasks">立即同步</button><button class="btn small" type="button" data-jump="extension">打开扩展选项</button>';
+          let progress = '';
+          if (state === 'notInstalled') {
+            tone = 'muted'; iconName = 'puzzle'; title = '未检测到浏览器扩展';
+            sub = '安装 Muse JavDB 扩展并完成连接后，评分和热评才可以同步。';
+            actions = '<button class="btn small" type="button" data-jump="extension">查看安装说明</button><button class="btn small" type="button">重新检测</button>';
+          } else if (state === 'loggedOut') {
+            tone = 'warn'; iconName = 'lock'; title = '已连接，但浏览器尚未登录 JavDB';
+            sub = '请在浏览器中登录 JavDB；扩展会自动检测登录态并继续同步。';
+            actions = '<button class="btn small" type="button" data-jump="extension">查看扩展状态</button><button class="btn small" type="button" data-jump="tasks">立即同步</button>';
+          } else if (state === 'syncing') {
+            tone = 'warn'; iconName = 'refresh'; title = '正在同步 JavDB 数据';
+            sub = '已处理 54 / 128 部影片，剩余任务将在浏览器扩展空闲时继续。';
+            actions = '<button class="btn small" type="button" data-jump="extension">打开扩展选项</button>';
+            progress = '<div class="progress-track"><div class="progress-fill" style="width:42%"></div></div>';
+          }
+          return (
+            '<div class="settings-card">' +
+              '<h3>浏览器扩展</h3>' +
+              '<div class="ext-status">' +
+                '<div class="ext-status-copy">' +
+                  '<div class="ext-status-title"><span class="status-dot ' + tone + '"></span>' + h(title) + '</div>' +
+                  '<div class="ext-status-sub">' + h(sub) + '</div>' +
+                  progress +
+                '</div>' +
+                '<div class="ext-status-actions">' + actions + '</div>' +
+              '</div>' +
+            '</div>'
+          );
+        }
+
+        function toggleRow(title, description, on) {
+          return (
+            '<div class="toggle-row">' +
+              '<div class="toggle-copy"><strong>' + h(title) + '</strong><span>' + description + '</span></div>' +
+              '<span class="switch ' + (on ? 'on' : '') + '" aria-hidden="true"></span>' +
+            '</div>'
+          );
+        }
+
+        function settingsDesktop(state) {
+          const content =
+            '<div class="settings-inner">' +
+              '<h2>JavDB 与评论</h2>' +
+              '<p class="settings-lede">连接浏览器扩展，统一管理 JavDB 评分、热门评论与后台同步。Muse 不保存 JavDB 账号或 Cookie。</p>' +
+              extensionStatusCard(state) +
+              '<div class="settings-card">' +
+                '<h3>抓取内容</h3>' +
+                toggleRow('JavDB 评分', '为单影片同步评分与评价人数；合集不显示评分。', true) +
+                toggleRow('最热评论', '按有用数取 20–30 条候选，过滤后保留最多 5 条影片内容评价。', true) +
+                toggleRow('扩展后台同步', '扩展每 45 秒检查待办；打开 JavDB 页面时立即继续。', true) +
+              '</div>' +
+              '<div class="settings-card">' +
+                '<h3>评论筛选</h3>' +
+                toggleRow('规则过滤', '先过滤灌水、求资源、无意义符号等明显无关评论。', true) +
+                toggleRow('LLM 辅助判断', '使用现有 OpenAI 兼容配置复核是否为影片内容评价；关闭或失败时自动退回规则过滤。评论保持原文，不翻译。', true) +
+              '</div>' +
+              '<div class="settings-card">' +
+                '<h3>隐私与权限</h3>' +
+                '<div class="privacy-list">' +
+                  '<div class="privacy-item">' + icon('cookie', 14) + '<span><strong>Cookie 只保存在浏览器中</strong>，不会上传到 Muse 后端。</span></div>' +
+                  '<div class="privacy-item">' + icon('lock', 14) + '<span>扩展仅读取 JavDB 页面与评论，不评分、不评论，也不修改 JavDB 收藏。</span></div>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+          return (
+            '<div class="settings-app">' +
+              '<header class="settings-topbar"><h1>设置</h1><button class="btn small" type="button" data-jump="library">' + icon('chevronLeft', 14) + '返回收藏库</button></header>' +
+              '<div class="settings-body">' + settingsNav() + '<main class="settings-content">' + content + '</main></div>' +
+            '</div>'
+          );
+        }
+
+        function taskRow(task) {
+          const tone = task.state === 'success' ? 'rgba(122,217,162,.13)' : task.state === 'running' ? 'rgba(124,92,255,.16)' : task.state === 'failed' ? 'rgba(229,83,75,.14)' : 'rgba(155,155,165,.13)';
+          const color = task.state === 'success' ? 'var(--success)' : task.state === 'running' ? 'var(--accent-text)' : task.state === 'failed' ? 'var(--danger)' : 'var(--muted)';
+          const stateIcon = task.state === 'success' ? 'check' : task.state === 'failed' ? 'alert' : task.state === 'running' ? 'refresh' : 'clock';
+          const actions = task.actions
+            ? '<div class="task-side">' + task.actions + '</div>'
+            : '<div class="task-side"><span class="task-time">' + h(task.time) + '</span></div>';
+          return (
+            '<article class="task-row">' +
+              '<span class="task-icon" style="background:' + tone + ';color:' + color + '">' + icon(task.state === 'success' ? 'check' : task.state === 'failed' ? 'alert' : 'puzzle', 16) + '</span>' +
+              '<div class="task-main">' +
+                '<div class="task-topline">' +
+                  '<span class="task-title">' + h(task.title) + '</span>' +
+                  '<span class="task-type" style="background:' + tone + ';color:' + color + '">JavDB 评分与热评</span>' +
+                  '<span class="task-state ' + task.state + '">' + icon(stateIcon, 11) + h(task.label) + '</span>' +
+                '</div>' +
+                '<div class="task-detail">' + task.detail + '</div>' +
+              '</div>' +
+              actions +
+            '</article>'
+          );
+        }
+
+        function tasksDesktop(state) {
+          let tasks;
+          if (state === 'waitingExt') {
+            tasks = [
+              { title: '【MUSE-101】盛夏海边，与你', state: 'waiting', label: '等待浏览器扩展', detail: '<span class="warn">评分已获取，评论等待扩展</span> · 打开浏览器后会自动继续', time: '刚刚' },
+              { title: '【NOCT-044】安静的夜晚教室', state: 'success', label: '已完成', detail: '评分 3.92 · 获取 5 条热评', time: '10:41' }
+            ];
+          } else if (state === 'running') {
+            tasks = [
+              { title: '【AURA-241】终电之后', state: 'running', label: '同步中', detail: '正在获取评论候选 · 已发现 18 条，正在筛选', time: '进行中' }
+            ];
+          } else if (state === 'success') {
+            tasks = [
+              { title: '【MUSE-101】盛夏海边，与你', state: 'success', label: '已完成', detail: '已更新评分 4.43（2302 人评价）· 获取 5 条热评', actions: '<span class="task-time">10:42</span><button class="btn small" type="button" data-jump="detail">查看详情</button>' },
+              { title: '【NOCT-044】安静的夜晚教室', state: 'success', label: '已完成', detail: '已更新评分 3.92 · 获取 5 条热评', time: '10:41' }
+            ];
+          } else if (state === 'failed') {
+            tasks = [
+              { title: '【LUMI-317】旅馆的女将', state: 'failed', label: '失败', detail: '<span class="bad">被 JavDB 验证拦截</span> · 请在浏览器中打开 JavDB 完成验证后重试', actions: '<span class="task-time">10:38</span><button class="btn small" type="button">重试</button><button class="btn small" type="button" data-jump="extension">查看扩展</button>' }
+            ];
+          } else {
+            tasks = [
+              { title: '【MUSE-101】盛夏海边，与你', state: 'waiting', label: '等待浏览器扩展', detail: '<span class="warn">评分已获取，评论等待扩展</span> · 打开浏览器后会自动继续', time: '刚刚' },
+              { title: '【AURA-241】终电之后', state: 'running', label: '同步中', detail: '正在获取评分与评论候选', time: '进行中' },
+              { title: '【NOCT-044】安静的夜晚教室', state: 'success', label: '已完成', detail: '评分 3.92 · 获取 5 条热评', time: '10:41' },
+              { title: '【LUMI-317】旅馆的女将', state: 'failed', label: '失败', detail: '<span class="bad">请求超时</span> · 保留已有数据，可手动重试', actions: '<span class="task-time">10:38</span><button class="btn small" type="button">重试</button>' }
+            ];
+          }
+          const content =
+            '<div class="tasks-head">' +
+              '<div><h2>任务中心</h2><p>查看 JavDB 评分与热评的同步任务；扩展离线时任务会等待，不会直接失败。</p></div>' +
+              '<div class="task-summary"><span class="server-pill"><span class="dot"></span>' + (state === 'waitingExt' ? '等待浏览器扩展' : '扩展已连接') + '</span><button class="btn small primary" type="button" data-jump="tasks">立即同步</button></div>' +
+            '</div>' +
+            '<div class="task-filter-row">' +
+              '<span class="filter-chip active">全部</span><span class="filter-chip">进行中</span><span class="filter-chip">等待扩展</span><span class="filter-chip">已完成</span><span class="filter-chip">失败</span>' +
+            '</div>' +
+            '<div class="task-list">' + tasks.map(taskRow).join('') + '</div>';
+          return shell('tasks', content, 'tasks-main');
+        }
+
+        function extOptions(state) {
+          const offline = state === 'offline';
+          const loggedOut = state === 'loggedOut';
+          const museStatus = offline
+            ? '<div class="ext-status-row off"><span class="dot"></span>无法连接 Muse · 等待 Muse 启动</div>'
+            : '<div class="ext-status-row"><span class="dot"></span>Muse 已连接 · 127.0.0.1:34115</div>';
+          const javdbStatus = offline
+            ? '<div class="ext-status-row off"><span class="dot"></span>连接 Muse 后检查 JavDB 登录态</div>'
+            : loggedOut
+              ? '<div class="ext-status-row warn"><span class="dot"></span>尚未登录 JavDB</div>'
+              : '<div class="ext-status-row"><span class="dot"></span>已登录 JavDB · 登录态有效</div>';
+          const loginHint = offline
+            ? '扩展会先等待 Muse 恢复连接，再继续抓取任务。'
+            : loggedOut
+              ? '请在浏览器中打开 JavDB 并登录；扩展每 45 秒检查一次登录态。'
+              : '上次同步：2026-12-23 10:42 · 评分与 5 条热评。';
+          const syncDisabled = offline || loggedOut ? ' disabled' : '';
+          const content =
+            '<div class="ext-inner">' +
+              '<h1>Muse JavDB 扩展</h1>' +
+              '<p class="ext-lede">使用当前浏览器中的 JavDB 登录态获取评分和热门评论。Cookie 只留在浏览器中，不会上传到 Muse；扩展只读，不会评分、评论或修改收藏。</p>' +
+              '<section class="ext-section">' +
+                '<h2>Muse 连接</h2>' + museStatus +
+                '<div class="ext-row">' +
+                  '<label class="ext-field">Muse 地址<input class="ext-input" type="text" value="http://127.0.0.1:34115" /></label>' +
+                  '<label class="ext-field">配对令牌<input class="ext-input" type="password" value="muse-local-pairing-token" /></label>' +
+                  '<button class="ext-btn" type="button">保存并连接</button>' +
+                '</div>' +
+                '<p class="ext-hint" style="margin-top:9px">令牌仅用于本机回环接口配对，不会用于访问 JavDB。</p>' +
+              '</section>' +
+              '<section class="ext-section">' +
+                '<h2>JavDB 登录与同步</h2>' + javdbStatus +
+                '<p>' + h(loginHint) + '</p>' +
+                '<div class="ext-row">' +
+                  '<button class="ext-btn ' + (loggedOut || offline ? '' : 'ghost') + '" type="button">打开 JavDB 登录页</button>' +
+                  '<button class="ext-btn" type="button"' + syncDisabled + '>立即同步</button>' +
+                '</div>' +
+              '</section>' +
+              '<section class="ext-section">' +
+                '<h2>抓取设置</h2>' +
+                '<p>扩展获取 JavDB 评分、评分人数与评论候选；最热评论按有用数排序，过滤无关内容后最多保留 5 条，不翻译原文。</p>' +
+                '<div class="ext-row">' +
+                  '<label class="ext-field">后台检查间隔<select class="ext-select"><option>每 45 秒（推荐）</option><option>每 30 秒</option><option>每 60 秒</option></select></label>' +
+                  '<label class="ext-field">打开 JavDB 时<select class="ext-select"><option>立即检查并同步</option><option>仅显示状态</option></select></label>' +
+                '</div>' +
+              '</section>' +
+              '<section class="ext-section">' +
+                '<h2>隐私</h2>' +
+                '<ul><li>只读取 <span class="ext-code">javdb.com</span> 的登录态；Cookie 不会离开浏览器。</li><li>评分和评论只发送到本机 Muse 回环接口，不上传到第三方服务。</li><li>遇到验证拦截时停止当前任务，等待你在浏览器中完成验证。</li></ul>' +
+              '</section>' +
+            '</div>';
+          return '<div class="ext-app">' + content + '</div>';
+        }
+
+        function mobileTopbar(searchText) {
+          return (
+            '<header class="m-topbar">' +
+              '<button class="icon-btn" type="button" aria-label="打开导航">' + icon('menu', 17) + '</button>' +
+              '<span class="m-brand">Muse</span>' +
+              '<div class="m-search">' + icon('search', 14) + '<span>' + h(searchText) + '</span></div>' +
+            '</header>'
+          );
+        }
+
+        function mobileCard(v) {
+          return (
+            '<article class="m-card">' +
+              '<div class="m-cover cover cover-' + v.tint + '">' +
+                ratingBadge(v) +
+                (v.isCollection ? '<span class="collection-badge">合集 · ' + v.collectionCount + ' 集</span>' : '') +
+                '<span class="cover-scene">' + h(v.scene) + '</span>' +
+                '<button class="m-kebab" type="button" aria-label="更多">' + icon('more', 15) + '</button>' +
+                '<span class="m-card-title">' + videoTitle(v) + '</span>' +
+              '</div>' +
+              '<div class="m-card-body"><span>' + h(videoMeta(v)) + '</span><span class="like">' + icon('heart', 10) + h(v.likes) + '</span></div>' +
+            '</article>'
+          );
+        }
+
+        function mobileSortSheet() {
+          return (
+            '<div class="m-sort-sheet" role="dialog" aria-label="排序方式">' +
+              '<div class="m-sheet">' +
+                '<div class="m-sheet-handle"></div>' +
+                '<div class="m-sheet-head"><strong>排序方式</strong><button class="icon-btn" type="button" aria-label="关闭">' + icon('close', 15) + '</button></div>' +
+                '<div class="m-sheet-row">最近添加</div>' +
+                '<div class="m-sheet-row">文件名称</div>' +
+                '<div class="m-sheet-row">文件大小</div>' +
+                '<div class="m-sheet-divider"></div>' +
+                '<div class="m-sheet-row active">' + starIcon(13) + 'JavDB 评分 · 高 → 低<span class="check">' + icon('check', 15) + '</span></div>' +
+                '<div class="m-sheet-row">' + starIcon(13) + 'JavDB 评分 · 低 → 高</div>' +
+              '</div>' +
+            '</div>'
+          );
+        }
+
+        function mobileLibrary(state) {
+          const items = [VIDEOS[0], VIDEOS[1], VIDEOS[2], VIDEOS[3], VIDEOS[4], VIDEOS[5], VIDEOS[10], VIDEOS[8]];
+          return (
+            '<div class="mobile-app" style="position:relative">' +
+              mobileTopbar('搜索番号、标题或演员') +
+              '<div class="m-navbar"><span class="title">收藏库</span><span class="action" style="margin-left:auto">128 部</span></div>' +
+              '<div class="m-toolbar">' +
+                '<span class="m-chip">' + icon('filter', 13) + '筛选</span>' +
+                '<span class="m-chip accent-outline">' + starIcon(12) + 'JavDB 评分 ↓</span>' +
+                '<span class="m-count">共 128 部</span>' +
+              '</div>' +
+              '<div class="m-grid">' + items.map(mobileCard).join('') + '</div>' +
+              (state === 'sortSheet' ? mobileSortSheet() : '') +
+            '</div>'
+          );
+        }
+
+        function mobileDetailComments(state) {
+          if (state === 'waitingExt') return statusBox('', 'puzzle', '等待桌面扩展同步', '评分已同步；请在已登录 JavDB 的桌面浏览器中打开 Muse，扩展会自动继续获取评论。');
+          if (state === 'loginRequired') return statusBox('warn', 'lock', '需要登录 JavDB', '请在桌面浏览器中登录 JavDB，扩展会自动获取评论并同步到手机。');
+          if (state === 'noComments') return statusBox('', 'comment', '暂无评论', '这部影片还没有短评，或评论尚未同步。');
+          if (state === 'filteredEmpty') return statusBox('', 'filter', '过滤后没有相关内容', '已检查 24 条候选，未发现与影片内容直接相关的评价。');
+          return COMMENTS.map(function (comment) { return commentItem(comment, { clamped: true }); }).join('');
+        }
+
+        function mobileDetailStatus(state) {
+          if (state === 'waitingExt') return '<div class="m-status">' + icon('puzzle', 14) + '<span class="grow">评分已同步 · 评论等待桌面扩展</span></div>';
+          if (state === 'loginRequired') return '<div class="m-status">' + icon('lock', 14) + '<span class="grow">需要登录 JavDB</span></div>';
+          if (state === 'noComments') return '<div class="m-status">' + icon('check', 14) + '<span class="grow">评分已同步 · 暂无评论</span></div>';
+          if (state === 'filteredEmpty') return '<div class="m-status">' + icon('filter', 14) + '<span class="grow">评分已同步 · 评论已过滤</span></div>';
+          return '<div class="m-status">' + icon('check', 14) + '<span class="grow">JavDB 数据已同步 · 10:42</span></div>';
+        }
+
+        function mobileDetail(state) {
+          const v = VIDEOS[2];
+          const badge = state === 'waitingExt' || state === 'loginRequired'
+            ? '<span class="tiny-badge warn">未同步</span>'
+            : state === 'noComments' || state === 'filteredEmpty'
+              ? '<span class="tiny-badge">0 条</span>'
+              : '<span class="tiny-badge good">5 条</span>';
+          const tool = state === 'filteredEmpty' ? '已过滤' : state === 'noComments' ? '按有用数' : '最多 5 条';
+          return (
+            '<div class="mobile-app">' +
+              '<header class="m-topbar">' +
+                '<button class="icon-btn" type="button" aria-label="返回" data-jump="mobileLibrary">' + icon('chevronLeft', 18) + '</button>' +
+                '<span class="m-brand">详情</span>' +
+                '<div class="m-search">' + icon('search', 14) + '<span>搜索收藏</span></div>' +
+              '</header>' +
+              '<div class="m-navbar"><span class="title">' + videoTitle(v) + '</span><button class="icon-btn" type="button" aria-label="更多">' + icon('more', 16) + '</button></div>' +
+              '<div class="m-detail">' +
+                '<div class="m-detail-cover">' +
+                  '<div class="cover cover-' + v.tint + '">' +
+                    '<span class="cover-scene">' + h(v.scene) + '</span>' +
+                    '<span class="cover-studio">' + h(v.studio) + '</span>' +
+                    '<span class="duration-badge">' + h(v.duration) + '</span>' +
+                  '</div>' +
+                '</div>' +
+                '<p class="m-caption">' + h(v.code) + ' · ' + h(v.res) + ' · ' + h(v.size) + '</p>' +
+                '<div class="m-play-row"><button class="m-play-btn" type="button">' + icon('play', 15) + '播放</button><button class="m-like-btn" type="button">' + icon('heart', 14) + '12</button></div>' +
+                mobileDetailStatus(state) +
+                '<div class="m-rating-strip">' + starIcon(15) + '<span>JavDB 评分</span><span class="grow"></span><strong>4.43 / 5</strong><span class="muted">2302 人</span></div>' +
+                '<div class="m-section-title"><span>热门评论</span><span class="muted">' + badge + '<span style="margin-left:6px">' + tool + '</span></span></div>' +
+                '<section class="m-comments">' + mobileDetailComments(state) + '</section>' +
+              '</div>' +
+            '</div>'
+          );
+        }
+
+        const BOARDS = {
+          library: {
+            label: '收藏库',
+            title: '收藏库 · 桌面 1440×900',
+            description: '单影片卡显示 JavDB 评分角标；新增评分排序并默认按高→低排列，未评分影片排在最后。',
+            width: 1440,
+            height: 900,
+            initial: 'grid',
+            states: [['grid', '网格'], ['list', '列表'], ['sortMenu', '排序菜单']],
+            render: libraryDesktop
+          },
+          detail: {
+            label: '详情',
+            title: '影片详情 · 桌面 1440×900',
+            description: '详情页补充 JavDB 评分与热评，并完整呈现等待扩展、未登录、过滤为空与失败等同步状态。',
+            width: 1440,
+            height: 900,
+            initial: 'default',
+            states: [['default', '默认'], ['waitingExt', '等待扩展'], ['loginRequired', '未登录'], ['noComments', '无评论'], ['filteredEmpty', '过滤为空'], ['failed', '失败'], ['long', '长评论']],
+            render: detailDesktop
+          },
+          tasks: {
+            label: '任务',
+            title: '任务中心 · 桌面 1440×900',
+            description: '把 JavDB 同步纳入既有任务中心；扩展离线是等待状态，验证拦截与失败可重试。',
+            width: 1440,
+            height: 900,
+            initial: 'default',
+            states: [['default', '混合队列'], ['waitingExt', '等待扩展'], ['running', '同步中'], ['success', '已完成'], ['failed', '失败']],
+            render: tasksDesktop
+          },
+          settings: {
+            label: '设置',
+            title: '设置 · JavDB 与评论 · 桌面 1440×900',
+            description: '集中显示扩展连接、JavDB 登录态、抓取内容与可选 LLM 筛选；明确 Cookie 不回传 Muse。',
+            width: 1440,
+            height: 900,
+            initial: 'default',
+            states: [['default', '已连接'], ['notInstalled', '未安装'], ['loggedOut', '未登录'], ['syncing', '同步中']],
+            render: settingsDesktop
+          },
+          extension: {
+            label: '扩展',
+            title: '扩展选项页 · 1440×900',
+            description: '扩展自身负责读取 JavDB 登录态与发起抓取；选项页可配对 Muse、查看登录态和设置检查间隔。',
+            width: 1440,
+            height: 900,
+            initial: 'default',
+            states: [['default', '正常'], ['loggedOut', '未登录'], ['offline', 'Muse 离线']],
+            render: extOptions
+          },
+          mobileLibrary: {
+            label: '移动收藏',
+            title: '移动端收藏库 · 390×844',
+            description: '移动端只展示桌面扩展已同步的评分角标，并提供只读评分排序；不能主动触发抓取。',
+            width: 390,
+            height: 844,
+            initial: 'default',
+            states: [['default', '默认'], ['sortSheet', '排序面板']],
+            render: mobileLibrary
+          },
+          mobileDetail: {
+            label: '移动详情',
+            title: '移动端详情 · 390×844',
+            description: '移动端展示已同步的评分与热评；需要扩展或登录态时只说明原因，不提供抓取入口。',
+            width: 390,
+            height: 844,
+            initial: 'default',
+            states: [['default', '默认'], ['waitingExt', '等待扩展'], ['loginRequired', '未登录'], ['noComments', '无评论'], ['filteredEmpty', '过滤为空']],
+            render: mobileDetail
+          }
+        };
+
+        const current = {
+          board: 'library',
+          stateByBoard: Object.keys(BOARDS).reduce(function (acc, key) {
+            acc[key] = BOARDS[key].initial;
+            return acc;
+          }, {}),
+          zoom: 'fit'
+        };
+
+        const boardControl = document.getElementById('boardControl');
+        const stateControl = document.getElementById('stateControl');
+        const stageScroll = document.getElementById('stageScroll');
+        const stageFit = document.getElementById('stageFit');
+        const deviceFrame = document.getElementById('deviceFrame');
+        const zoomBtn = document.getElementById('zoomBtn');
+
+        function renderControls() {
+          const board = BOARDS[current.board];
+          const activeState = current.stateByBoard[current.board];
+          boardControl.innerHTML = Object.keys(BOARDS).map(function (key) {
+            return '<button type="button" data-board="' + key + '" aria-pressed="' + (key === current.board) + '">' + h(BOARDS[key].label) + '</button>';
+          }).join('');
+          stateControl.innerHTML = board.states.map(function (item) {
+            return '<button type="button" data-state="' + item[0] + '" aria-pressed="' + (item[0] === activeState) + '">' + h(item[1]) + '</button>';
+          }).join('');
+        }
+
+        function applyScale() {
+          const board = BOARDS[current.board];
+          const available = Math.max(280, stageScroll.clientWidth - 44);
+          const scale = current.zoom === 'fit' ? Math.min(1, available / board.width) : 1;
+          deviceFrame.style.width = board.width + 'px';
+          deviceFrame.style.height = board.height + 'px';
+          deviceFrame.style.transform = 'scale(' + scale + ')';
+          stageFit.style.width = (board.width * scale) + 'px';
+          stageFit.style.height = (board.height * scale) + 'px';
+          zoomBtn.textContent = current.zoom === 'fit' ? '适应窗口' : '100%';
+        }
+
+        function render() {
+          const key = current.board;
+          const board = BOARDS[key];
+          const state = current.stateByBoard[key];
+          const stateItem = board.states.find(function (item) { return item[0] === state; }) || board.states[0];
+          renderControls();
+          document.getElementById('stageTitle').textContent = board.title;
+          document.getElementById('stageDescription').textContent = board.description;
+          document.getElementById('stateLabel').textContent = stateItem[1];
+          document.getElementById('zoomLabel').textContent = board.width + '×' + board.height;
+          deviceFrame.innerHTML = board.render(state);
+          applyScale();
+        }
+
+        boardControl.addEventListener('click', function (event) {
+          const button = event.target.closest('[data-board]');
+          if (!button) return;
+          current.board = button.getAttribute('data-board');
+          current.zoom = 'fit';
+          render();
+        });
+
+        stateControl.addEventListener('click', function (event) {
+          const button = event.target.closest('[data-state]');
+          if (!button) return;
+          current.stateByBoard[current.board] = button.getAttribute('data-state');
+          render();
+        });
+
+        zoomBtn.addEventListener('click', function () {
+          current.zoom = current.zoom === 'fit' ? 'actual' : 'fit';
+          applyScale();
+        });
+
+        deviceFrame.addEventListener('click', function (event) {
+          const jump = event.target.closest('[data-jump]');
+          if (!jump) return;
+          const target = jump.getAttribute('data-jump');
+          if (!BOARDS[target]) return;
+          current.board = target;
+          current.zoom = 'fit';
+          render();
+          document.querySelector('.stage-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+
+        window.addEventListener('resize', applyScale);
+        render();
+      })();
+    </script>
+  </body>
+</html>
