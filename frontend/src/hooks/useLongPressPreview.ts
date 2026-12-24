@@ -26,8 +26,12 @@ export type LongPressPreview = {
  * 移动端海报卡片的「长按封面预览」。
  *
  * 手势节奏与交互稿一致：按住 120ms 出现进度环，400ms 触发预览；提前松手仍按
- * 轻点打开详情。滑动超过 8px、pointercancel、页面隐藏或窗口失焦都立即取消。
- * 触发后松手会停掉等待/播放并吞掉紧随其后的 click。
+ * 轻点打开详情。触发后松手不会停止预览，只吞掉紧随其后的 click；预览保持循环
+ * 播放，直到用户跳转到其他页面（卡片卸载）或长按另一张卡片（同一时间只允许
+ * 一张卡片在播，新预览会停掉旧预览）。
+ *
+ * 滑动超过 8px、pointercancel、页面隐藏或窗口失焦只在触发前取消手势，避免误触；
+ * 触发后的预览不会因为这些动作停止。
  *
  * 不可预览的卡片（缺失、磁盘未接入、网盘离线/在线、减少动态效果）不显示进度环、
  * 不发请求；但按住超过 400ms 后松手同样不打开详情页，避免误触。
@@ -117,14 +121,14 @@ export function useLongPressPreview(
         document.removeEventListener("visibilitychange", onVisibility);
       };
 
-      const finish = (suppressClick: boolean, callStop = true) => {
+      const finish = (stopPreview: boolean, suppressClick: boolean) => {
         if (pressRef.current !== press) return;
         pressRef.current = null;
         cancelActiveRef.current = null;
         clearTimers();
         detach();
         setRingVisible(false);
-        if (callStop && press.activated) stopRef.current();
+        if (stopPreview && press.activated) stopRef.current();
         if (suppressClick && press.activated) {
           suppressClickUntil.current = Date.now() + PRESS_CLICK_SUPPRESS_MS;
         }
@@ -134,22 +138,23 @@ export function useLongPressPreview(
         if (move.pointerId !== pointerId) return;
         const dx = move.clientX - press.x;
         const dy = move.clientY - press.y;
-        // 滑动是滚动/翻页意图，不吞掉后续 click。
+        // 滑动是滚动/翻页意图：触发前取消且不吞 click；触发后保留预览。
         if (dx * dx + dy * dy > PRESS_MOVE_TOLERANCE_PX * PRESS_MOVE_TOLERANCE_PX) {
-          finish(false);
+          finish(false, false);
         }
       };
       const onUp = (up: PointerEvent) => {
         if (up.pointerId !== pointerId) return;
-        finish(true);
+        // 松手只吞掉 click，不停止已经触发的预览。
+        finish(false, true);
       };
       const onCancel = (cancel: PointerEvent) => {
         if (cancel.pointerId !== pointerId) return;
-        finish(true);
+        finish(false, true);
       };
-      const onBlur = () => finish(true);
+      const onBlur = () => finish(false, true);
       const onVisibility = () => {
-        if (document.visibilityState === "hidden") finish(true);
+        if (document.visibilityState === "hidden") finish(false, true);
       };
 
       cancelActiveRef.current = () => {

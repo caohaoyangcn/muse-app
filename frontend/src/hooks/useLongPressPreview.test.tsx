@@ -15,13 +15,20 @@ import {
 } from "./useLongPressPreview";
 
 let latest: LongPressPreview | null = null;
+let second: LongPressPreview | null = null;
 let root: Root | null = null;
 let host: HTMLElement | null = null;
+let card: HTMLElement;
 let ensureVideoPreview: ReturnType<typeof vi.fn<(videoId: number) => Promise<PreviewState>>>;
 
 function state(): LongPressPreview {
   if (!latest) throw new Error("the long-press preview hook has not rendered yet");
   return latest;
+}
+
+function secondState(): LongPressPreview {
+  if (!second) throw new Error("the second long-press preview hook has not rendered yet");
+  return second;
 }
 
 function Probe({
@@ -37,12 +44,27 @@ function Probe({
   return null;
 }
 
+function PairProbe() {
+  latest = useLongPressPreview(1, true, true);
+  second = useLongPressPreview(2, true, true);
+  return null;
+}
+
 async function mount(props: { videoId?: number; eligible?: boolean; enabled?: boolean } = {}) {
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
   await act(async () => {
     root?.render(<Probe {...props} />);
+  });
+}
+
+async function mountPair() {
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(<PairProbe />);
   });
 }
 
@@ -58,16 +80,33 @@ async function advance(ms: number): Promise<void> {
   });
 }
 
-function pointerDown(target: Element | null = null, x = 100, y = 100): void {
+function pointerDownFor(
+  hook: LongPressPreview,
+  currentTarget: HTMLElement,
+  target: Element | null = null,
+  x = 100,
+  y = 100,
+): void {
   act(() => {
-    state().onPointerDown({
+    hook.onPointerDown({
       button: 0,
       pointerId: 1,
       clientX: x,
       clientY: y,
       isPrimary: true,
       target,
+      currentTarget,
     } as unknown as ReactPointerEvent<HTMLElement>);
+  });
+}
+
+function pointerDown(target: Element | null = null, x = 100, y = 100): void {
+  pointerDownFor(state(), card, target, x, y);
+}
+
+function pointerDownOn(target: Element): void {
+  act(() => {
+    target.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
   });
 }
 
@@ -94,16 +133,20 @@ beforeEach(() => {
     makePreviewState({ mediaPath: "previews/pv-1.mp4", updatedAt: 9 }),
   );
   configureClient({ ensureVideoPreview } as unknown as MuseClient);
+  card = document.createElement("div");
+  document.body.appendChild(card);
 });
 
 afterEach(async () => {
   latest = null;
+  second = null;
   await act(async () => {
     root?.unmount();
   });
   root = null;
   host?.remove();
   host = null;
+  card.remove();
   vi.useRealTimers();
 });
 
@@ -147,7 +190,7 @@ describe("useLongPressPreview", () => {
     expect(state().consumeClickSuppression()).toBe(false);
   });
 
-  it("stops playback and swallows the click when released after the trigger", async () => {
+  it("keeps playing after release and swallows the release click", async () => {
     await mount();
 
     pointerDown();
@@ -157,12 +200,51 @@ describe("useLongPressPreview", () => {
     expect(state().mediaURL).toBe("/previews/pv-1.mp4?v=9");
 
     windowPointer("pointerup");
-    expect(state().phase).toBe("idle");
-    expect(state().mediaURL).toBeNull();
+    expect(state().phase).toBe("ready");
+    expect(state().mediaURL).toBe("/previews/pv-1.mp4?v=9");
     expect(state().consumeClickSuppression()).toBe(true);
     expect(state().consumeClickSuppression()).toBe(false);
 
     await advance(PRESS_CLICK_SUPPRESS_MS + 1);
+  });
+
+  it("keeps playing when the user taps elsewhere on the page", async () => {
+    await mount();
+
+    pointerDown();
+    await advance(PRESS_TRIGGER_MS);
+    await flush();
+    windowPointer("pointerup");
+    expect(state().phase).toBe("ready");
+
+    const outside = document.createElement("button");
+    document.body.appendChild(outside);
+    pointerDownOn(outside);
+    expect(state().phase).toBe("ready");
+    expect(state().mediaURL).toBe("/previews/pv-1.mp4?v=9");
+    outside.remove();
+  });
+
+  it("stops the current preview when another card is long-pressed", async () => {
+    await mountPair();
+    const firstCard = card;
+    const secondCard = document.createElement("div");
+    document.body.appendChild(secondCard);
+
+    pointerDownFor(state(), firstCard);
+    await advance(PRESS_TRIGGER_MS);
+    await flush();
+    windowPointer("pointerup");
+    expect(state().phase).toBe("ready");
+
+    pointerDownFor(secondState(), secondCard);
+    await advance(PRESS_TRIGGER_MS);
+    await flush();
+
+    expect(secondState().phase).toBe("ready");
+    expect(state().phase).toBe("idle");
+    expect(state().mediaURL).toBeNull();
+    secondCard.remove();
   });
 
   it("cancels when the finger moves more than 8px", async () => {
