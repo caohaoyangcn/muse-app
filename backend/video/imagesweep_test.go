@@ -329,3 +329,36 @@ func TestSweepClearsHighlightsOfDeletedVideo(t *testing.T) {
 		t.Errorf("the deleted favorite's highlight file should be swept, stat err = %v", err)
 	}
 }
+
+func TestRemoveOrphanedImagesSweepsPreviewCache(t *testing.T) {
+	svc, dataDir := newTestService(t)
+	p := writeFakeVideo(t, dataDir, "preview-live.mp4", 10)
+	v, err := svc.AddVideo(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previewDir := filepath.Join(dataDir, PreviewRelativeDir)
+	live := writeImage(t, previewDir, PreviewFileName(v.ID), "live")
+	orphan := writeImage(t, previewDir, PreviewFileName(999), "orphan")
+	part := writeImage(t, previewDir, PreviewFileName(v.ID)+".part", "in flight")
+	foreign := writeImage(t, previewDir, "notes.txt", "keep")
+
+	result, err := svc.RemoveOrphanedImages()
+	if err != nil {
+		t.Fatalf("sweep: %v", err)
+	}
+	if result.Removed != 1 {
+		t.Errorf("removed = %d, want 1 preview", result.Removed)
+	}
+	if result.Scanned != 4 {
+		t.Errorf("scanned = %d, want 4 preview entries", result.Scanned)
+	}
+	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
+		t.Errorf("orphan preview survived: %v", err)
+	}
+	for _, path := range []string{live, part, foreign} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("%s must survive the sweep: %v", path, err)
+		}
+	}
+}

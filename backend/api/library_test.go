@@ -26,6 +26,8 @@ type memVideoRepo struct {
 	// dashboard projection and the facade passthroughs read.
 	highlights      []video.Highlight
 	nextHighlightID int64
+	// previews backs GetVideoPreview / SaveVideoPreview for the facade test.
+	previews map[int64]video.VideoPreview
 }
 
 func (r *memVideoRepo) Create(v *video.Video) error {

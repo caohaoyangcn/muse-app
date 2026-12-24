@@ -442,3 +442,31 @@ func TestListHighlightsGallery(t *testing.T) {
 		t.Errorf("trashed favorite's highlights still appeared: %+v", items)
 	}
 }
+
+// memVideoRepo preview methods: the facade test for EnsureVideoPreview uses a
+// minimal cache map keyed by video id.
+func (r *memVideoRepo) GetVideoPreview(videoID int64) (*video.VideoPreview, error) {
+	for i := range r.all {
+		if r.all[i].ID == videoID {
+			if r.previews == nil {
+				return nil, video.ErrNotFound
+			}
+			if p, ok := r.previews[videoID]; ok {
+				copied := p
+				return &copied, nil
+			}
+		}
+	}
+	return nil, video.ErrNotFound
+}
+
+func (r *memVideoRepo) SaveVideoPreview(p *video.VideoPreview) (bool, error) {
+	if _, err := r.GetAny(p.VideoID); err != nil {
+		return false, nil
+	}
+	if r.previews == nil {
+		r.previews = make(map[int64]video.VideoPreview)
+	}
+	r.previews[p.VideoID] = *p
+	return true, nil
+}
