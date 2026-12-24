@@ -141,6 +141,21 @@ func TestImageRequestUsesImageHeadersWithoutCookie(t *testing.T) {
 	}
 }
 
+func TestNewRequestAppliesImageHeadersWithoutSending(t *testing.T) {
+	client := New(Config{Limiter: NoLimit})
+	request, err := client.NewRequest(context.Background(), Request{
+		URL:  "https://example.test/cover.jpg",
+		Kind: KindImage,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := DefaultProfile()
+	if request.Header.Get("User-Agent") != profile.UserAgent || request.Header.Get("Accept") != imageAccept || request.Header.Get("Sec-Fetch-Dest") != "image" {
+		t.Fatalf("request headers = %v", request.Header)
+	}
+}
+
 func TestClientHonorsPerRequestRedirectPolicy(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/start" {

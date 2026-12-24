@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"muse-app/backend/scrape"
 	"muse-app/backend/video"
 )
 
@@ -1245,19 +1246,22 @@ func (s *Service) fetchCover(rawURL, providerName string) (fetchedCover, error) 
 			return responseCover(res, err)
 		}
 	}
-	client := &http.Client{Timeout: 20 * time.Second}
-	res, err := client.Get(rawURL)
+	res, err := fallbackCoverClient.Do(ctx, scrape.Request{
+		Method: http.MethodGet,
+		URL:    rawURL,
+		Kind:   scrape.KindImage,
+	})
 	return responseCover(res, err)
 }
 
+var fallbackCoverClient = scrape.New(scrape.Config{Timeout: 20 * time.Second})
+
 func coverRequest(ctx context.Context, rawURL string) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 Muse/1.0")
-	req.Header.Set("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
-	return req, nil
+	return fallbackCoverClient.NewRequest(ctx, scrape.Request{
+		Method: http.MethodGet,
+		URL:    rawURL,
+		Kind:   scrape.KindImage,
+	})
 }
 
 func responseCover(res *http.Response, err error) (fetchedCover, error) {

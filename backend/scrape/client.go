@@ -87,8 +87,10 @@ func (c *Client) Limiter() Limiter {
 	return c.limiter
 }
 
-// Do builds, signs, throttles and sends one request.
-func (c *Client) Do(ctx context.Context, spec Request) (*http.Response, error) {
+// NewRequest builds a request with the shared browser headers applied without
+// sending it. Callers that must use a provider-owned HTTP client still get the
+// same fingerprint as Client.Do.
+func (c *Client) NewRequest(ctx context.Context, spec Request) (*http.Request, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -111,6 +113,18 @@ func (c *Client) Do(ctx context.Context, spec Request) (*http.Response, error) {
 		return nil, err
 	}
 	c.applyHeaders(req, spec)
+	return req, nil
+}
+
+// Do builds, signs, throttles and sends one request.
+func (c *Client) Do(ctx context.Context, spec Request) (*http.Response, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	req, err := c.NewRequest(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
 
 	client := c.client
 	if spec.CheckRedirect != nil {
