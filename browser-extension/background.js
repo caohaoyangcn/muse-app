@@ -13,7 +13,15 @@ import {
   loadPairingToken,
   loadPollingSettings,
 } from "./config.js";
-import { applyBackoff, reserveMovieSlot } from "./rate-limit.js";
+import {
+  applyBackoff,
+  BLOCKED_STREAK_LIMIT,
+  jitterDelay,
+  noteJavDBSuccess,
+  parseRetryAfterMs,
+  reserveJavDBRequest,
+  reserveMovieSlot,
+} from "./rate-limit.js";
 
 const JAVDB_ORIGINS = [
   "https://javdb.com",
@@ -27,7 +35,6 @@ const POLL_ALARM = "javdb-poll";
 // quickly queued work can consume that budget.
 const MAX_JOBS_PER_POLL = 1;
 const MAX_REVIEW_CANDIDATES = 30;
-const REVIEW_PAGE_DELAY_MS = 800;
 const RATE_STATE_KEY = "javdbRateLimit";
 const TAB_TIMEOUT_MS = 20000;
 const MUSE_TIMEOUT_MS = 8000;
@@ -36,6 +43,7 @@ let polling = false;
 let workerTabId = null;
 let visitorTab = null;
 let offscreenPromise = null;
+let lastBlockedRetryAfterMs = 0;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -49,12 +57,23 @@ async function loadRateState() {
     const value = stored?.[RATE_STATE_KEY];
     return {
       starts: Array.isArray(value?.starts) ? value.starts : [],
+      requestStarts: Array.isArray(value?.requestStarts) ? value.requestStarts : [],
+      lastRequestAt: Number(value?.lastRequestAt) || 0,
       cooldownUntil: Number(value?.cooldownUntil) || 0,
       backoffLevel: Number.isInteger(value?.backoffLevel) ? value.backoffLevel : 0,
+      blockedStreak: Number.isInteger(value?.blockedStreak) ? value.blockedStreak : 0,
       lastBlockAt: Number(value?.lastBlockAt) || 0,
     };
   } catch {
-    return { starts: [], cooldownUntil: 0, backoffLevel: 0, lastBlockAt: 0 };
+    return {
+      starts: [],
+      requestStarts: [],
+      lastRequestAt: 0,
+      cooldownUntil: 0,
+      backoffLevel: 0,
+      blockedStreak: 0,
+      lastBlockAt: 0,
+    };
   }
 }
 
@@ -65,6 +84,18 @@ async function saveRateState(state) {
     // Persisting the limiter is best-effort; the in-memory poll state still
     // prevents bursts during this worker lifetime.
   }
+}
+
+async function awaitJavDBRequestSlot() {
+  let state = await loadRateState();
+  let reserved = reserveJavDBRequest(state, Date.now());
+  while (!reserved.allowed && reserved.reason === "spacing") {
+    await sleep(reserved.waitMs);
+    state = await loadRateState();
+    reserved = reserveJavDBRequest(state, Date.now());
+  }
+  await saveRateState(reserved.state);
+  return reserved;
 }
 
 async function tryReserveMovieSlot() {
@@ -88,23 +119,24 @@ async function tryReserveMovieSlot() {
 async function recordJavDBBackoff(message) {
   const now = Date.now();
   const state = await loadRateState();
-  const next = applyBackoff(state, now);
+  const retryAfterMs = lastBlockedRetryAfterMs;
+  lastBlockedRetryAfterMs = 0;
+  const next = applyBackoff(state, now, Math.random, retryAfterMs);
   await saveRateState({ ...next, lastBlockMessage: message || "" });
   await setStatus({
     nextAllowedAt: next.cooldownUntil,
     rateLimitReason: "cooldown",
-    lastError: message || "JavDB 限流退避中",
+    lastError:
+      next.blockedStreak >= BLOCKED_STREAK_LIMIT
+        ? "连续被 JavDB 拦截，已暂停抓取 30 分钟"
+        : message || "JavDB 限流退避中",
   });
   return next.cooldownUntil;
 }
 
-async function resetJavDBBackoff() {
+async function markJavDBSuccess() {
   const state = await loadRateState();
-  if (state.backoffLevel === 0 && state.cooldownUntil === 0) {
-    await setStatus({ nextAllowedAt: 0, rateLimitReason: "" });
-    return;
-  }
-  await saveRateState({ ...state, cooldownUntil: 0, backoffLevel: 0 });
+  await saveRateState(noteJavDBSuccess(state, Date.now()));
   await setStatus({ nextAllowedAt: 0, rateLimitReason: "" });
 }
 
@@ -343,6 +375,17 @@ function hasCommentLoginWall(html) {
 }
 
 async function fetchJavDBHTML(url, headers = {}) {
+  const slot = await awaitJavDBRequestSlot();
+  if (!slot.allowed) {
+    return {
+      kind: "throttled",
+      status: 0,
+      url,
+      html: "",
+      retryAt: slot.retryAt,
+      message: slot.reason === "cooldown" ? "JavDB 退避保护中" : "本地限流保护中",
+    };
+  }
   let res;
   try {
     res = await fetch(url, {
@@ -370,6 +413,7 @@ async function fetchJavDBHTML(url, headers = {}) {
     return { kind: "auth_required", status: res.status, url: finalURL, html };
   }
   if (res.status === 403 || res.status === 429 || looksBlocked(html)) {
+    lastBlockedRetryAfterMs = parseRetryAfterMs(res.headers?.get?.("Retry-After"));
     return { kind: "blocked", status: res.status, url: finalURL, html };
   }
   if (res.status === 404) {
@@ -471,6 +515,16 @@ function blockedSubmission(job, message, rating = 0, ratingCount = 0) {
   });
 }
 
+function throttledSubmission(job, retryAt = 0) {
+  const retrySeconds = Math.max(1, Math.ceil(Math.max(0, retryAt - Date.now()) / 1000));
+  return baseSubmission(job, {
+    result: "blocked",
+    errorCode: "local_throttled",
+    message: `本地限流保护中，约 ${retrySeconds} 秒后自动继续`,
+    retryAt,
+  });
+}
+
 function notFoundSubmission(job) {
   return baseSubmission(job, {
     result: "not_found",
@@ -512,6 +566,7 @@ async function findMovieURL(code) {
   for (const origin of JAVDB_ORIGINS) {
     const url = `${origin}/search?q=${encodeURIComponent(code)}&f=all`;
     const page = await fetchJavDBHTML(url);
+    if (page.kind === "throttled") return { throttled: true, retryAt: page.retryAt };
     // A challenge is global: probing every mirror would only multiply requests.
     if (page.kind === "blocked") return { blocked: true };
     if (page.kind === "auth_required") return { authRequired: true };
@@ -533,6 +588,9 @@ async function findMovieURL(code) {
 
 async function collectViaFetch(job, commentsEnabled, detailURL) {
   const detailPage = await fetchJavDBHTML(detailURL);
+  if (detailPage.kind === "throttled") {
+    return { throttled: true, retryAt: detailPage.retryAt };
+  }
   if (detailPage.kind === "auth_required") {
     return { submission: authSubmission(job) };
   }
@@ -602,6 +660,9 @@ async function collectViaFetch(job, commentsEnabled, detailURL) {
     const headers = { "X-Requested-With": "XMLHttpRequest" };
     if (detail.csrf) headers["X-CSRF-Token"] = detail.csrf;
     const page = await fetchJavDBHTML(currentURL, headers);
+    if (page.kind === "throttled") {
+      return { throttled: true, retryAt: page.retryAt };
+    }
     if (page.kind === "auth_required") {
       authRequired = true;
       break;
@@ -640,7 +701,6 @@ async function collectViaFetch(job, commentsEnabled, detailURL) {
         nextURL = "";
       }
     }
-    if (nextURL) await sleep(REVIEW_PAGE_DELAY_MS);
   }
 
   if (loginWall && fetchedCandidates.length === 0 && hasCommentLoginWall(detailPage.html)) {
@@ -746,6 +806,10 @@ function matchingVisitorTab(job) {
 }
 
 async function collectInWorkerTab(url, job, commentsEnabled) {
+  const slot = await awaitJavDBRequestSlot();
+  if (!slot.allowed) {
+    return throttledSubmission(job, slot.retryAt);
+  }
   try {
     if (workerTabId == null) {
       const tab = await chrome.tabs.create({ url, active: false });
@@ -790,6 +854,9 @@ async function collectWithVisitorTab(visitor, job, commentsEnabled) {
 async function collectJob(job, commentsEnabled) {
   const visitor = matchingVisitorTab(job);
   const located = await findMovieURL(job.code);
+  if (located.throttled) {
+    return throttledSubmission(job, located.retryAt);
+  }
   if (located.blocked) {
     if (visitor) {
       const viaVisitor = await collectWithVisitorTab(visitor, job, commentsEnabled);
@@ -828,6 +895,9 @@ async function collectJob(job, commentsEnabled) {
   if (fetched?.submission) {
     if (visitor && visitorTab === visitor) visitorTab = null;
     return fetched.submission;
+  }
+  if (fetched?.throttled) {
+    return throttledSubmission(job, fetched.retryAt);
   }
 
   // Fetch failed (including a verification challenge): retry once through a
@@ -926,10 +996,28 @@ async function pollJavDB({ force = false, tabId = null, code = "" } = {}) {
         message: "JavDB 抓取没有返回结果",
       });
     }
+    if (submission.result === "blocked" && submission.errorCode === "local_throttled") {
+      // Local pacing, not a JavDB block: keep the job waiting instead of
+      // burning a backend failure/retry on it.
+      await setStatus({
+        currentCode: "",
+        processed: 0,
+        nextAllowedAt: submission.retryAt,
+        rateLimitReason: "rate_limit",
+      });
+      await sendHeartbeat(loggedIn);
+      return {
+        ok: true,
+        processed: 0,
+        skipped: true,
+        reason: "local_throttle",
+        retryAt: submission.retryAt,
+      };
+    }
     if (submission.result === "blocked" || submission.result === "error") {
       await recordJavDBBackoff(submission.message);
     } else if (submission.result === "ok" || submission.result === "not_found") {
-      await resetJavDBBackoff();
+      await markJavDBSuccess();
     }
 
     const submitted = await submitResult(submission);
@@ -961,11 +1049,14 @@ async function pollJavDB({ force = false, tabId = null, code = "" } = {}) {
 
 async function schedulePollAlarm() {
   const { interval } = await loadPollingSettings();
+  // A jittered one-shot alarm avoids the fixed polling cadence that automated
+  // clients show; each poll schedules the next randomized wait itself.
+  const baseMs = Math.max(30, interval) * 1000;
+  const delayMs = jitterDelay(Math.round(baseMs * 0.8), Math.round(baseMs * 1.35));
   try {
     await chrome.alarms.clear(POLL_ALARM);
     chrome.alarms.create(POLL_ALARM, {
-      delayInMinutes: 0.5,
-      periodInMinutes: Math.max(0.5, interval / 60),
+      delayInMinutes: Math.max(0.5, delayMs / 60000),
     });
   } catch {
     // alarm installation failure still leaves page-triggered polling working.
@@ -986,7 +1077,8 @@ chrome.runtime.onStartup.addListener(() => {
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === POLL_ALARM) void pollJavDB({ force: false });
+  if (alarm.name !== POLL_ALARM) return;
+  void pollJavDB({ force: false }).finally(() => void schedulePollAlarm());
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {

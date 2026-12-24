@@ -228,17 +228,41 @@ try {
   if (cooldown.allowed || cooldown.reason !== "cooldown") {
     fail("rate-limit.js: cooldown must block the next movie");
   }
-  const delays = [0, 1, 2, 3, 99].map(rateLimit.backoffDelay);
-  if (delays.join(",") !== "30000,60000,120000,120000,120000") {
-    fail(`rate-limit.js: backoff must be 30/60/120s capped at 2m, got ${delays.join(",")}`);
+  const requestFirst = rateLimit.reserveJavDBRequest({ starts: [] }, 2_000_000, () => 1);
+  if (!requestFirst.allowed || requestFirst.state.lastRequestAt !== 2_000_000) {
+    fail("rate-limit.js: the first JavDB request should be allowed and recorded");
   }
-  const stepped = rateLimit.applyBackoff({ starts: [], backoffLevel: 0 }, 5_000);
-  if (stepped.cooldownUntil !== 35_000 || stepped.backoffLevel !== 1) {
-    fail("rate-limit.js: the first backoff step must cool down for 30s");
+  const requestSecond = rateLimit.reserveJavDBRequest(requestFirst.state, 2_000_100, () => 1);
+  if (requestSecond.allowed || requestSecond.reason !== "spacing" || requestSecond.waitMs !== 29_900) {
+    fail("rate-limit.js: back-to-back JavDB requests must wait a jittered 10-30s spacing");
   }
-  const capped = rateLimit.applyBackoff({ starts: [], backoffLevel: 2 }, 5_000);
-  if (capped.cooldownUntil !== 125_000 || capped.backoffLevel !== 2) {
-    fail("rate-limit.js: backoff must cap at 120s");
+  const fullRequests = Array.from(
+    { length: rateLimit.MAX_REQUESTS_PER_WINDOW },
+    (_, index) => 3_000_000 - index * 1_000
+  );
+  const windowCapped = rateLimit.reserveJavDBRequest({ requestStarts: fullRequests }, 3_000_000, () => 0);
+  if (windowCapped.allowed || windowCapped.reason !== "request_window") {
+    fail("rate-limit.js: the rolling request window must cap hourly volume");
+  }
+  const delays = [0, 1, 2, 3, 99].map((level) => rateLimit.backoffDelay(level, () => 1));
+  if (delays.join(",") !== "75000,375000,1125000,1125000,1125000") {
+    fail(`rate-limit.js: backoff must be 1m/5m/15m with 25% jitter, got ${delays.join(",")}`);
+  }
+  const stepped = rateLimit.applyBackoff({ starts: [] }, 5_000, () => 1);
+  if (stepped.cooldownUntil !== 80_000 || stepped.backoffLevel !== 1 || stepped.blockedStreak !== 1) {
+    fail("rate-limit.js: the first backoff step must cool down for a jittered minute and escalate");
+  }
+  const capped = rateLimit.applyBackoff({ starts: [], backoffLevel: 2 }, 5_000, () => 0);
+  if (capped.cooldownUntil !== 680_000 || capped.backoffLevel !== 2) {
+    fail("rate-limit.js: backoff must cap at the jittered 15m ladder step");
+  }
+  const paused = rateLimit.applyBackoff(
+    { starts: [], backoffLevel: 2, blockedStreak: 2 },
+    5_000,
+    () => 0
+  );
+  if (paused.cooldownUntil !== 1_805_000 || paused.blockedStreak !== 3) {
+    fail("rate-limit.js: three consecutive blocks must pause for 30 minutes");
   }
 } catch (error) {
   fail(`rate-limit.js: could not run rate-limit assertions (${error.message})`);

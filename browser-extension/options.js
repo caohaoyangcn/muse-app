@@ -91,12 +91,12 @@ function renderConnectionStatus(current) {
     const reason =
       current?.rateLimitReason === "cooldown"
         ? "JavDB 验证退避中"
-        : "全局限流中（每分钟最多 2 部）";
+        : "全局限流中（每小时最多 200 次 JavDB 请求）";
     syncNote.textContent = `${reason}，约 ${backoffSeconds} 秒后继续。`;
   } else if (lastSync) {
     syncNote.textContent = `上次同步：${lastSync} · 评分与热门评论。`;
   } else {
-    syncNote.textContent = "扩展已就绪，会定时检查待办；每 60 秒最多抓取 2 部影片。";
+    syncNote.textContent = "扩展已就绪，会随机间隔检查待办；每次 JavDB 请求随机间隔 10–30 秒。";
   }
 }
 
@@ -230,11 +230,17 @@ syncButton.addEventListener("click", async () => {
     const result = await chrome.runtime.sendMessage({ type: "pollJavDB" });
     const retrySeconds =
       secondsUntil(result?.retryAt) || Math.ceil((Number(result?.retryInMs) || 0) / 1000);
-    if (result?.ok && result.skipped && (result.reason === "rate_limit" || result.reason === "cooldown")) {
+    if (
+      result?.ok &&
+      result.skipped &&
+      (result.reason === "rate_limit" ||
+        result.reason === "cooldown" ||
+        result.reason === "local_throttle")
+    ) {
       const reason =
         result.reason === "cooldown"
           ? "JavDB 验证退避中"
-          : "全局限流中（每分钟最多 2 部）";
+          : "全局限流中（每小时最多 200 次 JavDB 请求）";
       setStatus("warn", `${reason}，约 ${Math.max(1, retrySeconds)} 秒后可继续抓取。`);
     } else if (result?.ok && result.result === "auth_required") {
       setStatus("warn", "浏览器尚未登录 JavDB，请登录后再试。");

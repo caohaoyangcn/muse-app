@@ -46,7 +46,7 @@
       <section>
         <h2>JavDB 登录与同步</h2>
         <div id="javdb-status" class="status-row warn"><span class="dot"></span><span>连接 Muse 后检查 JavDB 登录态</span></div>
-        <p id="sync-note" class="hint">扩展每 45 秒检查一次登录态和待办；每 60 秒最多抓取 2 部影片，失败会指数退避（最长 2 分钟）。</p>
+        <p id="sync-note" class="hint">扩展会随机间隔检查待办；每次 JavDB 请求随机间隔 10–30 秒，每小时最多 200 次请求，失败指数退避（最长 15 分钟），连续被拦截会暂停 30 分钟。</p>
         <div class="row">
           <button id="open-login" type="button" class="ghost">打开 JavDB 登录页</button>
           <button id="sync-now" type="button">立即同步</button>
@@ -56,7 +56,7 @@
       <section>
         <h2>抓取设置</h2>
         <p class="hint">扩展获取 JavDB 评分、评分人数与评论候选；最热评论按有用数排序，过滤无关内容后最多保留 5 条，不翻译原文。</p>
-        <p class="hint">全局限流：任意 60 秒窗口内最多抓取 2 部影片；后台轮询、打开 JavDB 页面和手动同步共用这份额度。</p>
+        <p class="hint">全局限流：任意 60 秒内最多开始 2 部影片，滚动 1 小时内最多 200 次 JavDB 请求，请求间隔随机 10–30 秒；后台轮询、打开 JavDB 页面和手动同步共用这份额度。</p>
         <div class="row fields">
           <label class="field" for="interval">
             <span>后台检查间隔</span>
