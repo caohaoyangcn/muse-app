@@ -1671,7 +1671,7 @@
         <span class="review-mark" aria-hidden="true"><svg class="icon fill"><use href="#i-play"></use></svg></span>
         <div>
           <h1>悬停 / 长按预览 · 收藏库 · 桌面与移动</h1>
-          <p>2026-12-24 · v2 · 桌面停留 0.25 秒、移动端长按 0.4 秒后按需生成并循环播放约 15 秒静音预览；移动端松手即停</p>
+          <p>2026-12-24 · v2 · 桌面停留 0.25 秒、移动端长按 0.4 秒后按需生成并循环播放约 15 秒静音预览；移动端松手后继续播放，跳转到其他页面或长按另一张卡片才停止</p>
         </div>
       </div>
 
@@ -1890,6 +1890,8 @@
 
         let activeHover = null;
         let activePress = null;
+        let previewCell = null;
+        let previewTimers = [];
         let suppressClickUntil = 0;
         let mobileToastTimer = null;
 
@@ -1900,12 +1902,21 @@
           }
         }
 
+        function stopPreview() {
+          if (!previewCell) return;
+          previewTimers.forEach((timer) => clearTimeout(timer));
+          previewTimers = [];
+          previewCell.classList.remove("is-loading", "is-playing");
+          previewCell = null;
+        }
+
         function resetPress() {
           if (activePress) {
             activePress.timers.forEach((timer) => clearTimeout(timer));
-            activePress.cell.classList.remove("is-pressing", "is-static", "is-loading", "is-playing");
+            activePress.cell.classList.remove("is-pressing");
             activePress = null;
           }
+          stopPreview();
           if (mobileToastTimer) {
             clearTimeout(mobileToastTimer);
             mobileToastTimer = null;
@@ -2463,14 +2474,14 @@
                 return {
                   title: "收藏库 · 移动 · 长按加载（首次生成）",
                   description:
-                    "第 1 张卡模拟首次长按：400ms 后进入「正在生成预览…」，底部标题 / 元信息渐变层淡出，加载圈位于封面中央；生成完成后（约 1–3 秒）淡入循环预览。松手、滑动超过 8px 或页面滚动都会立即停止等待并恢复封面，后台任务继续完成以便下次命中缓存。",
+                    "第 1 张卡模拟首次长按：400ms 后进入「正在生成预览…」，底部标题 / 元信息渐变层淡出，加载圈位于封面中央；生成完成后（约 1–3 秒）淡入循环预览。松手后继续等待并淡入播放；只有跳转到其他页面或长按另一张卡片才停止并恢复封面，后台任务继续完成以便下次命中缓存。",
                   chip: "加载中",
                 };
               case "playing":
                 return {
                   title: "收藏库 · 移动 · 长按播放",
                   description:
-                    "第 1 张卡模拟已有缓存：长按 400ms 后满框 16:11 循环预览淡入（object-cover），底部标题 / 元信息层淡出，评分与状态角标保留；松手立即停止并恢复封面与标题层，且不会打开详情页。",
+                    "第 1 张卡模拟已有缓存：长按 400ms 后满框 16:11 循环预览淡入（object-cover），底部标题 / 元信息层淡出，评分与状态角标保留；松手后继续保持循环播放且不会打开详情页，跳转到其他页面或长按另一张卡片才停止并恢复封面与标题层。",
                   chip: "播放中",
                 };
               case "unavailable":
@@ -2484,7 +2495,7 @@
                 return {
                   title: "收藏库 · 移动 · 超长内容",
                   description:
-                    "第 1 张卡使用超长片名与全部紧凑徽标：底部标题两行省略、徽标换行不撑破 173px 宽海报；长按进入预览时整个标题层淡出，松手恢复。可直接在第 1 张卡上长按体验。",
+                    "第 1 张卡使用超长片名与全部紧凑徽标：底部标题两行省略、徽标换行不撑破 173px 宽海报；长按进入预览时整个标题层淡出，松手后保持淡出播放，跳转到其他页面或长按另一张卡片停止后恢复。可直接在第 1 张卡上长按体验。",
                   chip: "超长",
                 };
               case "empty":
@@ -2561,11 +2572,11 @@
             notesGrid.innerHTML = `
               <div>
                 <strong>长按节奏</strong>
-                按住封面 120ms 后出现进度环，满 400ms 触发预览：已缓存直接播放，首次生成显示「正在生成预览…」，完成后淡入循环。松手、滑动超过 8px 或页面滚动立即停止并恢复封面；长按触发后松手不会打开详情页。
+                按住封面 120ms 后出现进度环，满 400ms 触发预览：已缓存直接播放，首次生成显示「正在生成预览…」，完成后淡入循环。触发后松手不会停止播放，也不会打开详情页；只有跳转到其他页面或长按另一张卡片，当前预览才停止并恢复封面。
               </div>
               <div>
                 <strong>封面与预览</strong>
-                封面沿用前封 + 封底包装图（16:11，object-contain）；预览满框（object-cover）居中裁切，180ms 淡入。移动端标题 / 元信息叠在封面底部，按住预览时整层淡出，评分与状态角标保留，松手恢复。
+                封面沿用前封 + 封底包装图（16:11，object-contain）；预览满框（object-cover）居中裁切，180ms 淡入。移动端标题 / 元信息叠在封面底部，按住 / 预览时整层淡出，评分与状态角标保留，松手后保持淡出播放，停止后恢复。
               </div>
               <div>
                 <strong>回退与边界</strong>
@@ -2574,7 +2585,7 @@
             `;
             touchNote.innerHTML = `
               <strong>范围说明</strong>
-              移动端复用 <code>mobile/components/VideoGrid.tsx</code> 的海报墙（收藏库 / 稍后再看、演员作品）用长按；长按触发按需生成复用桌面端的预览任务与缓存，经受访问口令保护的局域网接口请求。列表视图、移动端合集面板与详情页不参与；桌面端悬停预览见 1440×900 视口（桌面合集展开面板的分集卡片也支持悬停预览）。
+              移动端复用 <code>mobile/components/VideoGrid.tsx</code> 的海报墙（收藏库 / 稍后再看、演员作品）用长按；长按满 400ms 触发后松手继续循环播放，只有跳转到其他页面或长按另一张卡片才停止当前预览；长按触发按需生成复用桌面端的预览任务与缓存，经受访问口令保护的局域网接口请求。列表视图、移动端合集面板与详情页不参与；桌面端悬停预览见 1440×900 视口（桌面合集展开面板的分集卡片也支持悬停预览）。
             `;
             return;
           }
@@ -2670,25 +2681,34 @@
             press.activated = true;
             cell.classList.remove("is-pressing");
             if (disabled) return;
+            // 另一张卡片的长按预览开始：停掉当前循环播放的预览。
+            stopPreview();
+            previewCell = cell;
             cell.classList.add("is-loading");
             const doneTimer = setTimeout(() => {
-              if (!cell.isConnected || activePress !== press) return;
+              if (!cell.isConnected || previewCell !== cell) return;
               cell.classList.remove("is-loading");
-              if (cell.dataset.previewFailed === "true") return; // 静默回退封面
+              if (cell.dataset.previewFailed === "true") {
+                previewCell = null;
+                return; // 静默回退封面
+              }
               cell.classList.add("is-playing");
             }, 900);
-            press.timers.push(doneTimer);
+            previewTimers.push(doneTimer);
           }, 400);
           press.timers.push(activateTimer);
         }
 
-        function cancelPress({ suppressClick = false } = {}) {
+        function cancelPress({ suppressClick = false, keepPreview = false } = {}) {
           if (!activePress) return;
           const press = activePress;
           activePress = null;
           press.timers.forEach((timer) => clearTimeout(timer));
-          press.cell.classList.remove("is-pressing", "is-loading", "is-playing");
+          press.cell.classList.remove("is-pressing");
           if (press.activated && suppressClick) suppressClickUntil = Date.now() + 700;
+          if (press.activated && !keepPreview && previewCell === press.cell) {
+            stopPreview();
+          }
         }
 
         function showMobileToast(message) {
@@ -2793,17 +2813,19 @@
           if (!activePress || event.pointerId !== activePress.pointerId) return;
           const dx = event.clientX - activePress.x;
           const dy = event.clientY - activePress.y;
-          if (dx * dx + dy * dy > 64) cancelPress();
+          if (dx * dx + dy * dy > 64) {
+            cancelPress({ keepPreview: activePress.activated });
+          }
         });
 
         window.addEventListener("pointerup", (event) => {
           if (!activePress || event.pointerId !== activePress.pointerId) return;
-          cancelPress({ suppressClick: true });
+          cancelPress({ suppressClick: true, keepPreview: activePress.activated });
         });
 
         window.addEventListener("pointercancel", (event) => {
           if (!activePress || event.pointerId !== activePress.pointerId) return;
-          cancelPress({ suppressClick: true });
+          cancelPress({ suppressClick: true, keepPreview: activePress.activated });
         });
 
         deviceFrame.addEventListener("contextmenu", (event) => {
@@ -2825,6 +2847,8 @@
             }
             const cardM = target ? target.closest(".m-card") : null;
             if (cardM) {
+              // 点击卡片进入详情页：跳转页面，停止当前预览。
+              stopPreview();
               showMobileToast(`打开详情页：${cardM.dataset.title || ""}`);
               return;
             }
