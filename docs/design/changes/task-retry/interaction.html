@@ -1,0 +1,2605 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>任务视图 · 重试按钮 · 交互稿</title>
+    <style>
+      @font-face {
+        font-family: "Sarasa UI SC";
+        src: url("../../../../frontend/src/assets/fonts/SarasaUiSC-Regular.woff2") format("woff2");
+        font-weight: 400;
+        font-style: normal;
+        font-display: block;
+      }
+
+      :root {
+        --bg: #17171b;
+        --panel: #1d1d23;
+        --panel-2: #232329;
+        --card: #26262d;
+        --border: #32323a;
+        --text: #e9e9ec;
+        --muted: #9b9ba5;
+        --faint: #75757f;
+        --accent: #7c5cff;
+        --accent-hover: #8f74ff;
+        --accent-text: #b3a2ff;
+        --accent-bg: #2a2642;
+        --danger: #e5534b;
+        --success: #7ad9a2;
+        --warning: #e0b64f;
+        --media: #111114;
+        --radius: 10px;
+        --review-bg: #0f0f13;
+        --review-border: #292932;
+        --font: "Sarasa UI SC", "Microsoft YaHei UI", system-ui, sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background: var(--review-bg);
+        color: var(--text);
+        font-family: var(--font);
+        font-size: 13px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      button {
+        font: inherit;
+        color: inherit;
+      }
+
+      .review-bar {
+        position: sticky;
+        top: 0;
+        z-index: 30;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 14px 24px;
+        padding: 14px 24px;
+        border-bottom: 1px solid var(--review-border);
+        background: rgba(15, 15, 19, 0.94);
+        backdrop-filter: blur(14px);
+      }
+
+      .review-title {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        min-width: 260px;
+        flex: 1 1 320px;
+      }
+
+      .review-mark {
+        display: grid;
+        width: 30px;
+        height: 30px;
+        place-items: center;
+        border: 1px solid rgba(124, 92, 255, 0.42);
+        border-radius: 9px;
+        background: rgba(124, 92, 255, 0.14);
+        color: var(--accent-text);
+      }
+
+      .review-title h1 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 1.35;
+      }
+
+      .review-title p {
+        margin: 1px 0 0;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.4;
+      }
+
+      .review-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px 16px;
+      }
+
+      .control-group {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .control-label {
+        color: var(--faint);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .segmented {
+        display: inline-flex;
+        gap: 2px;
+        padding: 3px;
+        border: 1px solid var(--review-border);
+        border-radius: 9px;
+        background: #15151a;
+      }
+
+      .segmented button {
+        height: 28px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 11px;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: background 0.15s ease, color 0.15s ease;
+      }
+
+      .segmented button:hover {
+        color: var(--text);
+      }
+
+      .segmented button[aria-pressed="true"] {
+        background: var(--accent-bg);
+        color: var(--text);
+      }
+
+      .segmented button:focus-visible,
+      .review-notes button:focus-visible,
+      .app-frame button:focus-visible {
+        outline: 2px solid var(--accent-text);
+        outline-offset: 2px;
+      }
+
+      .review-main {
+        width: min(1520px, calc(100% - 32px));
+        margin: 0 auto;
+        padding: 22px 0 34px;
+      }
+
+      .stage-card {
+        overflow: hidden;
+        border: 1px solid var(--review-border);
+        border-radius: 14px;
+        background: #131318;
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.38);
+      }
+
+      .stage-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px 16px;
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--review-border);
+        background: #17171c;
+      }
+
+      .stage-head h2 {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .stage-head p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .scenario-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 24px;
+        padding: 0 9px;
+        border: 1px solid var(--review-border);
+        border-radius: 999px;
+        background: #1d1d23;
+        color: var(--muted);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .scenario-pill .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--accent);
+      }
+
+      .stage-scroll {
+        display: flex;
+        justify-content: center;
+        padding: 22px;
+        overflow: auto;
+        background:
+          radial-gradient(circle at 50% 0%, rgba(124, 92, 255, 0.07), transparent 45%),
+          #101014;
+      }
+
+      .stage-fit {
+        position: relative;
+        flex: 0 0 auto;
+      }
+
+      .app-frame {
+        position: absolute;
+        top: 0;
+        left: 0;
+        overflow: hidden;
+        border: 1px solid #3a3a44;
+        border-radius: 13px;
+        background: var(--bg);
+        box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
+        transform-origin: top left;
+      }
+
+      .icon {
+        display: inline-flex;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .icon svg {
+        display: block;
+      }
+
+      .truncate {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      /* Desktop shell */
+      .desktop-app {
+        display: flex;
+        width: 100%;
+        height: 100%;
+        flex-direction: column;
+        background: var(--bg);
+      }
+
+      .app-topbar {
+        display: flex;
+        height: 56px;
+        flex: 0 0 56px;
+        align-items: center;
+        gap: 12px;
+        padding: 0 20px;
+        border-bottom: 1px solid var(--border);
+        background: var(--panel);
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .brand-mark {
+        display: grid;
+        width: 26px;
+        height: 26px;
+        place-items: center;
+        border-radius: 8px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1;
+      }
+
+      .brand-name {
+        font-size: 16px;
+        font-weight: 600;
+        line-height: 26px;
+        white-space: nowrap;
+      }
+
+      .icon-btn {
+        display: inline-grid;
+        width: 32px;
+        height: 32px;
+        flex: 0 0 32px;
+        place-items: center;
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--muted);
+        cursor: pointer;
+      }
+
+      .icon-btn:hover {
+        background: var(--panel-2);
+        color: var(--text);
+      }
+
+      .add-btn {
+        display: inline-flex;
+        height: 32px;
+        align-items: center;
+        gap: 6px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: var(--radius);
+        background: var(--accent);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .add-btn:hover {
+        background: var(--accent-hover);
+      }
+
+      .topbar-spacer {
+        flex: 1;
+      }
+
+      .server-pill {
+        display: inline-flex;
+        height: 36px;
+        align-items: center;
+        gap: 8px;
+        padding: 0 14px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--panel-2);
+        color: var(--text);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      .server-pill .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--success);
+      }
+
+      .app-body {
+        display: flex;
+        min-height: 0;
+        flex: 1;
+      }
+
+      .app-sidebar {
+        display: flex;
+        width: 240px;
+        flex: 0 0 240px;
+        min-height: 0;
+        flex-direction: column;
+        padding: 12px 10px;
+        border-right: 1px solid var(--border);
+        background: var(--panel);
+      }
+
+      .side-section {
+        margin: 14px 8px 4px;
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.02em;
+      }
+
+      .side-section:first-child {
+        margin-top: 0;
+      }
+
+      .side-row {
+        display: flex;
+        height: 32px;
+        align-items: center;
+        gap: 8px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 13px;
+        text-align: left;
+      }
+
+      .side-row.active {
+        background: var(--accent-bg);
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .side-row.active .icon {
+        color: var(--accent-text);
+      }
+
+      .side-row .side-label {
+        min-width: 0;
+        flex: 1;
+      }
+
+      .side-row .side-count {
+        color: var(--muted);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        font-weight: 400;
+      }
+
+      .side-row.active .side-count {
+        color: var(--accent-text);
+      }
+
+      .side-foot {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        margin-top: auto;
+        padding: 10px 8px 2px;
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .side-foot .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--success);
+      }
+
+      .app-main {
+        min-width: 0;
+        flex: 1;
+        overflow: auto;
+        padding: 0 20px 28px;
+        scrollbar-width: none;
+      }
+
+      .app-main::-webkit-scrollbar,
+      .m-scroll::-webkit-scrollbar {
+        display: none;
+      }
+
+      .task-board {
+        display: flex;
+        min-height: 100%;
+        flex-direction: column;
+        gap: 16px;
+        padding-top: 16px;
+      }
+
+      .task-header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 8px;
+      }
+
+      .task-header h2 {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 600;
+        line-height: 24px;
+      }
+
+      .task-summary {
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 20px;
+      }
+
+      .live-note {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin-left: auto;
+        color: var(--faint);
+        font-size: 11px;
+      }
+
+      .live-note .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--accent);
+      }
+
+      .task-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .search-field {
+        display: flex;
+        height: 36px;
+        min-width: 220px;
+        flex: 1;
+        align-items: center;
+        gap: 8px;
+        padding: 0 10px;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        background: var(--panel-2);
+        color: var(--faint);
+      }
+
+      .search-field input {
+        min-width: 0;
+        flex: 1;
+        border: 0;
+        outline: 0;
+        background: transparent;
+        color: var(--text);
+        font: inherit;
+        font-size: 12px;
+      }
+
+      .search-field input::placeholder {
+        color: var(--faint);
+      }
+
+      .tool-btn {
+        display: inline-flex;
+        height: 36px;
+        align-items: center;
+        gap: 6px;
+        padding: 0 12px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--panel-2);
+        color: var(--text);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      .tool-btn.active,
+      .m-filter-btn.active {
+        border-color: var(--accent);
+        color: var(--accent-text);
+      }
+
+      .filter-count {
+        display: inline-grid;
+        min-width: 16px;
+        height: 16px;
+        place-items: center;
+        padding: 0 4px;
+        border-radius: 999px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 10px;
+        font-variant-numeric: tabular-nums;
+        line-height: 16px;
+      }
+
+      .filter-wrap {
+        position: relative;
+      }
+
+      .filter-panel {
+        position: absolute;
+        top: calc(100% + 8px);
+        right: 0;
+        z-index: 35;
+        width: min(360px, calc(100vw - 64px));
+        max-height: 460px;
+        overflow: auto;
+        padding: 14px;
+        border: 1px solid var(--border);
+        border-radius: 13px;
+        background: var(--panel);
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+        scrollbar-width: thin;
+      }
+
+      .filter-panel-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+
+      .filter-panel-head strong {
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .filter-section + .filter-section {
+        margin-top: 14px;
+      }
+
+      .filter-section h4 {
+        margin: 0 0 6px;
+        padding: 0 2px;
+        color: var(--faint);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
+
+      .filter-check {
+        display: flex;
+        width: 100%;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 8px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--panel-2);
+        color: var(--text);
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .filter-check[aria-pressed="true"] {
+        border-color: rgba(124, 92, 255, 0.58);
+        background: rgba(124, 92, 255, 0.12);
+      }
+
+      .checkbox-box {
+        display: inline-grid;
+        width: 16px;
+        height: 16px;
+        flex: 0 0 16px;
+        place-items: center;
+        margin-top: 1px;
+        border: 1px solid #4a4a56;
+        border-radius: 4px;
+        background: transparent;
+        color: #fff;
+      }
+
+      .filter-check[aria-pressed="true"] .checkbox-box {
+        border-color: var(--accent);
+        background: var(--accent);
+      }
+
+      .filter-check-copy {
+        display: flex;
+        min-width: 0;
+        flex: 1;
+        flex-direction: column;
+        gap: 1px;
+        font-size: 12px;
+        line-height: 18px;
+      }
+
+      .filter-check-copy small {
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 16px;
+      }
+
+      .filter-check-count {
+        color: var(--muted);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        line-height: 18px;
+      }
+
+      .filter-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+        margin-top: 14px;
+        padding-top: 14px;
+        border-top: 1px solid var(--border);
+      }
+
+      .filter-grid .filter-section {
+        margin-top: 0;
+      }
+
+      .filter-option {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 26px;
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .filter-option .checkbox-box {
+        width: 14px;
+        height: 14px;
+        flex-basis: 14px;
+        margin-top: 0;
+        border-color: #3b3b45;
+      }
+
+      .filter-option .option-count {
+        color: var(--faint);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .applied-bar {
+        display: flex;
+        min-height: 32px;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 0;
+        border-top: 1px solid var(--border);
+        border-bottom: 1px solid var(--border);
+        color: var(--faint);
+        font-size: 11px;
+      }
+
+      .applied-chip {
+        display: inline-flex;
+        height: 26px;
+        align-items: center;
+        gap: 4px;
+        padding: 0 8px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--panel-2);
+        color: var(--text);
+        font-size: 11px;
+        cursor: pointer;
+      }
+
+      .applied-clear {
+        height: 26px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 11px;
+        cursor: pointer;
+      }
+
+      .applied-clear:hover {
+        background: var(--panel-2);
+        color: var(--text);
+      }
+
+      .chips {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        overflow-x: auto;
+        padding-bottom: 2px;
+        scrollbar-width: none;
+      }
+
+      .chips::-webkit-scrollbar {
+        display: none;
+      }
+
+      .chip {
+        display: inline-flex;
+        height: 28px;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 6px;
+        padding: 0 12px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--panel-2);
+        color: var(--muted);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .chip.active {
+        border-color: transparent;
+        background: var(--accent);
+        color: #fff;
+      }
+
+      .chip .count {
+        opacity: 0.68;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .task-groups {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .task-group {
+        padding: 14px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--panel);
+      }
+
+      .group-head {
+        display: flex;
+        min-width: 0;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .group-cover {
+        position: relative;
+        width: 48px;
+        height: 64px;
+        flex: 0 0 48px;
+        overflow: hidden;
+        border-radius: 7px;
+        background: var(--media);
+      }
+
+      .cover-art {
+        width: 100%;
+        height: 100%;
+      }
+
+      .cover-a {
+        background:
+          radial-gradient(circle at 68% 30%, rgba(255, 211, 125, 0.42), transparent 30%),
+          linear-gradient(155deg, #3a2e3c 0%, #76604c 48%, #2c3144 100%);
+      }
+
+      .cover-b {
+        background:
+          radial-gradient(circle at 30% 28%, rgba(129, 188, 255, 0.35), transparent 34%),
+          linear-gradient(150deg, #1f3345 0%, #4e6b78 50%, #292b44 100%);
+      }
+
+      .cover-actor {
+        display: grid;
+        place-items: center;
+        color: var(--muted);
+        background: var(--panel-2);
+      }
+
+      .group-copy {
+        min-width: 0;
+        flex: 1;
+      }
+
+      .group-code {
+        color: var(--accent-text);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+      }
+
+      .group-title {
+        margin-top: 2px;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 20px;
+      }
+
+      .group-meta {
+        margin-top: 2px;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 16px;
+      }
+
+      .group-open {
+        display: inline-flex;
+        height: 32px;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 6px;
+        padding: 0 12px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--panel-2);
+        color: var(--text);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .group-rows {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-top: 12px;
+      }
+
+      .task-row {
+        display: flex;
+        min-height: 52px;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 10px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--card);
+        transition: border-color 0.15s ease, background 0.15s ease;
+      }
+
+      .task-row:hover {
+        border-color: rgba(124, 92, 255, 0.5);
+      }
+
+      .task-row-main {
+        display: flex;
+        min-width: 0;
+        flex: 1;
+        align-items: center;
+        gap: 10px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .type-tile {
+        display: grid;
+        width: 28px;
+        height: 28px;
+        flex: 0 0 28px;
+        place-items: center;
+        border-radius: 7px;
+      }
+
+      .task-copy {
+        display: flex;
+        min-width: 0;
+        flex: 1;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .task-title-line {
+        display: flex;
+        min-width: 0;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .task-name {
+        min-width: 0;
+        overflow: hidden;
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 500;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .badge {
+        display: inline-flex;
+        height: 20px;
+        flex: 0 0 auto;
+        align-items: center;
+        padding: 0 7px;
+        border: 1px solid transparent;
+        border-radius: 999px;
+        font-size: 10px;
+        font-weight: 500;
+        line-height: 18px;
+        white-space: nowrap;
+      }
+
+      .badge.running {
+        border-color: rgba(124, 92, 255, 0.35);
+        background: rgba(124, 92, 255, 0.15);
+        color: var(--accent-text);
+      }
+
+      .badge.failed {
+        border-color: rgba(229, 83, 75, 0.35);
+        background: rgba(229, 83, 75, 0.13);
+        color: #f07870;
+      }
+
+      .badge.succeeded {
+        border-color: rgba(122, 217, 162, 0.28);
+        background: rgba(122, 217, 162, 0.12);
+        color: var(--success);
+      }
+
+      .badge.partial {
+        border-color: rgba(224, 182, 79, 0.3);
+        background: rgba(224, 182, 79, 0.12);
+        color: var(--warning);
+      }
+
+      .badge.queued {
+        border-color: var(--border);
+        background: var(--panel-2);
+        color: var(--muted);
+      }
+
+      .task-current {
+        overflow: hidden;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 16px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .task-current.failed {
+        color: #ef746c;
+      }
+
+      .task-side {
+        display: flex;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .progress-col {
+        display: flex;
+        width: 82px;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 4px;
+      }
+
+      .progress-text {
+        color: var(--muted);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        line-height: 16px;
+        white-space: nowrap;
+      }
+
+      .progress-track {
+        width: 100%;
+        height: 4px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: var(--panel-2);
+      }
+
+      .progress-fill {
+        height: 100%;
+        border-radius: inherit;
+        background: var(--accent);
+      }
+
+      .progress-fill.success {
+        background: var(--success);
+      }
+
+      .progress-fill.warning {
+        background: var(--warning);
+      }
+
+      .progress-fill.error {
+        background: var(--danger);
+      }
+
+      .retry-btn {
+        display: inline-flex;
+        height: 32px;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 0 10px;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        background: var(--panel-2);
+        color: var(--text);
+        font-size: 11px;
+        font-weight: 500;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+      }
+
+      .retry-btn:hover:not(:disabled) {
+        border-color: rgba(124, 92, 255, 0.7);
+        background: rgba(124, 92, 255, 0.14);
+        color: #fff;
+      }
+
+      .retry-btn:disabled {
+        color: var(--muted);
+        cursor: default;
+        opacity: 0.78;
+      }
+
+      .retry-btn .spinner {
+        width: 12px;
+        height: 12px;
+        border: 1.5px solid rgba(179, 162, 255, 0.28);
+        border-top-color: var(--accent-text);
+        border-radius: 50%;
+        animation: spin 0.75s linear infinite;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .task-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding-top: 12px;
+        border-top: 1px solid var(--border);
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .toast {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        padding: 11px 12px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: #25252d;
+        color: var(--text);
+        box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+        font-size: 12px;
+        line-height: 18px;
+        animation: toast-in 0.18s ease-out;
+      }
+
+      .toast.error {
+        border-color: rgba(229, 83, 75, 0.45);
+        background: #2a2022;
+      }
+
+      .toast .toast-icon {
+        margin-top: 2px;
+        color: var(--success);
+      }
+
+      .toast.error .toast-icon {
+        color: var(--danger);
+      }
+
+      .toast .toast-text {
+        min-width: 0;
+        flex: 1;
+        overflow-wrap: anywhere;
+      }
+
+      .toast .toast-close {
+        display: grid;
+        width: 20px;
+        height: 20px;
+        flex: 0 0 20px;
+        place-items: center;
+        padding: 0;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--muted);
+        cursor: pointer;
+      }
+
+      .toast .toast-close:hover {
+        background: rgba(255, 255, 255, 0.08);
+        color: var(--text);
+      }
+
+      .desktop-toast-layer {
+        position: absolute;
+        top: 70px;
+        right: 18px;
+        z-index: 20;
+        width: min(330px, 40%);
+      }
+
+      @keyframes toast-in {
+        from {
+          opacity: 0;
+          transform: translateY(-5px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      /* Mobile shell */
+      .mobile-app {
+        position: relative;
+        display: flex;
+        width: 100%;
+        height: 100%;
+        flex-direction: column;
+        overflow: hidden;
+        background: var(--bg);
+      }
+
+      .mobile-topbar {
+        display: flex;
+        height: 52px;
+        flex: 0 0 52px;
+        align-items: center;
+        gap: 10px;
+        padding: 0 11px;
+        border-bottom: 1px solid var(--border);
+        background: var(--panel);
+      }
+
+      .mobile-brand {
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .m-task-header {
+        display: flex;
+        flex: 0 0 auto;
+        flex-direction: column;
+        gap: 10px;
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--border);
+        background: var(--panel);
+      }
+
+      .m-title-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+      }
+
+      .m-title-copy {
+        min-width: 0;
+        flex: 1;
+      }
+
+      .m-title-copy h1 {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 600;
+        line-height: 24px;
+      }
+
+      .m-title-copy p {
+        margin: 2px 0 0;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 16px;
+      }
+
+      .m-filter-btn {
+        display: inline-flex;
+        height: 36px;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 6px;
+        padding: 0 12px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--panel-2);
+        color: var(--text);
+        font-size: 12px;
+      }
+
+      .m-search {
+        display: flex;
+        height: 36px;
+        align-items: center;
+        gap: 8px;
+        padding: 0 10px;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        background: var(--panel-2);
+        color: var(--faint);
+        font-size: 12px;
+      }
+
+      .m-chips {
+        display: flex;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 16px;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+
+      .m-chips::-webkit-scrollbar {
+        display: none;
+      }
+
+      .m-applied {
+        margin: 0;
+        padding: 6px 16px;
+      }
+
+      .m-sheet-overlay {
+        position: absolute;
+        inset: 0;
+        z-index: 30;
+        background: rgba(0, 0, 0, 0.55);
+      }
+
+      .m-sheet {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 31;
+        display: flex;
+        max-height: 84%;
+        flex-direction: column;
+        border-top: 1px solid var(--border);
+        border-radius: 16px 16px 0 0;
+        background: var(--panel);
+        box-shadow: 0 -18px 50px rgba(0, 0, 0, 0.45);
+      }
+
+      .m-sheet-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 14px 16px 10px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .m-sheet-head h2 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .m-sheet-head p {
+        margin: 2px 0 0;
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .m-sheet-body {
+        min-height: 0;
+        flex: 1;
+        overflow-y: auto;
+        padding: 12px 16px 16px;
+        scrollbar-width: none;
+      }
+
+      .m-sheet-body::-webkit-scrollbar {
+        display: none;
+      }
+
+      .m-sheet-foot {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 16px 14px;
+        border-top: 1px solid var(--border);
+        background: var(--panel);
+      }
+
+      .m-sheet-btn {
+        display: inline-flex;
+        height: 40px;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--panel-2);
+        color: var(--text);
+        font-size: 13px;
+      }
+
+      .m-sheet-btn.primary {
+        flex: 1;
+        border-color: transparent;
+        background: var(--accent);
+        color: #fff;
+        font-weight: 600;
+      }
+
+      .m-scroll {
+        min-height: 0;
+        flex: 1;
+        overflow-y: auto;
+        padding: 4px 16px 24px;
+        scrollbar-width: none;
+      }
+
+      .m-groups {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .m-group {
+        padding: 12px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--panel);
+      }
+
+      .m-group-head {
+        display: flex;
+        min-width: 0;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .m-group-cover {
+        width: 40px;
+        height: 56px;
+        flex: 0 0 40px;
+        overflow: hidden;
+        border-radius: 7px;
+        background: var(--media);
+      }
+
+      .m-group-code {
+        color: var(--accent-text);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+      }
+
+      .m-group-title {
+        margin-top: 1px;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 19px;
+      }
+
+      .m-group-meta {
+        margin-top: 1px;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 15px;
+      }
+
+      .m-open-btn {
+        display: grid;
+        width: 32px;
+        height: 32px;
+        flex: 0 0 32px;
+        place-items: center;
+        padding: 0;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--muted);
+      }
+
+      .m-group-rows {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-top: 10px;
+      }
+
+      .m-task-row {
+        display: flex;
+        min-height: 48px;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 8px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--card);
+      }
+
+      .m-task-main {
+        display: flex;
+        min-width: 0;
+        flex: 1;
+        align-items: center;
+        gap: 9px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        text-align: left;
+      }
+
+      .m-task-copy {
+        display: flex;
+        min-width: 0;
+        flex: 1;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .m-task-title-line {
+        display: flex;
+        min-width: 0;
+        align-items: center;
+        gap: 5px;
+      }
+
+      .m-task-name {
+        min-width: 0;
+        overflow: hidden;
+        font-size: 12px;
+        font-weight: 500;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .m-current {
+        overflow: hidden;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 15px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .m-current.failed {
+        color: #ef746c;
+      }
+
+      .m-chevron {
+        display: inline-flex;
+        flex: 0 0 auto;
+        align-items: center;
+        color: var(--faint);
+      }
+
+      .m-retry-btn {
+        display: inline-flex;
+        height: 32px;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        padding: 0 9px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--panel-2);
+        color: var(--text);
+        font-size: 11px;
+        font-weight: 500;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+
+      .m-retry-btn:disabled {
+        color: var(--muted);
+        opacity: 0.78;
+      }
+
+      .m-retry-btn .spinner {
+        width: 11px;
+        height: 11px;
+        border: 1.5px solid rgba(179, 162, 255, 0.28);
+        border-top-color: var(--accent-text);
+        border-radius: 50%;
+        animation: spin 0.75s linear infinite;
+      }
+
+      .mobile-toast-layer {
+        position: absolute;
+        right: 12px;
+        bottom: 16px;
+        left: 12px;
+        z-index: 20;
+      }
+
+      /* Review notes */
+      .review-notes {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 12px;
+        margin-top: 16px;
+      }
+
+      .note-card {
+        padding: 13px 14px;
+        border: 1px solid var(--review-border);
+        border-radius: 11px;
+        background: #15151a;
+      }
+
+      .note-card h3 {
+        margin: 0 0 6px;
+        color: var(--text);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .note-card p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.65;
+      }
+
+      .note-card code {
+        padding: 1px 4px;
+        border-radius: 4px;
+        background: var(--panel-2);
+        color: var(--accent-text);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 10px;
+      }
+
+      .unchanged-note {
+        margin-top: 12px;
+        padding: 10px 14px;
+        border: 1px solid var(--review-border);
+        border-radius: 10px;
+        color: var(--muted);
+        font-size: 11px;
+        background: #131318;
+      }
+
+      .unchanged-note strong {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      @media (max-width: 1080px) {
+        .review-notes {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      @media (max-width: 620px) {
+        .review-bar {
+          padding: 12px 14px;
+        }
+
+        .review-main {
+          width: calc(100% - 20px);
+          padding-top: 14px;
+        }
+
+        .stage-scroll {
+          padding: 12px;
+        }
+
+        .review-notes {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="review-bar">
+      <div class="review-title">
+        <span class="review-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+            <path d="M3 3v5h5" />
+          </svg>
+        </span>
+        <div>
+          <h1>任务视图 · 重试按钮</h1>
+          <p>交互稿 v1 · 可直接点击失败任务右侧的「重试」体验反馈</p>
+        </div>
+      </div>
+
+      <div class="review-controls">
+        <div class="control-group">
+          <span class="control-label">设备</span>
+          <div class="segmented" id="deviceControl" role="group" aria-label="预览设备">
+            <button type="button" data-device="desktop" aria-pressed="true">桌面 1440×900</button>
+            <button type="button" data-device="desktop1100" aria-pressed="false">桌面 1100×720</button>
+            <button type="button" data-device="mobile" aria-pressed="false">移动 390×844</button>
+          </div>
+        </div>
+        <div class="control-group">
+          <span class="control-label">状态</span>
+          <div class="segmented" id="scenarioControl" role="group" aria-label="预览状态">
+            <button type="button" data-scenario="default" aria-pressed="true">默认</button>
+            <button type="button" data-scenario="loading" aria-pressed="false">重试中</button>
+            <button type="button" data-scenario="success" aria-pressed="false">重试成功</button>
+            <button type="button" data-scenario="error" aria-pressed="false">重试失败</button>
+            <button type="button" data-scenario="long" aria-pressed="false">超长内容</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="review-main">
+      <section class="stage-card" aria-label="交互预览">
+        <div class="stage-head">
+          <div>
+            <h2>交互预览</h2>
+            <p id="stageDescription" style="margin-top: 2px"></p>
+          </div>
+          <div class="scenario-pill">
+            <span class="dot" aria-hidden="true"></span>
+            <span id="scenarioLabel">失败任务默认态</span>
+          </div>
+        </div>
+        <div class="stage-scroll" id="stageScroll">
+          <div class="stage-fit" id="stageFit">
+            <div class="app-frame" id="deviceFrame" aria-live="polite"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="review-notes" aria-label="评审说明">
+        <article class="note-card">
+          <h3>出现规则</h3>
+          <p>
+            仅终态的非成功任务显示「重试」：失败、部分完成、已取消，与详情页使用的是同一个
+            <code>taskCanRetry</code> 判断。排队中、运行中、已完成不显示。
+          </p>
+        </article>
+        <article class="note-card">
+          <h3>桌面端</h3>
+          <p>
+            按钮固定在任务行右侧，有进度数字时保留在当前进度区之后；失败但没有进度时不显示容易误解的「未开始」，直接给重试入口。点击按钮不会展开任务详情。
+          </p>
+        </article>
+        <article class="note-card">
+          <h3>移动端</h3>
+          <p>
+            紧凑行右侧的 chevron 在有重试入口时换成「重试」按钮，高度 32px，满足触控区；任务行主体仍可点开到任务详情。
+          </p>
+        </article>
+        <article class="note-card">
+          <h3>反馈与去重</h3>
+          <p>
+            点击后按钮禁用并显示「创建中…」；成功后 toast「已创建新的重试任务」，同组出现新的排队任务，原记录保留。失败时 toast 展示后端错误，按钮恢复可点。
+          </p>
+        </article>
+        <article class="note-card">
+          <h3>可重试筛选</h3>
+          <p>
+            「可重试」与行内按钮使用同一判断：仅失败、部分完成、已取消命中。chips 快捷筛选和筛选面板都可开关，激活后出现「已应用」条件条与筛选计数。
+          </p>
+        </article>
+      </section>
+
+      <div class="unchanged-note">
+        <strong>未变化：</strong>顶部搜索 / 排序、既有任务类型与状态筛选、任务分组、任务详情面板里的继续 / 重试 / 取消操作，以及空态、加载态、列表读取失败态。上方切换「重试成功 / 重试失败 / 超长内容」可分别查看主要边界。
+      </div>
+    </main>
+
+    <script>
+      (function () {
+        const PATHS = {
+          menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
+          search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>',
+          filter: '<path d="M3 5h18"/><path d="M6 12h12"/><path d="M10 19h4"/>',
+          history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3.5 2"/>',
+          chevronRight: '<path d="m9 18 6-6-6-6"/>',
+          chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+          link: '<path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1.1-1.1"/>',
+          tag: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z"/><circle cx="7.5" cy="7.5" r="1.2"/>',
+          users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/><path d="M16 3.1a4 4 0 0 1 0 7.8"/>',
+          listChecks: '<path d="m3 7 2 2 3-4"/><path d="m3 17 2 2 3-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
+          grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+          star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9Z"/>',
+          sparkles: '<path d="m12 3 1.7 4.8L18.5 9.5l-4.8 1.7L12 16l-1.7-4.8L5.5 9.5l4.8-1.7Z"/><path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z"/><path d="m5 15 .8 2.2L8 18l-2.2.8L5 21l-.8-2.2L2 18l2.2-.8Z"/>',
+          duplicate: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+          archive: '<path d="M4 9v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9"/><path d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M10 13h4"/>',
+          monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
+          plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+          help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.6 2.6 0 1 1 4.7 1.5c-.8.7-2.2 1.4-2.2 3"/>',
+          settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.6V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.6 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>',
+          alert: '<path d="M10.3 3.8 2.6 17a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+          x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+          check: '<path d="m5 12 4 4L19 6"/>',
+          checkCircle: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.3 2.3 4.7-5"/>',
+          more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+        };
+
+        function icon(name, size, strokeWidth) {
+          const s = size || 16;
+          const sw = strokeWidth || 1.8;
+          return (
+            '<span class="icon" aria-hidden="true"><svg width="' +
+            s +
+            '" height="' +
+            s +
+            '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' +
+            sw +
+            '" stroke-linecap="round" stroke-linejoin="round">' +
+            (PATHS[name] || "") +
+            "</svg></span>"
+          );
+        }
+
+        const TYPE_META = {
+          scrape: {
+            label: "刮削影片信息",
+            icon: "link",
+            color: "#67a8ff",
+            background: "rgba(103, 168, 255, 0.12)",
+          },
+          title_translation: {
+            label: "翻译中文片名",
+            icon: "tag",
+            color: "#b3a2ff",
+            background: "rgba(124, 92, 255, 0.14)",
+          },
+          actor_fill: {
+            label: "补全演员资料",
+            icon: "users",
+            color: "#7ad9a2",
+            background: "rgba(122, 217, 162, 0.12)",
+          },
+        };
+
+        const BASE_GROUPS = [
+          {
+            key: "video:122",
+            video: {
+              code: "MUSE-122",
+              title: "黄昏的电车 2",
+              meta: "2 小时 14 分 · 小野寺",
+              cover: "cover-a",
+            },
+            tasks: [
+              {
+                id: 201,
+                type: "scrape",
+                state: "running",
+                badge: "运行中",
+                badgeClass: "running",
+                current: "写入收藏库",
+                progressText: "2 / 3 步",
+                percent: 67,
+                progressVariant: "",
+                canRetry: false,
+              },
+              {
+                id: 202,
+                type: "title_translation",
+                state: "failed",
+                badge: "失败",
+                badgeClass: "failed",
+                current: "网络超时 · 已达最大重试次数",
+                progressText: "",
+                percent: null,
+                canRetry: true,
+              },
+            ],
+          },
+          {
+            key: "video:45",
+            video: {
+              code: "NOCT-045",
+              title: "教室的午后",
+              meta: "1 小时 48 分 · 美谷朱里",
+              cover: "cover-b",
+            },
+            tasks: [
+              {
+                id: 203,
+                type: "scrape",
+                state: "failed",
+                badge: "失败",
+                badgeClass: "failed",
+                current: "javdb 404 · 该番号在数据源无条目，已停止重试",
+                progressText: "",
+                percent: null,
+                canRetry: true,
+              },
+              {
+                id: 204,
+                type: "title_translation",
+                state: "succeeded",
+                badge: "已完成",
+                badgeClass: "succeeded",
+                current: "任务已完成",
+                progressText: "100%",
+                percent: 100,
+                progressVariant: "success",
+                canRetry: false,
+              },
+            ],
+          },
+          {
+            key: "subject:actor:水野あかり",
+            video: {
+              code: "演员",
+              title: "水野あかり",
+              meta: "",
+              cover: "cover-actor",
+            },
+            tasks: [
+              {
+                id: 205,
+                type: "actor_fill",
+                state: "partial",
+                badge: "部分完成",
+                badgeClass: "partial",
+                current: "部分完成，可重试剩余内容",
+                progressText: "2 / 5 位",
+                percent: 40,
+                progressVariant: "warning",
+                canRetry: true,
+              },
+              {
+                id: 206,
+                type: "actor_fill",
+                state: "succeeded",
+                badge: "已完成",
+                badgeClass: "succeeded",
+                current: "任务已完成",
+                progressText: "100%",
+                percent: 100,
+                progressVariant: "success",
+                canRetry: false,
+              },
+            ],
+          },
+        ];
+
+        const STATE_DESCRIPTIONS = {
+          default:
+            "失败 / 部分完成的任务行尾出现「重试」；chips 与筛选面板新增「可重试」筛选。",
+          loading: "点击后当前按钮禁用并显示「创建中…」，其他任务不受影响。",
+          success: "新任务进入同组队列，原失败记录保留；toast 提示已创建新的重试任务。",
+          error: "请求失败时保留原行状态，按钮恢复可点，toast 展示后端错误。",
+          long: "超长标题与错误信息仍然截断，重试按钮不会被挤出或遮挡。",
+        };
+
+        const SCENARIO_LABELS = {
+          default: "失败任务默认态",
+          loading: "重试进行中",
+          success: "重试成功",
+          error: "重试失败",
+          long: "超长内容",
+        };
+
+        let device = "desktop";
+        let scenario = "default";
+        let busyId = null;
+        let retriedFrom = {};
+        let toast = null;
+        let retryableOnly = false;
+        let filterOpen = false;
+        let timers = [];
+
+        const frame = document.getElementById("deviceFrame");
+        const stageFit = document.getElementById("stageFit");
+        const stageScroll = document.getElementById("stageScroll");
+        const description = document.getElementById("stageDescription");
+        const scenarioLabel = document.getElementById("scenarioLabel");
+
+        function clearTimers() {
+          for (const timer of timers) window.clearTimeout(timer);
+          timers = [];
+        }
+
+        function buildGroups() {
+          const groups = BASE_GROUPS.map((group) => ({
+            ...group,
+            video: { ...group.video },
+            tasks: group.tasks.map((task) => ({ ...task })),
+          }));
+
+          if (scenario === "long") {
+            groups[0].video.title =
+              "黄昏的电车 2：一个非常非常长的影片标题用来验证窄窗口与移动端下的截断表现";
+            groups[0].tasks[1].current =
+              "javdb 网络超时，已连续失败 4 次：该番号在数据源暂时没有条目，请稍后重试；如果仍失败请检查网络代理配置。";
+            groups[1].tasks[0].current =
+              "javdb 404 · 该番号在数据源无条目，已停止重试；这是一条故意写得很长的错误说明，用来确认操作按钮始终可见。";
+          }
+
+          const newTasks = Object.keys(retriedFrom);
+          for (const sourceId of newTasks) {
+            const source = Number(sourceId);
+            const group = groups.find((item) => item.tasks.some((task) => task.id === source));
+            if (!group) continue;
+            const queuedTask = {
+              id: 9000 + source,
+              type: retriedFrom[sourceId].type,
+              state: "queued",
+              badge: "排队中",
+              badgeClass: "queued",
+              current: "等待执行器调度",
+              progressText: "",
+              percent: null,
+              canRetry: false,
+            };
+            group.tasks.unshift(queuedTask);
+          }
+          return groups;
+        }
+
+        function currentGroups() {
+          const groups = buildGroups();
+          if (!retryableOnly) return groups;
+          return groups
+            .map((group) => ({
+              ...group,
+              tasks: group.tasks.filter((task) => task.canRetry),
+            }))
+            .filter((group) => group.tasks.length > 0);
+        }
+
+        function allTasks() {
+          return buildGroups().flatMap((group) => group.tasks);
+        }
+
+        function taskStats() {
+          const tasks = allTasks();
+          const countBy = (predicate) => tasks.filter(predicate).length;
+          return {
+            total: tasks.length,
+            running: countBy((task) => task.state === "running"),
+            retryable: countBy((task) => task.canRetry),
+            types: {
+              scrape: countBy((task) => task.type === "scrape"),
+              title_translation: countBy((task) => task.type === "title_translation"),
+              actor_fill: countBy((task) => task.type === "actor_fill"),
+            },
+            statuses: {
+              queued: countBy((task) => task.state === "queued"),
+              running: countBy((task) => task.state === "running"),
+              paused: countBy((task) => task.state === "paused"),
+              cancelling: countBy((task) => task.state === "cancelling"),
+              succeeded: countBy((task) => task.state === "succeeded"),
+              partial: countBy((task) => task.state === "partial"),
+              failed: countBy((task) => task.state === "failed"),
+              cancelled: countBy((task) => task.state === "cancelled"),
+            },
+          };
+        }
+
+        function groupMeta(group) {
+          return [group.video.meta, `${group.tasks.length} 条任务`].filter(Boolean).join(" · ");
+        }
+
+        function taskCount(groups) {
+          return groups.reduce((total, group) => total + group.tasks.length, 0);
+        }
+
+        function badgeHtml(task) {
+          return `<span class="badge ${task.badgeClass}">${task.badge}</span>`;
+        }
+
+        function typeTileHtml(task) {
+          const meta = TYPE_META[task.type] || TYPE_META.scrape;
+          return `<span class="type-tile" style="background:${meta.background};color:${meta.color}">${icon(
+            meta.icon,
+            14,
+          )}</span>`;
+        }
+
+        function progressHtml(task, compact) {
+          if (compact) return "";
+          if (task.percent === null || task.percent === undefined) return "";
+          return (
+            '<span class="progress-col">' +
+            `<span class="progress-text">${task.progressText}</span>` +
+            '<span class="progress-track">' +
+            `<span class="progress-fill ${task.progressVariant || ""}" style="width:${task.percent}%"></span>` +
+            "</span>" +
+            "</span>"
+          );
+        }
+
+        function retryButtonHtml(task, compact) {
+          if (!task.canRetry) return "";
+          const busy = busyId === task.id;
+          const cls = compact ? "m-retry-btn" : "retry-btn";
+          const meta = TYPE_META[task.type] || { label: "任务" };
+          return (
+            `<button type="button" class="${cls}" data-retry-id="${task.id}" aria-label="重试任务：${meta.label}" ${
+              busy ? "disabled" : ""
+            }>` +
+            (busy
+              ? '<span class="spinner" aria-hidden="true"></span><span>创建中…</span>'
+              : `${icon("history", compact ? 13 : 14)}<span>重试</span>`) +
+            "</button>"
+          );
+        }
+
+        function desktopTaskRowHtml(task) {
+          const meta = TYPE_META[task.type] || { label: "后台任务" };
+          const failed = task.state === "failed";
+          const showProgress = progressHtml(task, false);
+          const showRetry = retryButtonHtml(task, false);
+          const side =
+            showProgress || showRetry
+              ? `<span class="task-side">${showProgress}${showRetry}</span>`
+              : "";
+          return (
+            '<div class="task-row">' +
+            `<button type="button" class="task-row-main" aria-label="查看任务：${meta.label}">` +
+            typeTileHtml(task) +
+            '<span class="task-copy">' +
+            '<span class="task-title-line">' +
+            `<span class="task-name">${meta.label}</span>` +
+            badgeHtml(task) +
+            "</span>" +
+            `<span class="task-current${failed ? " failed" : ""}">${task.current}</span>` +
+            "</span>" +
+            "</button>" +
+            side +
+            "</div>"
+          );
+        }
+
+        function desktopGroupHtml(group) {
+          const tasks = group.tasks.map(desktopTaskRowHtml).join("");
+          const isActor = group.video.cover === "cover-actor";
+          const cover = isActor
+            ? `<div class="group-cover cover-actor">${icon("users", 16)}</div>`
+            : `<div class="group-cover"><div class="cover-art ${group.video.cover}"></div></div>`;
+          const openButton = isActor
+            ? ""
+            : `<button type="button" class="group-open">${icon("grid", 14)}<span>打开原影片</span></button>`;
+          return (
+            '<section class="task-group">' +
+            '<div class="group-head">' +
+            cover +
+            '<div class="group-copy">' +
+            `<div class="group-code truncate">${group.video.code}</div>` +
+            `<div class="group-title truncate">${group.video.title}</div>` +
+            `<div class="group-meta truncate">${groupMeta(group)}</div>` +
+            "</div>" +
+            openButton +
+            "</div>" +
+            `<div class="group-rows">${tasks}</div>` +
+            "</section>"
+          );
+        }
+
+        function toastHtml() {
+          if (!toast) return "";
+          const error = toast.kind === "error";
+          return (
+            `<div class="toast${error ? " error" : ""}" role="${error ? "alert" : "status"}">` +
+            `<span class="toast-icon">${icon(error ? "alert" : "checkCircle", 16)}</span>` +
+            `<span class="toast-text">${toast.message}</span>` +
+            '<button type="button" class="toast-close" data-dismiss-toast aria-label="关闭提示">' +
+            icon("x", 13) +
+            "</button>" +
+            "</div>"
+          );
+        }
+
+        function retryFilterCheckHtml(stats) {
+          return (
+            '<button type="button" class="filter-check" data-filter-retryable aria-pressed="' +
+            String(retryableOnly) +
+            '">' +
+            `<span class="checkbox-box">${retryableOnly ? icon("check", 11, 2.4) : ""}</span>` +
+            '<span class="filter-check-copy">' +
+            "<span>可重试</span>" +
+            "<small>仅显示失败、部分完成或已取消的任务</small>" +
+            "</span>" +
+            `<span class="filter-check-count">${stats.retryable}</span>` +
+            "</button>"
+          );
+        }
+
+        function filterOptionHtml(label, count) {
+          return (
+            '<span class="filter-option">' +
+            '<span class="checkbox-box"></span>' +
+            `<span>${label}</span>` +
+            (count === undefined ? "" : `<span class="option-count">（${count}）</span>`) +
+            "</span>"
+          );
+        }
+
+        function existingFiltersHtml(stats) {
+          const statuses = [
+            ["排队中", stats.statuses.queued],
+            ["运行中", stats.statuses.running],
+            ["已暂停", stats.statuses.paused],
+            ["取消中", stats.statuses.cancelling],
+            ["已完成", stats.statuses.succeeded],
+            ["部分完成", stats.statuses.partial],
+            ["失败", stats.statuses.failed],
+            ["已取消", stats.statuses.cancelled],
+          ];
+          const triggers = ["手动", "启动扫描", "目录监控", "自动规则"];
+          return (
+            '<div class="filter-grid">' +
+            '<section class="filter-section">' +
+            "<h4>任务状态</h4>" +
+            statuses.map(([label, count]) => filterOptionHtml(label, count)).join("") +
+            "</section>" +
+            '<section class="filter-section">' +
+            "<h4>触发来源</h4>" +
+            triggers.map((label) => filterOptionHtml(label)).join("") +
+            "</section>" +
+            "</div>"
+          );
+        }
+
+        function desktopFilterPanelHtml(stats) {
+          return (
+            '<div class="filter-panel" role="dialog" aria-label="筛选任务">' +
+            '<div class="filter-panel-head">' +
+            "<strong>筛选任务</strong>" +
+            `<button type="button" class="icon-btn" data-toggle-filter aria-label="关闭筛选">${icon("x", 14)}</button>` +
+            "</div>" +
+            '<section class="filter-section">' +
+            "<h4>快捷筛选</h4>" +
+            retryFilterCheckHtml(stats) +
+            "</section>" +
+            existingFiltersHtml(stats) +
+            '<div style="display:flex;justify-content:flex-end;margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">' +
+            '<button type="button" class="tool-btn" style="height:32px;border-color:transparent;background:var(--accent);color:#fff" data-toggle-filter>完成</button>' +
+            "</div>" +
+            "</div>"
+          );
+        }
+
+        function retryChipHtml(stats) {
+          return (
+            `<button type="button" class="chip retry-chip${retryableOnly ? " active" : ""}" data-filter-retryable aria-pressed="${retryableOnly}">` +
+            icon("history", 13) +
+            "<span>可重试</span>" +
+            `<span class="count">${stats.retryable}</span>` +
+            "</button>"
+          );
+        }
+
+        function appliedBarHtml(compact) {
+          if (!retryableOnly) return "";
+          return (
+            `<div class="applied-bar${compact ? " m-applied" : ""}">` +
+            "<span>已应用</span>" +
+            '<button type="button" class="applied-chip" data-filter-retryable aria-label="移除筛选：可重试">' +
+            "<span>可重试</span>" +
+            icon("x", 11) +
+            "</button>" +
+            '<button type="button" class="applied-clear" data-clear-filters>清空条件</button>' +
+            "</div>"
+          );
+        }
+
+        function mobileFilterSheetHtml(stats, visibleTotal) {
+          return (
+            '<div class="m-sheet-overlay" data-toggle-filter></div>' +
+            '<section class="m-sheet" role="dialog" aria-label="筛选与排序">' +
+            '<div class="m-sheet-head">' +
+            "<div>" +
+            "<h2>筛选与排序</h2>" +
+            "<p>同一栏内取并集，不同栏之间取交集。</p>" +
+            "</div>" +
+            `<button type="button" class="icon-btn" data-toggle-filter aria-label="关闭筛选">${icon("x", 16)}</button>` +
+            "</div>" +
+            '<div class="m-sheet-body">' +
+            '<section class="filter-section">' +
+            "<h4>快捷筛选</h4>" +
+            retryFilterCheckHtml(stats) +
+            "</section>" +
+            existingFiltersHtml(stats) +
+            "</div>" +
+            '<div class="m-sheet-foot">' +
+            '<button type="button" class="m-sheet-btn" data-clear-filters>重置</button>' +
+            `<button type="button" class="m-sheet-btn primary" data-toggle-filter>查看 ${visibleTotal} 条任务</button>` +
+            "</div>" +
+            "</section>"
+          );
+        }
+
+        function renderDesktop() {
+          const groups = currentGroups();
+          const total = taskCount(groups);
+          const stats = taskStats();
+          const totalAll = stats.total;
+          const summary =
+            `${total} 条任务${retryableOnly ? `（共 ${totalAll} 条）` : ""} · ${stats.running} 条运行中 · 每条任务都关联原影片`;
+          const groupHtml = groups.map(desktopGroupHtml).join("");
+          frame.innerHTML =
+            '<div class="desktop-app">' +
+            '<header class="app-topbar">' +
+            '<div class="brand"><span class="brand-mark">M</span><span class="brand-name">Muse Video</span></div>' +
+            '<div style="display:flex;gap:2px">' +
+            `<button type="button" class="icon-btn" aria-label="后退">${icon("chevronLeft", 16)}</button>` +
+            `<button type="button" class="icon-btn" aria-label="前进">${icon("chevronRight", 16)}</button>` +
+            "</div>" +
+            '<button type="button" class="add-btn">' +
+            icon("plus", 14) +
+            "<span>添加视频</span>" +
+            "</button>" +
+            '<div class="topbar-spacer"></div>' +
+            '<span class="server-pill"><span class="dot"></span><span>局域网访问</span></span>' +
+            `<button type="button" class="icon-btn" aria-label="帮助">${icon("help", 16)}</button>` +
+            `<button type="button" class="icon-btn" aria-label="设置">${icon("settings", 16)}</button>` +
+            "</header>" +
+            '<div class="app-body">' +
+            '<aside class="app-sidebar">' +
+            '<div class="side-section">浏览</div>' +
+            sideRow("star", "全部收藏", "120", false) +
+            sideRow("sparkles", "精彩时刻", "", false) +
+            sideRow("history", "最近播放", "", false) +
+            sideRow("users", "演员", "4", false) +
+            '<div class="side-section">工具</div>' +
+            sideRow("listChecks", "任务", "", true) +
+            sideRow("duplicate", "查重", "", false) +
+            sideRow("archive", "归档与回收站", "", false) +
+            '<div class="side-foot"><span class="dot"></span><span>D: 已接入 · 4 部未刮削</span></div>' +
+            "</aside>" +
+            '<main class="app-main">' +
+            '<section class="task-board">' +
+            "<header class=\"task-header\">" +
+            "<h2>任务</h2>" +
+            `<span class="task-summary">${summary}</span>` +
+            '<span class="live-note"><span class="dot"></span>实时更新</span>' +
+            "</header>" +
+            '<div class="task-toolbar">' +
+            '<label class="search-field">' +
+            icon("search", 14) +
+            '<input type="search" placeholder="搜索番号、片名或任务" aria-label="搜索任务关联影片" />' +
+            "</label>" +
+            '<div class="filter-wrap">' +
+            `<button type="button" class="tool-btn${retryableOnly ? " active" : ""}" data-toggle-filter aria-expanded="${filterOpen}">` +
+            icon("filter", 14) +
+            "<span>筛选</span>" +
+            (retryableOnly ? '<span class="filter-count">1</span>' : "") +
+            "</button>" +
+            (filterOpen ? desktopFilterPanelHtml(stats) : "") +
+            "</div>" +
+            `<button type="button" class="tool-btn"><span>最近更新</span>${icon("chevronRight", 13)}</button>` +
+            "</div>" +
+            '<div class="chips">' +
+            `<button type="button" class="chip${retryableOnly ? "" : " active"}" data-clear-filters>全部 <span class="count">${totalAll}</span></button>` +
+            retryChipHtml(stats) +
+            `<button type="button" class="chip">${icon("link", 13)}<span style="color:#67a8ff">刮削</span><span class="count">${stats.types.scrape}</span></button>` +
+            `<button type="button" class="chip">${icon("tag", 13)}<span style="color:#b3a2ff">片名翻译</span><span class="count">${stats.types.title_translation}</span></button>` +
+            `<button type="button" class="chip">${icon("users", 13)}<span style="color:#7ad9a2">演员资料</span><span class="count">${stats.types.actor_fill}</span></button>` +
+            "</div>" +
+            appliedBarHtml(false) +
+            `<div class="task-groups">${groupHtml}</div>` +
+            '<div class="task-footer"><span>已显示 ' +
+            total +
+            " / " +
+            total +
+            " 条</span><span>已全部显示</span></div>" +
+            "</section>" +
+            "</main>" +
+            "</div>" +
+            `<div class="desktop-toast-layer">${toastHtml()}</div>` +
+            "</div>";
+        }
+
+        function sideRow(iconName, label, count, active) {
+          return (
+            `<button type="button" class="side-row${active ? " active" : ""}">` +
+            icon(iconName, 16) +
+            `<span class="side-label truncate">${label}</span>` +
+            (count ? `<span class="side-count">${count}</span>` : "") +
+            "</button>"
+          );
+        }
+
+        function mobileTaskRowHtml(task) {
+          const meta = TYPE_META[task.type] || { label: "后台任务" };
+          const failed = task.state === "failed";
+          const retry = retryButtonHtml(task, true);
+          const trailing = retry || `<span class="m-chevron">${icon("chevronRight", 14)}</span>`;
+          return (
+            '<div class="m-task-row">' +
+            `<button type="button" class="m-task-main" aria-label="查看任务：${meta.label}">` +
+            typeTileHtml(task) +
+            '<span class="m-task-copy">' +
+            '<span class="m-task-title-line">' +
+            `<span class="m-task-name">${meta.label}</span>` +
+            badgeHtml(task) +
+            "</span>" +
+            `<span class="m-current${failed ? " failed" : ""}">${task.current}</span>` +
+            "</span>" +
+            "</button>" +
+            trailing +
+            "</div>"
+          );
+        }
+
+        function mobileGroupHtml(group) {
+          const tasks = group.tasks.map(mobileTaskRowHtml).join("");
+          const isActor = group.video.cover === "cover-actor";
+          const cover = isActor
+            ? `<div class="m-group-cover cover-actor" style="display:grid;place-items:center;color:var(--muted)">${icon("users", 15)}</div>`
+            : `<div class="m-group-cover"><div class="cover-art ${group.video.cover}"></div></div>`;
+          const openButton = isActor
+            ? ""
+            : `<button type="button" class="m-open-btn" aria-label="打开原影片">${icon("chevronRight", 14)}</button>`;
+          return (
+            '<section class="m-group">' +
+            '<div class="m-group-head">' +
+            cover +
+            '<div style="min-width:0;flex:1">' +
+            `<div class="m-group-code truncate">${group.video.code}</div>` +
+            `<div class="m-group-title truncate">${group.video.title}</div>` +
+            `<div class="m-group-meta truncate">${groupMeta(group)}</div>` +
+            "</div>" +
+            openButton +
+            "</div>" +
+            `<div class="m-group-rows">${tasks}</div>` +
+            "</section>"
+          );
+        }
+
+        function renderMobile() {
+          const groups = currentGroups();
+          const total = taskCount(groups);
+          const stats = taskStats();
+          const totalAll = stats.total;
+          const summary = `${total} 条任务${retryableOnly ? `（共 ${totalAll} 条）` : ""} · ${stats.running} 条运行中`;
+          const groupsHtml = groups.map(mobileGroupHtml).join("");
+          frame.innerHTML =
+            '<div class="mobile-app">' +
+            '<header class="mobile-topbar">' +
+            `<button type="button" class="icon-btn" aria-label="打开导航">${icon("menu", 19)}</button>` +
+            '<span class="mobile-brand">Muse Video</span>' +
+            "</header>" +
+            '<header class="m-task-header">' +
+            '<div class="m-title-row">' +
+            '<div class="m-title-copy">' +
+            "<h1>任务</h1>" +
+            `<p>${summary}</p>` +
+            "</div>" +
+            `<button type="button" class="m-filter-btn${retryableOnly ? " active" : ""}" data-toggle-filter aria-expanded="${filterOpen}">` +
+            icon("filter", 14) +
+            "<span>筛选与排序</span>" +
+            (retryableOnly ? '<span class="filter-count">1</span>' : "") +
+            "</button>" +
+            "</div>" +
+            '<div class="m-search">' +
+            icon("search", 14) +
+            "<span>搜索番号、片名或任务</span>" +
+            "</div>" +
+            "</header>" +
+            '<div class="m-chips">' +
+            `<button type="button" class="chip${retryableOnly ? "" : " active"}" data-clear-filters>全部 <span class="count">${totalAll}</span></button>` +
+            retryChipHtml(stats) +
+            `<button type="button" class="chip">${icon("link", 13)}<span style="color:#67a8ff">刮削</span><span class="count">${stats.types.scrape}</span></button>` +
+            `<button type="button" class="chip">${icon("tag", 13)}<span style="color:#b3a2ff">片名翻译</span><span class="count">${stats.types.title_translation}</span></button>` +
+            `<button type="button" class="chip">${icon("users", 13)}<span style="color:#7ad9a2">演员资料</span><span class="count">${stats.types.actor_fill}</span></button>` +
+            "</div>" +
+            appliedBarHtml(true) +
+            `<div class="m-scroll"><div class="m-groups">${groupsHtml}</div></div>` +
+            (filterOpen ? mobileFilterSheetHtml(stats, total) : "") +
+            `<div class="mobile-toast-layer">${toastHtml()}</div>` +
+            "</div>";
+        }
+
+        function fitStage() {
+          const dims =
+            device === "mobile"
+              ? { width: 390, height: 844 }
+              : device === "desktop1100"
+                ? { width: 1100, height: 720 }
+                : { width: 1440, height: 900 };
+          const available = Math.max(240, stageScroll.clientWidth - 44);
+          const scale = Math.min(1, available / dims.width);
+          stageFit.style.width = dims.width * scale + "px";
+          stageFit.style.height = dims.height * scale + "px";
+          frame.style.width = dims.width + "px";
+          frame.style.height = dims.height + "px";
+          frame.style.transform = `scale(${scale})`;
+        }
+
+        function render() {
+          description.textContent = STATE_DESCRIPTIONS[scenario] || "";
+          scenarioLabel.textContent = SCENARIO_LABELS[scenario] || "";
+          document.querySelectorAll("#deviceControl button").forEach((button) => {
+            button.setAttribute("aria-pressed", String(button.dataset.device === device));
+          });
+          document.querySelectorAll("#scenarioControl button").forEach((button) => {
+            button.setAttribute("aria-pressed", String(button.dataset.scenario === scenario));
+          });
+
+          if (device === "mobile") renderMobile();
+          else renderDesktop();
+          fitStage();
+          bindDynamicButtons();
+        }
+
+        function bindDynamicButtons() {
+          frame.querySelectorAll("[data-retry-id]").forEach((button) => {
+            button.addEventListener("click", (event) => {
+              event.stopPropagation();
+              retryTask(Number(button.dataset.retryId));
+            });
+          });
+          frame.querySelectorAll("[data-dismiss-toast]").forEach((button) => {
+            button.addEventListener("click", () => {
+              toast = null;
+              render();
+            });
+          });
+          frame.querySelectorAll("[data-filter-retryable]").forEach((button) => {
+            button.addEventListener("click", () => {
+              retryableOnly = !retryableOnly;
+              render();
+            });
+          });
+          frame.querySelectorAll("[data-toggle-filter]").forEach((button) => {
+            button.addEventListener("click", (event) => {
+              event.stopPropagation();
+              filterOpen = !filterOpen;
+              render();
+            });
+          });
+          frame.querySelectorAll("[data-clear-filters]").forEach((button) => {
+            button.addEventListener("click", () => {
+              retryableOnly = false;
+              render();
+            });
+          });
+        }
+
+        function retryTask(taskId) {
+          if (busyId !== null) return;
+          clearTimers();
+          busyId = taskId;
+          toast = null;
+          render();
+
+          const timer = window.setTimeout(() => {
+            busyId = null;
+            if (scenario === "error") {
+              toast = { kind: "error", message: "重试失败：无法连接任务服务" };
+              render();
+              return;
+            }
+
+            if (!retriedFrom[taskId]) {
+              const source = BASE_GROUPS.flatMap((group) => group.tasks).find(
+                (task) => task.id === taskId,
+              );
+              retriedFrom[taskId] = { type: source ? source.type : "scrape" };
+            }
+            toast = { kind: "success", message: "已创建新的重试任务" };
+            scenario = "success";
+            render();
+
+            const dismiss = window.setTimeout(() => {
+              if (toast && toast.message === "已创建新的重试任务") {
+                toast = null;
+                render();
+              }
+            }, 4000);
+            timers.push(dismiss);
+          }, 720);
+          timers.push(timer);
+        }
+
+        document.getElementById("deviceControl").addEventListener("click", (event) => {
+          const button = event.target.closest("[data-device]");
+          if (!button) return;
+          device = button.dataset.device;
+          filterOpen = false;
+          render();
+        });
+
+        document.getElementById("scenarioControl").addEventListener("click", (event) => {
+          const button = event.target.closest("[data-scenario]");
+          if (!button) return;
+          clearTimers();
+          busyId = null;
+          retriedFrom = {};
+          toast = null;
+          filterOpen = false;
+          scenario = button.dataset.scenario;
+
+          if (scenario === "loading") {
+            busyId = 202;
+          } else if (scenario === "success") {
+            retriedFrom = { 202: { type: "title_translation" } };
+            toast = { kind: "success", message: "已创建新的重试任务" };
+          } else if (scenario === "error") {
+            toast = { kind: "error", message: "重试失败：无法连接任务服务" };
+          }
+          render();
+        });
+
+        window.addEventListener("resize", fitStage);
+        document.fonts && document.fonts.ready ? document.fonts.ready.then(fitStage) : null;
+        render();
+      })();
+    </script>
+  </body>
+</html>
