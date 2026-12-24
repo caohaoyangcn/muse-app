@@ -4,6 +4,8 @@ import { collectionTotals, partLabel, type LibraryItem } from "../utils/collecti
 import { formatDuration, formatFileSize, videoCoverURL } from "../utils/format";
 import { videoDisplayName } from "../utils/videoName";
 import { cn } from "../lib/utils";
+import { useVideoHoverPreview } from "./useHoverPreview";
+import { VideoPreviewLayers } from "./VideoPreviewLayers";
 import { Badge, ClickableCard, Text } from "../ui/astryx";
 import { Button } from "../ui/button";
 import { CoverImage } from "../ui/cover";
@@ -148,6 +150,7 @@ function MemberCard({
   const missing = !offline && video.status === "missing";
   const sourceOffline = video.sourceId > 0 && video.sourceOffline === true;
   const hasThumb = !missing && video.thumbnailPath !== "";
+  const preview = useVideoHoverPreview(video);
   const meta = [
     formatDuration(video.durationMs),
     formatFileSize(video.fileSize),
@@ -168,13 +171,16 @@ function MemberCard({
     <VideoMetadataHoverCard video={video}>
       <ClickableCard
         className={cn(
-          "group relative overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--card)]",
+          "group relative isolate overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--card)]",
           missing && "opacity-90",
         )}
+        data-video-id={video.id}
         label={videoDisplayName(video)}
         onContextMenu={(event) => onContextMenu(event, video)}
         onDoubleClick={() => onPlay(video)}
         onClick={() => onOpen(video)}
+        onMouseEnter={preview.onMouseEnter}
+        onMouseLeave={preview.onMouseLeave}
         padding={0}
       >
         <div className="relative aspect-video w-full bg-[var(--media)]">
@@ -185,19 +191,26 @@ function MemberCard({
               <Icon className={cn("size-6", missing ? "text-[var(--danger)]" : "text-[var(--muted)]")} name="alert" />
             </div>
           )}
-          <span className="absolute left-2 top-2">
+          <VideoPreviewLayers
+            label={videoDisplayName(video)}
+            loading={preview.loading}
+            mediaURL={preview.mediaURL}
+            onBlockedChange={preview.onBlockedChange}
+            playing={preview.playing}
+          />
+          <span className="absolute left-2 top-2 z-10">
             <Badge
               className="border-transparent bg-[var(--color-accent-muted)] text-[var(--accent-text)]"
               label={partLabel(video.collectionPart ?? "")}
             />
           </span>
           {status ? (
-            <span className="absolute right-2 top-2">
+            <span className="absolute right-2 top-2 z-10">
               <Badge label={status.label} variant={status.variant} />
             </span>
           ) : null}
           {missing ? (
-            <span className="absolute inset-0 grid place-items-center bg-black/45 text-[11px] font-semibold text-white">
+            <span className="absolute inset-0 z-10 grid place-items-center bg-black/45 text-[11px] font-semibold text-white">
               文件缺失
             </span>
           ) : null}

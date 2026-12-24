@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
+import type { Video } from "../types";
+import { useHoverPreviewPref } from "../hooks/useHoverPreviewPref";
+import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { usePreviewRequest, type PreviewPhase } from "../hooks/usePreviewRequest";
+import { videoPreviewEligible } from "../utils/preview";
 
 /** 鼠标在卡片上停留多久才请求预览：够短不迟钝，够长不会扫过就播。 */
 export const HOVER_INTENT_MS = 250;
@@ -11,6 +15,35 @@ export type HoverPreview = {
   onMouseEnter: () => void;
   onMouseLeave: () => void;
 };
+
+export type VideoHoverPreview = HoverPreview & {
+  loading: boolean;
+  playing: boolean;
+  onBlockedChange: (blocked: boolean) => void;
+};
+
+/**
+ * 桌面视频卡片（收藏库、最近播放、演员作品、合集分集）共用的预览状态：
+ * 统一处理本地可预览判定、本机设置开关、减少动态效果与自动播放被拒后的静默回退。
+ */
+export function useVideoHoverPreview(video: Video): VideoHoverPreview {
+  const eligible = videoPreviewEligible(video);
+  const enabled = useHoverPreviewPref();
+  const reducedMotion = usePrefersReducedMotion();
+  const preview = useHoverPreview(video.id, eligible, enabled && !reducedMotion);
+  const [blocked, setBlocked] = useState(false);
+
+  useEffect(() => {
+    if (preview.phase !== "ready") setBlocked(false);
+  }, [preview.phase]);
+
+  return {
+    ...preview,
+    loading: preview.phase === "loading",
+    playing: preview.phase === "ready" && !blocked,
+    onBlockedChange: setBlocked,
+  };
+}
 
 /**
  * 桌面端收藏库卡片的悬停意图。
