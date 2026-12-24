@@ -30,13 +30,13 @@ async function clickText(page, text) {
   await byRole.click({ timeout: 4000 });
 }
 
-async function settle(page) {
-  await page.waitForTimeout(450);
+async function settle(page, ms = 450) {
+  await page.waitForTimeout(ms);
 }
 
 async function shot(page, name, options = {}) {
   try {
-    await settle(page);
+    if (options.settleMs !== 0) await settle(page, options.settleMs);
     // Screens ship as JPEG (2× of a 1440-wide window is a lot of PNG), the
     // design sheet stays PNG because it is read for token values.
     const png = options.png === true;
@@ -124,11 +124,43 @@ async function captureMobile(browser) {
     const page = await open();
     await shot(page, "21-mobile-library");
     try {
-      await page.getByText("【MUSE-101】", { exact: false }).first().click({ timeout: 4000 });
+      const card = page.locator('button[aria-label^="【MUSE-101】"]').first();
+      const box = await card.evaluate((el) => {
+        const rect = (el.parentElement ?? el).getBoundingClientRect();
+        return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+      });
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       await settle(page);
       await shot(page, "23-mobile-detail");
     } catch (error) {
       FAILED.push(`23-mobile-detail: ${error.message}`);
+    }
+    await page.close();
+  }
+
+  // Long-press preview on the phone wall: progress ring, loading, playback.
+  {
+    const page = await open();
+    try {
+      const card = page.locator('button[aria-label^="【MUSE-101】"]').first();
+      const box = await card.evaluate((el) => {
+        const rect = (el.parentElement ?? el).getBoundingClientRect();
+        return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+      });
+      if (!box || box.width <= 0 || box.height <= 0) {
+        throw new Error("first mobile card has no box");
+      }
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.waitForTimeout(180);
+      await shot(page, "32-mobile-longpress-ring", { settleMs: 0 });
+      await page.waitForTimeout(450);
+      await shot(page, "33-mobile-longpress-loading", { settleMs: 0 });
+      await page.waitForTimeout(1500);
+      await shot(page, "34-mobile-longpress-playing", { settleMs: 0 });
+      await page.mouse.up();
+    } catch (error) {
+      FAILED.push(`32-mobile-longpress-ring: ${error.message}`);
     }
     await page.close();
   }
@@ -178,6 +210,21 @@ async function main() {
       FAILED.push(`03-library-detail: ${error.message}`);
     }
 
+    await page.close();
+  }
+
+  // 5. Hover preview on the desktop grid: generation overlay, then playback.
+  {
+    const page = await fresh(browser);
+    try {
+      await page.locator("[data-video-id]").first().hover();
+      await page.waitForTimeout(320);
+      await shot(page, "29-hover-preview-loading", { settleMs: 0 });
+      await page.waitForTimeout(1500);
+      await shot(page, "30-hover-preview-playing", { settleMs: 0 });
+    } catch (error) {
+      FAILED.push(`29-hover-preview-loading: ${error.message}`);
+    }
     await page.close();
   }
 
@@ -255,6 +302,7 @@ async function main() {
       await page.getByRole("navigation", { name: "设置分类" }).waitFor();
       await shot(page, "15-settings-server");
       for (const [label, name] of [
+        ["界面", "31-settings-appearance"],
         ["网盘（可选）", "16-settings-cloud"],
         ["片名翻译", "17-settings-llm"],
         ["新手引导", "18-settings-guide"],

@@ -1,3 +1,8 @@
+import { spawnSync } from "node:child_process";
+import { createReadStream, existsSync, mkdirSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -11,7 +16,9 @@ import tailwindcss from "@tailwindcss/vite";
  *  2. Answer the artwork URLs the app asks for (`/thumbnails/12.jpg`,
  *     `/covers/12.jpg`, `/avatars/名字.jpg`) with deterministic generated
  *     posters, so the grid has real <img> content without shipping any
- *     placeholder file into the Wails bundle or the LAN web build.
+ *     placeholder file into the Wails bundle or the LAN web build. Preview
+ *     clips are generated once into the OS temp directory with ffmpeg so the
+ *     hover / long-press states play a real <video> during design review.
  */
 
 const POSTER_WIDTH = 1280;
@@ -111,8 +118,101 @@ function mockArtwork(): Plugin {
   };
 }
 
+const PREVIEW_SAMPLE = join(tmpdir(), "muse-design-preview-sample.mp4");
+let previewSampleReady: boolean | null = null;
+
+/** Lazily asks ffmpeg for one short animated clip; design review only. */
+function previewSample(): string | null {
+  if (previewSampleReady === null) {
+    const present = () => existsSync(PREVIEW_SAMPLE) && statSync(PREVIEW_SAMPLE).size > 0;
+    if (!present()) {
+      try {
+        spawnSync(
+          "ffmpeg",
+          [
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=640x360:rate=24",
+            "-t",
+            "4",
+            "-an",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "28",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            PREVIEW_SAMPLE,
+          ],
+          { stdio: "ignore", timeout: 20_000 },
+        );
+      } catch {
+        /* ffmpeg unavailable: preview requests fall through to 404 */
+      }
+    }
+    previewSampleReady = present();
+  }
+  return previewSampleReady ? PREVIEW_SAMPLE : null;
+}
+
+function mockPreviewVideo(): Plugin {
+  return {
+    name: "muse-design-mock-preview-video",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const url = (req.url ?? "").split("?")[0];
+        if (!/^\/previews\/pv-\d+\.mp4$/.test(url)) {
+          next();
+          return;
+        }
+        const file = previewSample();
+        if (!file) {
+          res.statusCode = 404;
+          res.end();
+          return;
+        }
+        const size = statSync(file).size;
+        res.setHeader("Accept-Ranges", "bytes");
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("Content-Type", "video/mp4");
+        const range = req.headers.range;
+        if (range) {
+          const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+          const start = match?.[1] ? Number(match[1]) : 0;
+          let end = match?.[2] ? Number(match[2]) : size - 1;
+          if (!match || Number.isNaN(start) || Number.isNaN(end) || start > end || start >= size) {
+            res.statusCode = 416;
+            res.setHeader("Content-Range", `bytes */${size}`);
+            res.end();
+            return;
+          }
+          end = Math.min(end, size - 1);
+          res.statusCode = 206;
+          res.setHeader("Content-Range", `bytes ${start}-${end}/${size}`);
+          res.setHeader("Content-Length", String(end - start + 1));
+          createReadStream(file, { start, end }).pipe(res);
+          return;
+        }
+        res.statusCode = 200;
+        res.setHeader("Content-Length", String(size));
+        createReadStream(file).pipe(res);
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), mockArtwork()],
+  plugins: [react(), tailwindcss(), mockArtwork(), mockPreviewVideo()],
   publicDir: false,
   server: {
     port: 5199,
