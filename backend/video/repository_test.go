@@ -260,6 +260,74 @@ func TestRepositoryMosaicRestoredMarker(t *testing.T) {
 	}
 }
 
+func TestRepositoryWatchLaterTimestamp(t *testing.T) {
+	repo := newTestRepo(t)
+	v := sampleVideo(`D:\Videos\later.mp4`)
+	if err := repo.Create(v); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := repo.Get(v.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.WatchLaterAt != 0 {
+		t.Errorf("new favorite watchLaterAt = %d, want 0", got.WatchLaterAt)
+	}
+	if err := repo.SetWatchLaterAt(v.ID, 100); err != nil {
+		t.Fatalf("add to watch later: %v", err)
+	}
+	got, _ = repo.Get(v.ID)
+	if got.WatchLaterAt != 100 {
+		t.Errorf("watchLaterAt = %d, want 100", got.WatchLaterAt)
+	}
+	// Re-adding must preserve the original queue position.
+	if err := repo.SetWatchLaterAt(v.ID, 200); err != nil {
+		t.Fatalf("re-add to watch later: %v", err)
+	}
+	got, _ = repo.Get(v.ID)
+	if got.WatchLaterAt != 100 {
+		t.Errorf("watchLaterAt after repeat = %d, want original 100", got.WatchLaterAt)
+	}
+	if err := repo.SetWatchLaterAt(v.ID, 0); err != nil {
+		t.Fatalf("remove from watch later: %v", err)
+	}
+	got, _ = repo.Get(v.ID)
+	if got.WatchLaterAt != 0 {
+		t.Errorf("watchLaterAt after remove = %d, want 0", got.WatchLaterAt)
+	}
+	if err := repo.SetWatchLaterAt(999, 100); err != ErrNotFound {
+		t.Errorf("missing video err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestRepositoryWatchLaterSurvivesTrashRestore(t *testing.T) {
+	repo := newTestRepo(t)
+	v := sampleVideo(`D:\Videos\later-trash.mp4`)
+	if err := repo.Create(v); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetWatchLaterAt(v.ID, 100); err != nil {
+		t.Fatalf("add to watch later: %v", err)
+	}
+	if err := repo.Trash(v.ID, TrashReasonUser, 200); err != nil {
+		t.Fatalf("trash: %v", err)
+	}
+	if err := repo.SetWatchLaterAt(v.ID, 0); err != ErrNotFound {
+		t.Fatalf("change trashed video err = %v, want ErrNotFound", err)
+	}
+	if err := repo.Restore(v.ID, 300); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	got, err := repo.Get(v.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.WatchLaterAt != 100 {
+		t.Errorf("watchLaterAt after restore = %d, want original 100", got.WatchLaterAt)
+	}
+}
+
 func TestRepositoryRemoteCRUDAndSearch(t *testing.T) {
 	repo := newTestRepo(t)
 	local := sampleVideo(`D:\V\local.mp4`)

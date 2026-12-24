@@ -158,6 +158,18 @@ func (r *memVideoRepo) UpdateLastOpened(id int64, t int64) error {
 	v.LastOpenedAt = t
 	return nil
 }
+func (r *memVideoRepo) SetWatchLaterAt(id int64, at int64) error {
+	v, err := r.Get(id)
+	if err != nil {
+		return err
+	}
+	if at == 0 {
+		v.WatchLaterAt = 0
+	} else if v.WatchLaterAt == 0 {
+		v.WatchLaterAt = at
+	}
+	return nil
+}
 func (r *memVideoRepo) ListNeedingMetadata() ([]int64, error) { return nil, nil }
 func (r *memVideoRepo) UpdateInfo(id int64, title, notes string) error {
 	v, err := r.Get(id)

@@ -331,6 +331,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/videos", s.handleAddVideos)
 	mux.HandleFunc("DELETE /api/videos/{id}", s.handleRemoveVideo)
 	mux.HandleFunc("PUT /api/videos/{id}/info", s.handleUpdateVideoInfo)
+	mux.HandleFunc("PUT /api/videos/{id}/watch-later", s.handleSetVideoWatchLater)
 	mux.HandleFunc("POST /api/videos/{id}/likes", s.handleLikeVideo)
 	mux.HandleFunc("DELETE /api/videos/{id}/likes", s.handleClearVideoLikes)
 	// The phone hands playback to an external player, so it reports that a
@@ -958,6 +959,27 @@ func (s *Server) handleUpdateVideoInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := s.lib.UpdateVideoInfo(id, body.Title, body.Notes)
+	if err != nil {
+		httpError(w, http.StatusBadRequest, video.UserMessage(err))
+		return
+	}
+	writeJSON(w, v)
+}
+
+// handleSetVideoWatchLater adds or removes a favorite from 稍后再看.
+func (s *Server) handleSetVideoWatchLater(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	var body struct {
+		WatchLater bool `json:"watchLater"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		httpError(w, http.StatusBadRequest, "无效的请求体")
+		return
+	}
+	v, err := s.lib.SetVideoWatchLater(id, body.WatchLater)
 	if err != nil {
 		httpError(w, http.StatusBadRequest, video.UserMessage(err))
 		return

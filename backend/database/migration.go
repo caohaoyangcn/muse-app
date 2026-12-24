@@ -8,7 +8,7 @@ import (
 // currentSchemaVersion is the highest applied schema version. It is tracked in
 // PRAGMA user_version. Bump it whenever a migration adds a column/table that
 // requires (or could benefit from) re-extracting data for pre-existing rows.
-const currentSchemaVersion = 36
+const currentSchemaVersion = 37
 
 // RequiredSchemaVersion is the schema version this build reads and writes.
 func RequiredSchemaVersion() int { return currentSchemaVersion }
@@ -631,6 +631,15 @@ func Migrate(db *sql.DB) (MigrationResult, error) {
 			return res, fmt.Errorf("migrate database v36 commit: %w", err)
 		}
 		version = 36
+	}
+
+	if version < 37 {
+		// 稍后再看 is an explicit, time-ordered bookmark independent from
+		// playback history. Existing favorites start outside the queue.
+		if err := addColumnIfMissing(db, "videos", "watch_later_at", `ALTER TABLE videos ADD COLUMN watch_later_at INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return res, fmt.Errorf("migrate database v37 watch later: %w", err)
+		}
+		version = 37
 	}
 
 	res.SchemaVersion = version

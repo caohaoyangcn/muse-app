@@ -1233,6 +1233,7 @@ export namespace video {
 	    createdAt: number;
 	    updatedAt: number;
 	    lastOpenedAt: number;
+	    watchLaterAt: number;
 	    status: string;
 	    volumeOffline: boolean;
 	    volumeRoot: string;
@@ -1287,6 +1288,7 @@ export namespace video {
 	        this.createdAt = source["createdAt"];
 	        this.updatedAt = source["updatedAt"];
 	        this.lastOpenedAt = source["lastOpenedAt"];
+	        this.watchLaterAt = source["watchLaterAt"];
 	        this.status = source["status"];
 	        this.volumeOffline = source["volumeOffline"];
 	        this.volumeRoot = source["volumeRoot"];

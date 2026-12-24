@@ -40,7 +40,11 @@ type Video struct {
 	CreatedAt     int64  `json:"createdAt"`
 	UpdatedAt     int64  `json:"updatedAt"`
 	LastOpenedAt  int64  `json:"lastOpenedAt"`
-	Status        string `json:"status"`
+	// WatchLaterAt is the unix-milli moment the user added this favorite to
+	// 稍后再看; zero means it is not in the queue. Playback never changes it,
+	// so only an explicit user action removes an item.
+	WatchLaterAt int64  `json:"watchLaterAt"`
+	Status       string `json:"status"`
 	// VolumeOffline reports that the volume holding Path is not attached right
 	// now (the user unplugged an external drive). The favorite is not missing:
 	// its file is on a disk that is not plugged in, so it keeps its thumbnail,

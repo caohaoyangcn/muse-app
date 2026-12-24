@@ -61,6 +61,10 @@ type VideoRepository interface {
 	// file never clears a badge the library already carried.
 	SetMosaicRestored(id int64, restored bool) error
 	UpdateLastOpened(id int64, at int64) error
+	// SetWatchLaterAt adds an active favorite to 稍后再看 at the given unix-milli
+	// moment, or clears it when at is zero. Re-adding an item keeps its original
+	// timestamp so queue order cannot jump.
+	SetWatchLaterAt(id int64, at int64) error
 	ListNeedingMetadata() ([]int64, error) // ids with no duration_ms, frame_rate or bit_rate
 	UpdateInfo(id int64, title, notes string) error
 	SetCustomCover(id int64, at int64) error
@@ -174,13 +178,13 @@ func NewSQLiteRepository(db *sql.DB) VideoRepository {
 	return &sqliteRepository{db: db}
 }
 
-const videoColumns = "id, path, file_name, file_size, duration_ms, width, height, frame_rate, bit_rate, video_codec, audio_codec, thumbnail_path, created_at, updated_at, last_opened_at, status, title, notes, custom_cover_at, like_count, cover_source, scraped_cover_path, allow_scraped_cover, content_hash, hash_version, hash_size, hash_mtime, hash_at, hash_error, full_hash, full_hash_at, source_id, remote_path, deleted_at, delete_reason, archive_source_name, mosaic_restored"
+const videoColumns = "id, path, file_name, file_size, duration_ms, width, height, frame_rate, bit_rate, video_codec, audio_codec, thumbnail_path, created_at, updated_at, last_opened_at, status, title, notes, custom_cover_at, like_count, cover_source, scraped_cover_path, allow_scraped_cover, content_hash, hash_version, hash_size, hash_mtime, hash_at, hash_error, full_hash, full_hash_at, source_id, remote_path, deleted_at, delete_reason, archive_source_name, mosaic_restored, watch_later_at"
 
 func scanVideo(scan func(dest ...any) error) (*Video, error) {
 	var v Video
 	var durationMs, width, height, bitrate, lastOpened, customCoverAt, allowScrapedCover sql.NullInt64
 	var hashVersion, hashSize, hashMtime, hashAt, fullHashAt sql.NullInt64
-	var deletedAt, mosaicRestored sql.NullInt64
+	var deletedAt, mosaicRestored, watchLaterAt sql.NullInt64
 	var frameRate sql.NullFloat64
 	var videoCodec, audioCodec, thumbnailPath, title, notes, coverSource, scrapedCoverPath sql.NullString
 	var contentHash, hashError, fullHash, remotePath, deleteReason, archiveSource sql.NullString
@@ -188,7 +192,7 @@ func scanVideo(scan func(dest ...any) error) (*Video, error) {
 		&frameRate, &bitrate, &videoCodec, &audioCodec, &thumbnailPath, &v.CreatedAt, &v.UpdatedAt, &lastOpened, &v.Status,
 		&title, &notes, &customCoverAt, &v.LikeCount, &coverSource, &scrapedCoverPath, &allowScrapedCover,
 		&contentHash, &hashVersion, &hashSize, &hashMtime, &hashAt, &hashError, &fullHash, &fullHashAt,
-		&v.SourceID, &remotePath, &deletedAt, &deleteReason, &archiveSource, &mosaicRestored)
+		&v.SourceID, &remotePath, &deletedAt, &deleteReason, &archiveSource, &mosaicRestored, &watchLaterAt)
 	if err != nil {
 		return nil, err
 	}
@@ -213,6 +217,7 @@ func scanVideo(scan func(dest ...any) error) (*Video, error) {
 	v.DeleteReason = deleteReason.String
 	v.ArchiveSourceName = archiveSource.String
 	v.MosaicRestored = mosaicRestored.Int64 != 0
+	v.WatchLaterAt = watchLaterAt.Int64
 	v.HashVersion = int(hashVersion.Int64)
 	v.HashState = FingerprintState{
 		Size:       hashSize.Int64,
@@ -512,6 +517,32 @@ func (r *sqliteRepository) UpdateLastOpened(id int64, at int64) error {
 	_, err := r.db.Exec(`UPDATE videos SET last_opened_at = ? WHERE id = ?`, at, id)
 	if err != nil {
 		return fmt.Errorf("update last opened: %w", err)
+	}
+	return nil
+}
+
+// SetWatchLaterAt toggles the explicit 稍后再看 timestamp for an active row.
+// Adding keeps an existing timestamp so repeated writes are idempotent and do
+// not reorder the queue; zero removes the bookmark.
+func (r *sqliteRepository) SetWatchLaterAt(id int64, at int64) error {
+	var res sql.Result
+	var err error
+	if at == 0 {
+		res, err = r.db.Exec(
+			`UPDATE videos SET watch_later_at = 0, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
+			nowMillis(), id,
+		)
+	} else {
+		res, err = r.db.Exec(
+			`UPDATE videos SET watch_later_at = CASE WHEN watch_later_at > 0 THEN watch_later_at ELSE ? END, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
+			at, nowMillis(), id,
+		)
+	}
+	if err != nil {
+		return fmt.Errorf("set watch later: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return ErrNotFound
 	}
 	return nil
 }

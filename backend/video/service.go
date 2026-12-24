@@ -520,6 +520,26 @@ func (s *Service) recordOpened(id int64) error {
 	return nil
 }
 
+// SetWatchLater toggles a favorite's explicit 稍后再看 state and announces the
+// write so every mounted list can re-read the queue order.
+func (s *Service) SetWatchLater(id int64, watchLater bool) (*Video, error) {
+	at := int64(0)
+	if watchLater {
+		at = nowMillis()
+	}
+	if err := s.repo.SetWatchLaterAt(id, at); err != nil {
+		return nil, err
+	}
+	v, err := s.repo.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	if s.emit != nil {
+		s.emit("video:watch-later", map[string]any{"id": id, "watchLaterAt": v.WatchLaterAt})
+	}
+	return v, nil
+}
+
 // OpenContainingFolder reveals the file in the system file manager (spec-v1.md §15).
 func (s *Service) OpenContainingFolder(id int64) error {
 	v, err := s.repo.Get(id)

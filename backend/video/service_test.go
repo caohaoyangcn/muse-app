@@ -381,6 +381,43 @@ func TestServiceLikes(t *testing.T) {
 	}
 }
 
+func TestServiceWatchLaterAnnouncesChanges(t *testing.T) {
+	svc, dir := newTestService(t)
+	v, err := svc.AddVideo(writeFakeVideo(t, dir, "later.mp4", 10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events []int64
+	svc.emit = func(name string, data ...any) {
+		if name != "video:watch-later" || len(data) != 1 {
+			return
+		}
+		payload, _ := data[0].(map[string]any)
+		at, _ := payload["watchLaterAt"].(int64)
+		events = append(events, at)
+	}
+
+	got, err := svc.SetWatchLater(v.ID, true)
+	if err != nil || got.WatchLaterAt <= 0 {
+		t.Fatalf("add watch later: video=%+v err=%v", got, err)
+	}
+	firstAt := got.WatchLaterAt
+	got, err = svc.SetWatchLater(v.ID, true)
+	if err != nil || got.WatchLaterAt != firstAt {
+		t.Fatalf("repeat add must preserve position: video=%+v err=%v", got, err)
+	}
+	got, err = svc.SetWatchLater(v.ID, false)
+	if err != nil || got.WatchLaterAt != 0 {
+		t.Fatalf("remove watch later: video=%+v err=%v", got, err)
+	}
+	if len(events) != 3 || events[0] != firstAt || events[1] != firstAt || events[2] != 0 {
+		t.Errorf("events = %v, want [%d %d 0]", events, firstAt, firstAt)
+	}
+	if _, err := svc.SetWatchLater(999, true); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown video err = %v, want ErrNotFound", err)
+	}
+}
+
 func TestServiceResetCover(t *testing.T) {
 	svc, dir := newTestService(t)
 	p := writeFakeVideo(t, dir, "movie.mp4", 10)

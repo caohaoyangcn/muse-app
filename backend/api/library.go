@@ -428,6 +428,17 @@ func (l *Library) MarkVideoOpened(id int64) error {
 	return l.videos.MarkOpened(id)
 }
 
+// SetVideoWatchLater adds or removes one favorite from 稍后再看. Both desktop
+// and LAN transports use this façade so the queue and its timestamp agree.
+func (l *Library) SetVideoWatchLater(id int64, watchLater bool) (*video.Video, error) {
+	v, err := l.videos.SetWatchLater(id, watchLater)
+	if err != nil {
+		return nil, err
+	}
+	l.attachReadModelOne(v)
+	return v, nil
+}
+
 // RefreshVolumes re-observes the volumes the favorites live on (is the external
 // drive plugged in?) and returns what it saw. A volume that came back is
 // reconciled: files that were only away stop being reported as missing, and

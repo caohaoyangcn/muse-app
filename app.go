@@ -824,6 +824,11 @@ func (a *App) ClearVideoLikes(id int64) (*video.Video, error) {
 	return a.lib.ClearVideoLikes(id)
 }
 
+// SetVideoWatchLater adds or removes one favorite from 稍后再看.
+func (a *App) SetVideoWatchLater(id int64, watchLater bool) (*video.Video, error) {
+	return a.lib.SetVideoWatchLater(id, watchLater)
+}
+
 // OpenVideo plays the file with the system default player.
 func (a *App) OpenVideo(id int64) error {
 	return a.videos.Open(id)

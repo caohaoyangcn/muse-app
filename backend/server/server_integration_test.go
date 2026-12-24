@@ -181,6 +181,18 @@ func (r *stubVideoRepo) UpdateLastOpened(id int64, t int64) error {
 	v.LastOpenedAt = t
 	return nil
 }
+func (r *stubVideoRepo) SetWatchLaterAt(id int64, at int64) error {
+	v, err := r.Get(id)
+	if err != nil {
+		return err
+	}
+	if at == 0 {
+		v.WatchLaterAt = 0
+	} else if v.WatchLaterAt == 0 {
+		v.WatchLaterAt = at
+	}
+	return nil
+}
 func (r *stubVideoRepo) ListNeedingMetadata() ([]int64, error)          { return nil, nil }
 func (r *stubVideoRepo) UpdateInfo(id int64, title, notes string) error { return nil }
 func (r *stubVideoRepo) SetCustomCover(id int64, at int64) error        { return nil }
@@ -1318,6 +1330,50 @@ func TestAPIMarkVideoOpened(t *testing.T) {
 	res, body = doJSON(t, http.MethodPost, base+"/api/videos/999/opened", "")
 	if res.StatusCode != http.StatusBadRequest {
 		t.Errorf("unknown video status = %d, want 400 (body=%s)", res.StatusCode, body)
+	}
+}
+
+func TestAPISetVideoWatchLater(t *testing.T) {
+	_, _, base := newTestServer(t)
+	res, body := doJSON(t, http.MethodPut, base+"/api/videos/1/watch-later", `{"watchLater":true}`)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("add watch later status = %d, want 200 (body=%s)", res.StatusCode, body)
+	}
+	var added video.Video
+	if err := json.Unmarshal(body, &added); err != nil {
+		t.Fatalf("decode added watch later: %v", err)
+	}
+	if added.WatchLaterAt <= 0 {
+		t.Fatalf("watchLaterAt = %d, want a recorded timestamp", added.WatchLaterAt)
+	}
+
+	res, body = doJSON(t, http.MethodPut, base+"/api/videos/1/watch-later", `{"watchLater":true}`)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("repeat watch later status = %d, want 200 (body=%s)", res.StatusCode, body)
+	}
+	var repeated video.Video
+	if err := json.Unmarshal(body, &repeated); err != nil {
+		t.Fatal(err)
+	}
+	if repeated.WatchLaterAt != added.WatchLaterAt {
+		t.Errorf("repeat add moved watchLaterAt from %d to %d", added.WatchLaterAt, repeated.WatchLaterAt)
+	}
+
+	res, body = doJSON(t, http.MethodPut, base+"/api/videos/1/watch-later", `{"watchLater":false}`)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("remove watch later status = %d, want 200 (body=%s)", res.StatusCode, body)
+	}
+	var removed video.Video
+	if err := json.Unmarshal(body, &removed); err != nil {
+		t.Fatal(err)
+	}
+	if removed.WatchLaterAt != 0 {
+		t.Errorf("watchLaterAt after remove = %d, want 0", removed.WatchLaterAt)
+	}
+
+	res, body = doJSON(t, http.MethodPut, base+"/api/videos/1/watch-later", `{bad json`)
+	if res.StatusCode != http.StatusBadRequest {
+		t.Errorf("bad body status = %d, want 400 (body=%s)", res.StatusCode, body)
 	}
 }
 

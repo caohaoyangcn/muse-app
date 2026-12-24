@@ -1528,8 +1528,8 @@ func TestV36PreservesTaskHistoryAndAllowsWaiting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migrate v35 -> v36: %v", err)
 	}
-	if res.SchemaVersion != 36 {
-		t.Fatalf("schema version = %d, want 36", res.SchemaVersion)
+	if res.SchemaVersion != currentSchemaVersion {
+		t.Fatalf("schema version = %d, want %d", res.SchemaVersion, currentSchemaVersion)
 	}
 
 	var title, state, dedupe string
@@ -1581,5 +1581,37 @@ func TestV36PreservesTaskHistoryAndAllowsWaiting(t *testing.T) {
 		INSERT INTO task_attempts (task_id, number, state, started_at, finished_at)
 		VALUES (?, 1, 'waiting', 20, 21)`, waitingTaskID); err != nil {
 		t.Fatalf("insert waiting attempt: %v", err)
+	}
+}
+
+// TestV37AddsWatchLaterToExistingVideos proves upgrading an existing library
+// adds the timestamp without putting old favorites into the queue.
+func TestV37AddsWatchLaterToExistingVideos(t *testing.T) {
+	db := openMigrated(t)
+	if _, err := db.Exec(schemaV1); err != nil {
+		t.Fatalf("create base schema: %v", err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO videos (path, file_name, file_size, created_at, updated_at, status)
+		VALUES ('D:\\video.mp4', 'video.mp4', 42, 10, 10, 'available')`); err != nil {
+		t.Fatalf("insert v36 favorite: %v", err)
+	}
+	if _, err := db.Exec(`PRAGMA user_version = 36`); err != nil {
+		t.Fatalf("rewind to v36: %v", err)
+	}
+
+	res, err := Migrate(db)
+	if err != nil {
+		t.Fatalf("migrate v36 -> v37: %v", err)
+	}
+	if res.SchemaVersion != 37 {
+		t.Fatalf("schema version = %d, want 37", res.SchemaVersion)
+	}
+	var watchLaterAt int64
+	if err := db.QueryRow(`SELECT watch_later_at FROM videos WHERE file_name = 'video.mp4'`).Scan(&watchLaterAt); err != nil {
+		t.Fatalf("read migrated watch_later_at: %v", err)
+	}
+	if watchLaterAt != 0 {
+		t.Errorf("existing favorite watchLaterAt = %d, want 0", watchLaterAt)
 	}
 }
