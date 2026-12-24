@@ -3,7 +3,9 @@ module muse-app
 go 1.25.0
 
 require (
+	github.com/andybalholm/brotli v1.3.0
 	github.com/fsnotify/fsnotify v1.9.0
+	github.com/klauspost/compress v1.21.0
 	github.com/sashabaranov/go-openai v1.43.0
 	github.com/wailsapp/wails/v2 v2.15.0
 	golang.org/x/image v0.45.0
