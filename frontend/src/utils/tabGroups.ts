@@ -1,101 +1,103 @@
 import type { Video } from "../types";
 
-/** One automatic workspace tab group, named after the actor its films share. */
-export interface VideoTabGroupPlan {
+/** One actor-triggered workspace tab group. */
+export interface ActorTabGroupPlan {
   /** Canonical actor name; also the key for the session's collapse state. */
   id: string;
   label: string;
   tabs: Video[];
+  /** True while the actor's own page is the active workspace view. */
+  actorPageActive: boolean;
 }
 
-export interface VideoTabPlan {
-  groups: VideoTabGroupPlan[];
-  /** Video tabs that do not belong to a group, in strip order. */
+export interface ActorTabPlan {
+  groups: ActorTabGroupPlan[];
+  /** Video tabs that do not belong to a retained actor group, in strip order. */
   ungrouped: Video[];
 }
 
+export interface ActorTabPlanInput {
+  detailTabs: Video[];
+  /** Actors whose groups were created, in the order their pages were opened. */
+  groupActors: string[];
+  /** Actor page currently shown, which keeps an empty group visible. */
+  activeActor: string | null;
+}
+
+/** Flip one group's collapse state without touching any other group. */
+export function toggleCollapsedActorGroup(
+  collapsed: ReadonlySet<string>,
+  groupID: string,
+): Set<string> {
+  const next = new Set(collapsed);
+  if (next.has(groupID)) next.delete(groupID);
+  else next.add(groupID);
+  return next;
+}
+
+function normalizeNames(names: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+  for (const raw of Array.isArray(names) ? names : []) {
+    if (typeof raw !== "string") continue;
+    const name = raw.trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    ordered.push(name);
+  }
+  return ordered;
+}
+
 /**
- * Partitions open video tabs into automatic actor groups.
+ * Builds the actor groups shown in the workspace tab strip.
  *
- * A group only exists when at least two open films share a performer. One tab
- * can belong to only one group, so a film with several matching actors joins
- * the largest cluster; ties go to the actor whose earliest film appears first
- * (then to the name) so the same tab set always produces the same groups.
+ * Opening an actor page creates that actor's group. A group keeps every open
+ * film whose cast includes the actor, so a film performed by several actors
+ * appears in each of their groups. Actor pages are not tabs and never appear
+ * in the strip. Once the page is left, a group remains only while it still
+ * holds at least one film; the active page keeps an empty group visible at
+ * `0 部`.
  *
- * The cast arrives as canonical names from the shared read model
- * (`Video.actors`); 演员合并 is already applied by the backend. Groups are
- * returned in strip order and keep the tabs' original order inside each group.
+ * Groups follow the order in which their actors were first triggered. Films
+ * keep the detail-tab order inside every group and in the ungrouped tail. The
+ * cast arrives as canonical names from the shared read model, so actor merges
+ * are already applied.
  */
-export function planVideoTabGroups(tabs: Video[]): VideoTabPlan {
-  const castByID = new Map<number, string[]>();
-  for (const tab of tabs) {
+export function planActorTabGroups({
+  detailTabs,
+  groupActors,
+  activeActor,
+}: ActorTabPlanInput): ActorTabPlan {
+  const castByID = new Map<number, Set<string>>();
+  for (const tab of detailTabs) {
     const seen = new Set<string>();
-    const cast: string[] = [];
     // Be defensive about older/partial payloads: actors is an array in the API
     // contract, but a null/absent field must not break the strip.
     for (const raw of Array.isArray(tab.actors) ? tab.actors : []) {
       const name = typeof raw === "string" ? raw.trim() : "";
-      if (!name || seen.has(name)) continue;
-      seen.add(name);
-      cast.push(name);
+      if (name) seen.add(name);
     }
-    castByID.set(tab.id, cast);
+    castByID.set(tab.id, seen);
   }
 
-  const unassigned = new Set(tabs.map((tab) => tab.id));
-  const groups: VideoTabGroupPlan[] = [];
+  const pageActors = new Set(normalizeNames(activeActor ? [activeActor] : []));
+  const triggered = normalizeNames([
+    ...groupActors,
+    ...(activeActor ? [activeActor] : []),
+  ]);
+  const groups: ActorTabGroupPlan[] = [];
+  const groupedVideoIDs = new Set<number>();
 
-  while (true) {
-    const counts = new Map<string, number>();
-    const firstAt = new Map<string, number>();
-    tabs.forEach((tab, index) => {
-      if (!unassigned.has(tab.id)) return;
-      for (const actor of castByID.get(tab.id) ?? []) {
-        counts.set(actor, (counts.get(actor) ?? 0) + 1);
-        if (!firstAt.has(actor)) firstAt.set(actor, index);
-      }
-    });
-
-    // Greedy largest cluster. Every member is removed before the next round,
-    // so a film never appears in two groups.
-    let best: string | null = null;
-    for (const [actor, count] of counts) {
-      if (count < 2) continue;
-      if (best === null) {
-        best = actor;
-        continue;
-      }
-      const bestCount = counts.get(best) ?? 0;
-      const actorFirst = firstAt.get(actor) ?? Number.MAX_SAFE_INTEGER;
-      const bestFirst = firstAt.get(best) ?? Number.MAX_SAFE_INTEGER;
-      if (
-        count > bestCount ||
-        (count === bestCount &&
-          (actorFirst < bestFirst ||
-            (actorFirst === bestFirst && actor.localeCompare(best) < 0)))
-      ) {
-        best = actor;
-      }
-    }
-    if (best === null) break;
-
-    const chosen = best;
-    const members = tabs.filter(
-      (tab) => unassigned.has(tab.id) && (castByID.get(tab.id) ?? []).includes(chosen),
-    );
-    // counts already guaranteed two members; the guard keeps malformed input
-    // from producing an unusable single-tab group.
-    if (members.length < 2) break;
-    for (const member of members) unassigned.delete(member.id);
-    groups.push({ id: chosen, label: chosen, tabs: members });
+  for (const actor of triggered) {
+    const tabs = detailTabs.filter((tab) => castByID.get(tab.id)?.has(actor));
+    const actorPageActive = pageActors.has(actor);
+    if (!actorPageActive && tabs.length === 0) continue;
+    for (const tab of tabs) groupedVideoIDs.add(tab.id);
+    groups.push({ id: actor, label: actor, tabs, actorPageActive });
   }
-
-  // Contiguous groups follow their earliest member, so a newly formed group
-  // does not jump ahead of tabs that were already to its left.
-  groups.sort((a, b) => tabs.indexOf(a.tabs[0]) - tabs.indexOf(b.tabs[0]));
 
   return {
     groups,
-    ungrouped: tabs.filter((tab) => unassigned.has(tab.id)),
+    ungrouped: detailTabs.filter((tab) => !groupedVideoIDs.has(tab.id)),
   };
 }

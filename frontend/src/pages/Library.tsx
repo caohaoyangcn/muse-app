@@ -30,6 +30,7 @@ import VideoDetailPanel, { type DetailAction } from "../components/VideoDetailPa
 import RecentlyPlayedView from "../components/RecentlyPlayedView";
 import WorkspaceTabs, {
   VerticalWorkspaceTabs,
+  type WorkspaceStripEntry,
   type WorkspaceTabItem,
 } from "../components/WorkspaceTabs";
 import { client, addVideos, addWatchDir, copyPath, getHiddenTags, listCloudConnections, openContainingFolder, openCloudPage, openVideo, pickVideoFiles, pickWatchDir, refreshStatus, refreshVolumes, setHiddenTags as saveHiddenTags } from "../services/desktop";
@@ -70,7 +71,7 @@ import { groupRecentlyPlayed } from "../utils/recent";
 
 import { copyText } from "../utils/clipboard";
 import { compareJavDBRating, compareLastOpened } from "../utils/sortVideos";
-import { planVideoTabGroups } from "../utils/tabGroups";
+import { planActorTabGroups, toggleCollapsedActorGroup } from "../utils/tabGroups";
 import { videoDisplayName } from "../utils/videoName";
 import { FilterChips } from "../views/library/FilterChips";
 import { useRandomPick } from "../views/random/useRandomPick";
@@ -142,10 +143,14 @@ export default function Library({
   const [missingOpen, setMissingOpen] = useState<Video | null>(null);
   const [editVideo, setEditVideo] = useState<Video | null>(null);
   const [detailTabs, setDetailTabs] = useState<Video[]>([]);
-  // Open actor tabs, in strip order. The name is the tab's identity and its
-  // display label; films and counts are resolved by the tab's own view.
-  const [actorTabs, setActorTabs] = useState<string[]>([]);
+  // Actors whose groups were triggered, in first-open order, plus the session's
+  // collapsed groups. Groups are derived from these and the open detail tabs.
+  const [groupActors, setGroupActors] = useState<string[]>([]);
+  const [collapsedTabGroups, setCollapsedTabGroups] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("library");
+  const activeActorName = actorTabName(activeTab);
   // Browser-style visit history over the tab strip: `backStack` holds the tabs
   // we came from, `forwardStack` the ones we stepped back out of. Kept as two
   // stacks rather than an index because pruning closed tabs then needs no index
@@ -163,22 +168,31 @@ export default function Library({
   const tabRecencyRef = useRef(new Map<WorkspaceTab, number>());
   const tabClockRef = useRef(0);
 
-  // Video tabs partitioned into automatic actor groups. Groups are contiguous
-  // in the strip; the library and actor tabs stay outside.
-  const videoTabPlan = useMemo(() => planVideoTabGroups(detailTabs), [detailTabs]);
-
-  // Visual strip order, also what Ctrl+Tab and close-neighbour selection walk.
-  const tabOrder = useMemo<WorkspaceTab[]>(
-    () => [
-      "library",
-      ...videoTabPlan.groups.flatMap((group) =>
-        group.tabs.map((video) => video.id as WorkspaceTab),
-      ),
-      ...videoTabPlan.ungrouped.map((video) => video.id as WorkspaceTab),
-      ...actorTabs.map(actorTabID),
-    ],
-    [videoTabPlan, actorTabs],
+  // Actor groups triggered by opening actor pages. Actor pages stay outside the
+  // groups; films with multiple matching actors appear in each matching group.
+  const actorTabPlan = useMemo(
+    () => planActorTabGroups({ detailTabs, groupActors, activeActor: activeActorName }),
+    [detailTabs, groupActors, activeActorName],
   );
+
+  // Visual strip order for library and video tabs, also what Ctrl+Tab and
+  // close-neighbour selection walk. Actor pages are views, not strip entries,
+  // and shared films keep a single entry even though each group renders its own
+  // copy of that film.
+  const tabOrder = useMemo<WorkspaceTab[]>(() => {
+    const ordered: WorkspaceTab[] = ["library"];
+    const seen = new Set<WorkspaceTab>(ordered);
+    const push = (tab: WorkspaceTab) => {
+      if (seen.has(tab)) return;
+      seen.add(tab);
+      ordered.push(tab);
+    };
+    for (const group of actorTabPlan.groups) {
+      group.tabs.forEach((video) => push(video.id));
+    }
+    actorTabPlan.ungrouped.forEach((video) => push(video.id));
+    return ordered;
+  }, [actorTabPlan]);
 
   // The list's keyword box, rendered in the list toolbar. Ctrl/Cmd+F focuses it
   // from anywhere in the library after switching back to a video list.
@@ -395,28 +409,55 @@ export default function Library({
     setForwardStack((prev) => prev.filter((tab) => !dead.has(tab)));
   }, []);
 
+  // Navigating to an actor page (including history Back/Forward) triggers its
+  // group, matching the rule that opening the page creates the group.
+  useEffect(() => {
+    if (activeActorName == null) return;
+    setGroupActors((prev) =>
+      prev.includes(activeActorName) ? prev : [...prev, activeActorName],
+    );
+  }, [activeActorName]);
+
+  // A left page's group disappears once its last film closes. Drop its trigger
+  // and collapse state too, so opening a matching film later cannot resurrect
+  // a group without opening the actor page again.
+  useEffect(() => {
+    const liveGroups = new Set(actorTabPlan.groups.map((group) => group.id));
+    setGroupActors((prev) => {
+      const next = prev.filter((name) => liveGroups.has(name));
+      return next.length === prev.length ? prev : next;
+    });
+    setCollapsedTabGroups((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (liveGroups.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [actorTabPlan]);
+
   // Keep the usage clock bounded: forget tabs that were closed by any path.
   useEffect(() => {
-    const alive = new Set<WorkspaceTab>([
-      ...detailTabs.map((tab) => tab.id as WorkspaceTab),
-      ...actorTabs.map(actorTabID),
-    ]);
+    const alive = new Set<WorkspaceTab>(detailTabs.map((tab) => tab.id as WorkspaceTab));
+    if (activeActorName != null) alive.add(activeTab);
     for (const tab of tabRecencyRef.current.keys()) {
       if (!alive.has(tab)) tabRecencyRef.current.delete(tab);
     }
-  }, [detailTabs, actorTabs]);
+  }, [detailTabs, activeActorName, activeTab]);
 
   // Bound the strip. When a new tab pushes the count over, close the least
-  // recently activated non-active tabs (video or actor) and say so. The
+  // recently activated non-active video tabs and say so. Actor pages are views,
+  // not tabs, so they neither count toward nor get evicted by this limit. The
   // active tab is never a candidate. One state update removes them all, so a
   // burst of opens cannot leave the strip over the limit or close twice.
   useEffect(() => {
-    const total = detailTabs.length + actorTabs.length;
+    const total = detailTabs.length;
     if (total <= MAX_OPEN_TABS) return;
-    const candidates: WorkspaceTab[] = [
-      ...detailTabs.map((tab) => tab.id as WorkspaceTab),
-      ...actorTabs.map(actorTabID),
-    ].filter((tab) => tab !== activeTab);
+    const candidates: WorkspaceTab[] = detailTabs
+      .map((tab) => tab.id as WorkspaceTab)
+      .filter((tab) => tab !== activeTab);
     if (candidates.length === 0) return;
 
     candidates.sort(
@@ -425,8 +466,6 @@ export default function Library({
     const victims = candidates.slice(0, Math.min(total - MAX_OPEN_TABS, candidates.length));
     const dead = new Set(victims);
     const labels = victims.map((tab) => {
-      const actor = actorTabName(tab);
-      if (actor != null) return actor;
       const video = detailTabs.find((candidate) => candidate.id === tab);
       return video ? videoDisplayName(video) : String(tab);
     });
@@ -436,13 +475,12 @@ export default function Library({
     });
     forgetTabs(victims);
     setDetailTabs((prev) => prev.filter((tab) => !dead.has(tab.id)));
-    setActorTabs((prev) => prev.filter((name) => !dead.has(actorTabID(name))));
     pushNotice({
       kind: "info",
       message: `标签页超过 ${MAX_OPEN_TABS} 个，已自动关闭 ${victims.length} 个最旧标签页`,
       details: labels,
     });
-  }, [detailTabs, actorTabs, activeTab, forgetTabs, pushNotice]);
+  }, [detailTabs, activeTab, forgetTabs, pushNotice]);
 
   useEffect(() => {
     const target = scrollPositionsRef.current.get(activeTab) ?? 0;
@@ -518,37 +556,37 @@ export default function Library({
     selectTab(video.id);
   }, [selectTab]);
 
-  // Open (or focus) an actor's film list as its own tab. Re-clicking an actor
-  // chip reuses the existing tab rather than opening a duplicate.
+  // Open (or focus) an actor's film list as a workspace view, not a tab.
+  // Re-clicking an actor entry reuses the current view rather than stacking a
+  // duplicate, and opening the page also triggers (or revives) its film group.
   const openActor = useCallback((name: string) => {
-    setActorTabs((prev) => (prev.includes(name) ? prev : [...prev, name]));
+    setGroupActors((prev) => (prev.includes(name) ? prev : [...prev, name]));
     selectTab(actorTabID(name));
   }, [selectTab]);
 
-  const closeActor = useCallback((name: string) => {
-    const tab = actorTabID(name);
-    const index = tabOrder.indexOf(tab);
-    // Follow the strip's visual order, not the actor array's insertion order:
-    // grouped video tabs may sit between actor tabs.
-    const nextActive = activeTab === tab ? tabOrder[Math.max(0, index - 1)] : activeTab;
-    if (nextActive !== activeTab) selectTab(nextActive);
-    scrollPositionsRef.current.delete(tab);
-    forgetTabs([tab]);
-    setActorTabs((prev) => prev.filter((n) => n !== name));
-  }, [activeTab, tabOrder, selectTab, forgetTabs]);
+  const toggleTabGroup = useCallback((groupID: string) => {
+    setCollapsedTabGroups((prev) => toggleCollapsedActorGroup(prev, groupID));
+  }, []);
 
-  // After a merge/unmerge the actor grouping changes. A tab for an absorbed
-  // alias would keep showing a stale film list, so close every actor tab and
-  // return to the index (where the merged actor can be reopened). Video tabs
+  // After a merge/unmerge the actor grouping changes. Groups keyed by the old
+  // canonical names are stale, so drop them and any actor views from history;
+  // the index can then reopen the merged actor under its new name. Video tabs
   // are untouched.
   const handleActorsMerged = useCallback(() => {
-    if (actorTabs.length === 0) return;
-    const dropped = actorTabs.map(actorTabID);
-    dropped.forEach((tab) => scrollPositionsRef.current.delete(tab));
-    forgetTabs(dropped);
-    setActorTabs([]);
-    if (actorTabName(activeTab) != null) selectTab("library");
-  }, [actorTabs, activeTab, forgetTabs, selectTab]);
+    setGroupActors([]);
+    setCollapsedTabGroups(new Set());
+    for (const tab of [...scrollPositionsRef.current.keys()]) {
+      if (actorTabName(tab) != null) scrollPositionsRef.current.delete(tab);
+    }
+    for (const tab of [...tabRecencyRef.current.keys()]) {
+      if (actorTabName(tab) != null) tabRecencyRef.current.delete(tab);
+    }
+    const pruneActorViews = (tabs: WorkspaceTab[]) =>
+      tabs.filter((tab) => actorTabName(tab) == null);
+    setBackStack(pruneActorViews);
+    setForwardStack(pruneActorViews);
+    if (activeActorName != null) activateTab("library");
+  }, [activeActorName, activateTab]);
 
   const closeDetail = useCallback((videoID: number) => {
     const index = tabOrder.indexOf(videoID);
@@ -564,28 +602,31 @@ export default function Library({
   // Ctrl+Tab / Ctrl+PageUp/Down walk the tab strip in order (wrapping at both
   // ends) without recording history — the browser behaviour for these keys.
   const cycleTab = useCallback((delta: 1 | -1) => {
-    if (tabOrder.length < 2) return;
+    if (tabOrder.length < 2) {
+      if (activeTab !== "library") activateTab("library");
+      return;
+    }
     const index = tabOrder.indexOf(activeTab);
+    if (index < 0) {
+      activateTab(delta === 1 ? tabOrder[0] : tabOrder[tabOrder.length - 1]);
+      return;
+    }
     activateTab(tabOrder[(index + delta + tabOrder.length) % tabOrder.length]);
   }, [activeTab, tabOrder, activateTab]);
 
-  // Close every non-library tab, keeping the library tab (the "home page")
-  // active.
+  // Close every video tab, keeping the library view (the "home page") active.
   const closeAllTabs = useCallback(() => {
     selectTab("library"); // select first so it saves the outgoing scroll position
     detailTabs.forEach((tab) => scrollPositionsRef.current.delete(tab.id));
-    actorTabs.forEach((name) => scrollPositionsRef.current.delete(actorTabID(name)));
-    forgetTabs([...detailTabs.map((tab) => tab.id), ...actorTabs.map(actorTabID)]);
+    forgetTabs(detailTabs.map((tab) => tab.id));
     setDetailTabs([]);
-    setActorTabs([]);
-  }, [detailTabs, actorTabs, selectTab, forgetTabs]);
+  }, [detailTabs, selectTab, forgetTabs]);
 
   // Keep the right-clicked tab and drop the rest. The library tab can never be
   // closed, so keeping it means closing everything else.
   const closeOtherTabs = useCallback((keep: WorkspaceTab) => {
     selectTab(keep); // select first so it saves the outgoing scroll position
     const keepVideoId = typeof keep === "number" ? keep : null;
-    const keepActor = actorTabName(keep);
     const dropped: WorkspaceTab[] = [];
     detailTabs.forEach((tab) => {
       if (tab.id !== keepVideoId) {
@@ -593,16 +634,9 @@ export default function Library({
         dropped.push(tab.id);
       }
     });
-    actorTabs.forEach((name) => {
-      if (name !== keepActor) {
-        scrollPositionsRef.current.delete(actorTabID(name));
-        dropped.push(actorTabID(name));
-      }
-    });
     forgetTabs(dropped);
     setDetailTabs((prev) => prev.filter((tab) => tab.id === keepVideoId));
-    setActorTabs((prev) => (keepActor == null ? [] : prev.filter((n) => n === keepActor)));
-  }, [detailTabs, actorTabs, selectTab, forgetTabs]);
+  }, [detailTabs, selectTab, forgetTabs]);
 
   // Close every tab to the right of `keep`, keeping `keep` itself. The library
   // tab is always first, so right-clicking it closes the whole strip.
@@ -615,32 +649,22 @@ export default function Library({
     // state is dropped.
     if (closing.includes(activeTab)) selectTab(keep);
     const closingVideos = new Set<number>();
-    const closingActors = new Set<string>();
     for (const tab of closing) {
-      const name = actorTabName(tab);
-      if (name != null) {
-        closingActors.add(name);
-        scrollPositionsRef.current.delete(tab);
-      } else if (typeof tab === "number") {
+      if (typeof tab === "number") {
         closingVideos.add(tab);
         scrollPositionsRef.current.delete(tab);
       }
     }
     forgetTabs(closing);
     setDetailTabs((prev) => prev.filter((tab) => !closingVideos.has(tab.id)));
-    setActorTabs((prev) => prev.filter((name) => !closingActors.has(name)));
   }, [tabOrder, activeTab, selectTab, forgetTabs]);
 
   const handleTabMenuAction = useCallback((action: TabMenuAction, tab: WorkspaceTab) => {
-    const name = actorTabName(tab);
-    if (action === "close" && tab !== "library") {
-      if (name != null) closeActor(name);
-      else closeDetail(tab as number);
-    }
+    if (action === "close" && typeof tab === "number") closeDetail(tab);
     else if (action === "closeOthers") closeOtherTabs(tab);
     else if (action === "closeRight") closeTabsRight(tab);
     else if (action === "closeAll") closeAllTabs();
-  }, [closeDetail, closeActor, closeOtherTabs, closeTabsRight, closeAllTabs]);
+  }, [closeDetail, closeOtherTabs, closeTabsRight, closeAllTabs]);
 
   const selectFilter = useCallback((next: ViewFilter) => {
     selectTab("library");
@@ -1559,9 +1583,6 @@ export default function Library({
       ? `${videos.length} 个视频 · 按加入时间倒序`
       : `${videos.length} 个视频`;
 
-  // The actor currently shown in an actor tab, if the active tab is one.
-  const activeActorName = actorTabName(activeTab);
-
   // What <main> currently shows. The content error boundary uses it to recover
   // when the user navigates somewhere else, so a broken panel cannot trap them
   // on a dead screen.
@@ -1572,33 +1593,40 @@ export default function Library({
         ? `video:${activeTab}`
         : `filter:${filter.kind}`;
 
-  // One flat strip, in visual order: the library home, actor-grouped video tabs
-  // (the group label now only drives their colour dot), loose video tabs, then
-  // actor tabs.
-  const tabStrip = useMemo<WorkspaceTabItem[]>(() => {
-    const item = (video: Video, groupLabel?: string): WorkspaceTabItem => ({
+  // Visual strip entries: the library home, each actor group, and finally films
+  // outside every actor group. Actor pages are opened from their group head
+  // and never become strip entries.
+  const tabStrip = useMemo<WorkspaceStripEntry[]>(() => {
+    const item = (video: Video): WorkspaceTabItem => ({
       tab: video.id as WorkspaceTab,
       label: videoDisplayName(video),
-      groupLabel,
     });
-    return [
-      { tab: "library", label: "影片库" },
-      ...videoTabPlan.groups.flatMap((group) =>
-        group.tabs.map((video) => item(video, group.label)),
-      ),
-      ...videoTabPlan.ungrouped.map((video) => item(video)),
-      ...actorTabs.map((name) => ({ tab: actorTabID(name), label: name })),
+    const entries: WorkspaceStripEntry[] = [
+      { kind: "tab", tab: { tab: "library", label: "影片库" } },
     ];
-  }, [videoTabPlan, actorTabs]);
+    for (const group of actorTabPlan.groups) {
+      entries.push({
+        kind: "group",
+        group: {
+          id: group.id,
+          label: group.label,
+          actorPageActive: group.actorPageActive,
+          collapsed: collapsedTabGroups.has(group.id),
+          tabs: group.tabs.map((video) => item(video)),
+        },
+      });
+    }
+    for (const video of actorTabPlan.ungrouped) {
+      entries.push({ kind: "tab", tab: item(video) });
+    }
+    return entries;
+  }, [actorTabPlan, collapsedTabGroups]);
 
   // Title shown in the tab context menu; the library tab is the home page.
   const tabMenuVideo = tabMenu && typeof tabMenu.tab === "number"
     ? detailTabs.find((tab) => tab.id === tabMenu.tab)
     : undefined;
-  const tabMenuActor = tabMenu ? actorTabName(tabMenu.tab) : null;
-  const tabMenuLabel = tabMenuActor ?? (tabMenuVideo
-    ? videoDisplayName(tabMenuVideo)
-    : "影片库");
+  const tabMenuLabel = tabMenuVideo ? videoDisplayName(tabMenuVideo) : "影片库";
   const tabMenuIndex = tabMenu ? tabOrder.indexOf(tabMenu.tab) : -1;
   const tabMenuRightCount = tabMenuIndex < 0 ? 0 : tabOrder.length - tabMenuIndex - 1;
   // The video shown in the active detail tab, if the active tab is a video tab.
@@ -1626,19 +1654,19 @@ export default function Library({
 
       {!verticalTabs ? (
         <WorkspaceTabs
-          tabs={tabStrip}
           active={activeTab}
+          entries={tabStrip}
+          onOpenActor={openActor}
           onSelect={selectTab}
           onClose={(tab) => {
-            const name = actorTabName(tab);
-            if (name != null) closeActor(name);
-            else closeDetail(tab as number);
+            if (typeof tab === "number") closeDetail(tab);
           }}
           onContextMenu={(e, tab) => {
             e.preventDefault();
             e.stopPropagation();
             setTabMenu({ x: e.clientX, y: e.clientY, tab });
           }}
+          onToggleGroup={toggleTabGroup}
         />
       ) : null}
 
@@ -1656,10 +1684,10 @@ export default function Library({
         {verticalTabs ? (
           <VerticalWorkspaceTabs
             active={activeTab}
+            entries={tabStrip}
+            onOpenActor={openActor}
             onClose={(tab) => {
-              const name = actorTabName(tab);
-              if (name != null) closeActor(name);
-              else closeDetail(tab as number);
+              if (typeof tab === "number") closeDetail(tab);
             }}
             onContextMenu={(e, tab) => {
               e.preventDefault();
@@ -1667,8 +1695,8 @@ export default function Library({
               setTabMenu({ x: e.clientX, y: e.clientY, tab });
             }}
             onSelect={selectTab}
+            onToggleGroup={toggleTabGroup}
             onWidthChange={onWorkspaceRailWidthChange}
-            tabs={tabStrip}
             width={workspaceRailWidth}
           />
         ) : null}
@@ -1935,7 +1963,7 @@ export default function Library({
           y={tabMenu.y}
           tab={tabMenu.tab}
           label={tabMenuLabel}
-          tabCount={detailTabs.length + actorTabs.length}
+          tabCount={detailTabs.length}
           rightCount={tabMenuRightCount}
           onAction={handleTabMenuAction}
           onClose={() => setTabMenu(null)}

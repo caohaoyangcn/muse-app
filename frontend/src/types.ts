@@ -112,9 +112,10 @@ export type ViewFilter =
 // onto another chip to merge the two stage names (演员合并).
 export const MIME_ACTOR_DRAG = "application/x-actor-drag";
 
-// A workspace tab is the library home, one video detail tab (its id), or one
-// actor's film list. Actor tabs are tagged strings so they can share the same
-// strip and history stacks as numeric video ids without colliding.
+// A workspace view is the library home, one video detail tab (its id), or one
+// actor's film list. Actor pages keep a tagged string identity for history and
+// scroll restoration, but are opened from actor groups rather than the tab
+// strip, so they cannot collide with numeric video ids.
 export type ActorTab = `actor:${string}`;
 export type WorkspaceTab = "library" | number | ActorTab;
 

@@ -1,0 +1,1616 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>演员标签组 · 工作区标签栏 · 本地 UI 稿</title>
+    <link rel="icon" href="data:," />
+    <style>
+      @font-face {
+        font-family: "Sarasa UI SC";
+        src: url("../../../../frontend/src/assets/fonts/SarasaUiSC-Regular.woff2") format("woff2");
+        font-weight: 400;
+        font-display: block;
+      }
+
+      :root {
+        --bg: #17171b;
+        --panel: #1d1d23;
+        --panel-2: #232329;
+        --card: #26262d;
+        --border: #32323a;
+        --text: #e9e9ec;
+        --muted: #9b9ba5;
+        --faint: #75757f;
+        --accent: #7c5cff;
+        --accent-text: #b3a2ff;
+        --accent-bg: #2a2642;
+        --success: #7ad9a2;
+        --media: #111114;
+        --review-bg: #0f0f13;
+        --review-border: #292932;
+        --font: "Sarasa UI SC", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background: var(--review-bg);
+        color: var(--text);
+        font-family: var(--font);
+        font-size: 13px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+
+      button {
+        cursor: pointer;
+      }
+
+      .ico {
+        display: inline-flex;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .ico svg {
+        display: block;
+      }
+
+      /* ---------- Review chrome ---------- */
+
+      .review-bar {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px 24px;
+        padding: 12px 24px;
+        border-bottom: 1px solid var(--review-border);
+        background: rgba(15, 15, 19, 0.95);
+        backdrop-filter: blur(14px);
+      }
+
+      .review-title {
+        display: flex;
+        flex: 1 1 280px;
+        align-items: center;
+        gap: 11px;
+        min-width: 250px;
+      }
+
+      .review-mark {
+        display: grid;
+        width: 30px;
+        height: 30px;
+        flex: 0 0 30px;
+        place-items: center;
+        border: 1px solid rgba(124, 92, 255, 0.42);
+        border-radius: 9px;
+        background: rgba(124, 92, 255, 0.14);
+        color: var(--accent-text);
+      }
+
+      .review-title h1 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 1.35;
+      }
+
+      .review-title p {
+        margin: 1px 0 0;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.4;
+      }
+
+      .review-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 16px;
+      }
+
+      .control-group {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .control-label {
+        color: var(--faint);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .segmented {
+        display: inline-flex;
+        gap: 2px;
+        padding: 3px;
+        border: 1px solid var(--review-border);
+        border-radius: 9px;
+        background: #15151a;
+      }
+
+      .segmented button {
+        height: 27px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .segmented button:hover {
+        color: var(--text);
+      }
+
+      .segmented button[aria-pressed="true"] {
+        background: var(--accent-bg);
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .segmented button:focus-visible,
+      .app button:focus-visible {
+        outline: 2px solid var(--accent-text);
+        outline-offset: 2px;
+      }
+
+      .zoom-chip {
+        display: inline-flex;
+        align-items: center;
+        height: 25px;
+        padding: 0 8px;
+        border: 1px solid var(--review-border);
+        border-radius: 6px;
+        background: #15151a;
+        color: var(--muted);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      .review-main {
+        width: min(1520px, calc(100% - 32px));
+        margin: 0 auto;
+        padding: 20px 0 36px;
+      }
+
+      .stage-card {
+        overflow: hidden;
+        border: 1px solid var(--review-border);
+        border-radius: 14px;
+        background: #131318;
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.38);
+      }
+
+      .stage-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px 16px;
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--review-border);
+        background: #17171c;
+      }
+
+      .stage-head h2 {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .stage-head p {
+        max-width: 960px;
+        margin: 2px 0 0;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.55;
+      }
+
+      .stage-meta {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+
+      .stage-scroll {
+        display: flex;
+        justify-content: center;
+        padding: 22px;
+        overflow: auto;
+        background:
+          radial-gradient(circle at 50% 0%, rgba(124, 92, 255, 0.05), transparent 46%),
+          #111115;
+      }
+
+      .stage-fit {
+        position: relative;
+        flex: 0 0 auto;
+      }
+
+      .device-frame {
+        position: absolute;
+        top: 0;
+        left: 0;
+        overflow: hidden;
+        border: 1px solid #2a2a33;
+        border-radius: 12px;
+        background: var(--bg);
+        box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
+        transform-origin: top left;
+      }
+
+      /* ---------- App shell ---------- */
+
+      .app {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--font);
+        font-size: 13px;
+        line-height: 1.5;
+      }
+
+      .app * {
+        scrollbar-width: thin;
+        scrollbar-color: #3a3a44 transparent;
+      }
+
+      .topbar {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        height: 56px;
+        flex: 0 0 56px;
+        padding: 0 20px;
+        border-bottom: 1px solid var(--border);
+        background: var(--panel);
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex: 0 0 auto;
+      }
+
+      .brand-mark {
+        display: grid;
+        width: 26px;
+        height: 26px;
+        place-items: center;
+        border-radius: 8px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 700;
+      }
+
+      .brand h1 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+
+      .topbar-spacer {
+        flex: 1;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        height: 32px;
+        padding: 0 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--panel-2);
+        color: var(--text);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      .btn.primary {
+        border-color: transparent;
+        background: var(--accent);
+        color: #fff;
+      }
+
+      .btn.ghost {
+        border-color: transparent;
+        background: transparent;
+        color: var(--muted);
+      }
+
+      .icon-btn {
+        width: 32px;
+        padding: 0;
+      }
+
+      .server-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 32px;
+        padding: 0 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--panel-2);
+        font-size: 12px;
+      }
+
+      .server-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--success);
+      }
+
+      .workspace-body {
+        display: flex;
+        flex: 1;
+        min-height: 0;
+      }
+
+      .sidebar {
+        display: flex;
+        flex: 0 0 240px;
+        flex-direction: column;
+        width: 240px;
+        padding: 12px 10px;
+        border-right: 1px solid var(--border);
+        background: var(--panel);
+      }
+
+      .side-section {
+        margin: 14px 0 4px;
+        padding: 0 8px;
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 500;
+      }
+
+      .side-section:first-child {
+        margin-top: 0;
+      }
+
+      .side-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        height: 32px;
+        flex: 0 0 32px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        text-align: left;
+      }
+
+      .side-row:hover {
+        background: var(--panel-2);
+        color: var(--text);
+      }
+
+      .side-row.active {
+        background: var(--accent-bg);
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .side-row.active .ico {
+        color: var(--accent-text);
+      }
+
+      .side-row .label {
+        flex: 1;
+      }
+
+      .side-count {
+        color: var(--muted);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .side-row.active .side-count {
+        color: var(--accent-text);
+      }
+
+      .side-foot {
+        margin-top: auto;
+        padding: 10px 8px 2px;
+        color: var(--faint);
+        font-size: 11px;
+      }
+
+      .icon-sidebar {
+        display: flex;
+        flex: 0 0 56px;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        width: 56px;
+        padding: 10px 8px;
+        border-right: 1px solid var(--border);
+        background: var(--panel);
+      }
+
+      .rail-icon {
+        position: relative;
+        display: grid;
+        width: 40px;
+        height: 40px;
+        place-items: center;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--muted);
+      }
+
+      .rail-icon:hover {
+        background: var(--panel-2);
+        color: var(--text);
+      }
+
+      .rail-icon.active {
+        background: var(--accent-bg);
+        color: var(--accent-text);
+      }
+
+      .rail-icon::after {
+        position: absolute;
+        left: calc(100% + 10px);
+        top: 50%;
+        z-index: 60;
+        padding: 5px 8px;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        background: var(--panel);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+        color: var(--text);
+        content: attr(data-tip);
+        font-size: 11px;
+        white-space: nowrap;
+        opacity: 0;
+        pointer-events: none;
+        transform: translate(-4px, -50%);
+      }
+
+      .rail-icon:hover::after,
+      .rail-icon:focus-visible::after {
+        opacity: 1;
+        transform: translate(0, -50%);
+      }
+
+      .icon-divider {
+        width: 24px;
+        height: 1px;
+        margin: 6px 0;
+        background: var(--border);
+      }
+
+      .icon-spacer {
+        flex: 1;
+      }
+
+      .main {
+        flex: 1;
+        min-width: 0;
+        padding: 0 20px 32px;
+        overflow-y: auto;
+        overflow-x: hidden;
+        background: var(--bg);
+      }
+
+      /* ---------- Horizontal tabs & actor group ---------- */
+
+      .tabstrip-wrap {
+        flex: 0 0 40px;
+        height: 40px;
+        border-bottom: 1px solid var(--border);
+        background: var(--panel);
+      }
+
+      .tabstrip {
+        display: flex;
+        align-items: stretch;
+        gap: 2px;
+        height: 40px;
+        padding: 0 12px;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
+      }
+
+      .tabstrip::-webkit-scrollbar {
+        display: none;
+      }
+
+      .h-tab {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 100%;
+        max-width: 260px;
+        flex: 0 0 auto;
+        padding: 0 12px;
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        font-size: 12.5px;
+        white-space: nowrap;
+      }
+
+      .h-tab:hover {
+        color: var(--text);
+      }
+
+      .h-tab.is-active {
+        color: var(--text);
+        font-weight: 500;
+      }
+
+      .h-tab.is-active::after {
+        position: absolute;
+        right: 10px;
+        bottom: 0;
+        left: 10px;
+        height: 2px;
+        border-radius: 2px 2px 0 0;
+        background: var(--accent);
+        content: "";
+      }
+
+      .actor-dot {
+        width: 7px;
+        height: 7px;
+        flex: 0 0 7px;
+        border-radius: 50%;
+      }
+
+      .h-group {
+        display: inline-flex;
+        align-self: center;
+        align-items: center;
+        gap: 2px;
+        height: 34px;
+        flex: 0 0 auto;
+        padding: 2px;
+        border: 1px solid var(--group-border);
+        border-radius: 10px;
+        background: var(--group-tint);
+      }
+
+      .h-group.has-active {
+        border-color: var(--group-solid);
+      }
+
+      .h-group.is-collapsed {
+        gap: 0;
+        padding: 0;
+        border-color: transparent;
+        background: transparent;
+      }
+
+      .h-group-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 28px;
+        max-width: 168px;
+        flex: 0 0 auto;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 8px;
+        background: var(--group-solid);
+        color: var(--group-ink);
+        font-size: 11px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+
+      .h-group-label:hover {
+        filter: brightness(1.08);
+      }
+
+      .h-group-label .group-name {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .h-group-label svg {
+        flex: 0 0 auto;
+        transition: transform 0.15s ease;
+      }
+
+      .h-group.is-collapsed .h-group-label svg {
+        transform: rotate(-90deg);
+      }
+
+      .h-group.is-collapsed.has-active .h-group-label {
+        box-shadow:
+          0 0 0 1px var(--bg),
+          0 0 0 3px var(--group-solid);
+      }
+
+      .count-badge {
+        display: inline-flex;
+        align-items: center;
+        height: 16px;
+        flex: 0 0 auto;
+        padding: 0 5px;
+        border-radius: 999px;
+        background: var(--group-badge);
+        font-size: 10px;
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+        line-height: 16px;
+      }
+
+      .active-dot {
+        width: 5px;
+        height: 5px;
+        flex: 0 0 5px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+
+      .h-members {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+      }
+
+      .h-member {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 28px;
+        max-width: 238px;
+        flex: 0 0 auto;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 12.5px;
+        white-space: nowrap;
+      }
+
+      .h-member:hover {
+        background: rgba(255, 255, 255, 0.055);
+        color: var(--text);
+      }
+
+      .h-member.is-active {
+        background: rgba(255, 255, 255, 0.11);
+        box-shadow:
+          inset 0 -2px 0 var(--group-solid),
+          inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+        color: var(--text);
+        font-weight: 500;
+      }
+
+      .member-icon {
+        color: var(--group-solid);
+      }
+
+      .member-label {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      /* ---------- Vertical tabs & actor group ---------- */
+
+      .tabrail {
+        display: flex;
+        flex: 0 0 280px;
+        flex-direction: column;
+        width: 280px;
+        min-height: 0;
+        padding: 8px 10px 14px;
+        border-right: 1px solid var(--border);
+        background: var(--panel);
+        overflow-x: hidden;
+        overflow-y: auto;
+      }
+
+      .v-tab {
+        position: relative;
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        width: 100%;
+        min-height: 40px;
+        flex: 0 0 auto;
+        padding: 9px 10px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--muted);
+        text-align: left;
+      }
+
+      .v-tab:hover {
+        background: var(--panel-2);
+        color: var(--text);
+      }
+
+      .v-tab.is-active {
+        background: var(--accent-bg);
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .v-tab-label {
+        display: -webkit-box;
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        font-size: 13px;
+        line-height: 18px;
+        word-break: break-word;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+      }
+
+      .v-tab .actor-dot {
+        margin-top: 5px;
+      }
+
+      .v-group {
+        display: flex;
+        flex: 0 0 auto;
+        flex-direction: column;
+        gap: 3px;
+        margin-bottom: 6px;
+        padding: 5px;
+        border: 1px solid var(--group-border);
+        border-radius: 10px;
+        background: var(--group-tint);
+      }
+
+      .v-group.has-active {
+        border-color: var(--group-solid);
+      }
+
+      .v-group.is-collapsed {
+        padding: 0;
+        border-color: transparent;
+        background: transparent;
+      }
+
+      .v-group-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        width: 100%;
+        min-height: 32px;
+        flex: 0 0 auto;
+        padding: 0 9px;
+        border: 0;
+        border-radius: 8px;
+        background: var(--group-solid);
+        color: var(--group-ink);
+        font-size: 12px;
+        font-weight: 600;
+        text-align: left;
+      }
+
+      .v-group-head:hover {
+        filter: brightness(1.07);
+      }
+
+      .v-group-head .group-name {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .v-group-head svg {
+        flex: 0 0 auto;
+        transition: transform 0.15s ease;
+      }
+
+      .v-group.is-collapsed .v-group-head svg {
+        transform: rotate(-90deg);
+      }
+
+      .v-group.is-collapsed.has-active .v-group-head {
+        box-shadow:
+          0 0 0 1px var(--bg),
+          0 0 0 3px var(--group-solid);
+      }
+
+      .v-group-members {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        margin-left: 8px;
+        padding-left: 7px;
+        border-left: 1px solid var(--group-border);
+      }
+
+      .v-member {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        width: 100%;
+        min-height: 36px;
+        padding: 8px 9px;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--muted);
+        text-align: left;
+      }
+
+      .v-member:hover {
+        background: rgba(255, 255, 255, 0.05);
+        color: var(--text);
+      }
+
+      .v-member.is-active {
+        background: rgba(255, 255, 255, 0.095);
+        box-shadow: inset 2px 0 0 var(--group-solid);
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .v-member .member-icon {
+        padding-top: 2px;
+      }
+
+      .v-member .member-label {
+        display: -webkit-box;
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        font-size: 13px;
+        line-height: 18px;
+        word-break: break-word;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+      }
+
+      /* ---------- Actor page ---------- */
+
+      .actor-toolbar {
+        position: sticky;
+        top: 0;
+        z-index: 8;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 48px;
+        margin: 0 -20px 8px;
+        padding: 8px 20px;
+        border-bottom: 1px solid var(--border);
+        background: var(--bg);
+      }
+
+      .actor-back {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 30px;
+        padding: 0 5px;
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+
+      .actor-count {
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .actor-count strong {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .search-box {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        width: 220px;
+        height: 32px;
+        margin-left: auto;
+        padding: 0 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--panel-2);
+        color: var(--faint);
+      }
+
+      .search-box input {
+        width: 100%;
+        border: 0;
+        outline: 0;
+        background: transparent;
+        color: var(--text);
+        font-size: 12px;
+      }
+
+      .actor-profile {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin: 6px 0 14px;
+      }
+
+      .avatar {
+        display: grid;
+        width: 64px;
+        height: 64px;
+        flex: 0 0 64px;
+        place-items: center;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 50%;
+        background:
+          radial-gradient(circle at 62% 28%, rgba(255, 255, 255, 0.38), transparent 24%),
+          linear-gradient(145deg, #6953c9, #28233d 68%, #17171b);
+        color: #fff;
+        font-size: 21px;
+        font-weight: 600;
+      }
+
+      .profile-name-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .profile-name {
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      .profile-badge {
+        display: inline-flex;
+        align-items: center;
+        height: 20px;
+        padding: 0 7px;
+        border-radius: 999px;
+        background: var(--panel-2);
+        color: var(--muted);
+        font-size: 10px;
+      }
+
+      .profile-meta {
+        margin-top: 3px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .profile-alias {
+        margin-top: 3px;
+        color: var(--faint);
+        font-size: 11px;
+      }
+
+      .list-controls {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 10px;
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 16px;
+      }
+
+      .card {
+        overflow: hidden;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--card);
+      }
+
+      .cover {
+        position: relative;
+        aspect-ratio: 16 / 9;
+        overflow: hidden;
+        background: var(--media);
+      }
+
+      .cover::before {
+        position: absolute;
+        inset: 0;
+        background:
+          radial-gradient(circle at 78% 24%, rgba(255, 255, 255, 0.3), transparent 17%),
+          linear-gradient(115deg, transparent 42%, rgba(0, 0, 0, 0.32) 72%);
+        content: "";
+      }
+
+      .cover-scene {
+        position: absolute;
+        top: 9px;
+        left: 10px;
+        color: rgba(255, 255, 255, 0.82);
+        font-size: 9px;
+        font-weight: 600;
+        letter-spacing: 0.12em;
+      }
+
+      .cover-duration,
+      .cover-rating {
+        position: absolute;
+        z-index: 1;
+        height: 18px;
+        padding: 0 6px;
+        border-radius: 999px;
+        background: rgba(0, 0, 0, 0.72);
+        color: #fff;
+        font-size: 10px;
+        line-height: 18px;
+      }
+
+      .cover-duration {
+        right: 8px;
+        bottom: 8px;
+      }
+
+      .cover-rating {
+        top: 8px;
+        right: 8px;
+        color: #f2c94c;
+      }
+
+      .card-body {
+        padding: 10px 11px 11px;
+      }
+
+      .card-title {
+        overflow: hidden;
+        font-size: 12.5px;
+        font-weight: 600;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .card-meta {
+        margin-top: 4px;
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .notes {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+        margin-top: 16px;
+      }
+
+      .note-card {
+        padding: 14px 15px;
+        border: 1px solid var(--review-border);
+        border-radius: 12px;
+        background: #131318;
+      }
+
+      .note-card h3 {
+        margin: 0 0 6px;
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .note-card p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 11.5px;
+        line-height: 1.65;
+      }
+
+      .note-card strong {
+        color: var(--text);
+        font-weight: 500;
+      }
+
+      @media (max-width: 1080px) {
+        .notes {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="review-bar">
+      <div class="review-title">
+        <div class="review-mark" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="8" height="6" rx="2"></rect>
+            <rect x="13" y="4" width="8" height="6" rx="2"></rect>
+            <rect x="3" y="14" width="18" height="6" rx="2"></rect>
+            <path d="M7 10v4M17 10v4"></path>
+          </svg>
+        </div>
+        <div>
+          <h1>演员标签组 · 工作区标签栏</h1>
+          <p>Muse Video · 桌面端 UI 稿 · 2026-12-24 · v1</p>
+        </div>
+      </div>
+      <div class="review-controls">
+        <div class="control-group">
+          <span class="control-label">状态</span>
+          <div class="segmented" id="stateControl"></div>
+        </div>
+        <div class="control-group">
+          <span class="control-label">标签栏</span>
+          <div class="segmented" id="orientationControl"></div>
+        </div>
+        <span class="zoom-chip">1440×900 · 桌面</span>
+      </div>
+    </header>
+
+    <main class="review-main">
+      <section class="stage-card">
+        <div class="stage-head">
+          <div>
+            <h2 id="stageTitle">演员页 · 水平标签栏 · 展开</h2>
+            <p id="stageDescription">打开演员页后，该演员的影片自动归入对应组；演员页独立在组外，组头只显示影片数，避免演员名重复。</p>
+          </div>
+          <div class="stage-meta">
+            <span class="zoom-chip" id="stateChip">展开</span>
+            <span class="zoom-chip">1440×900</span>
+          </div>
+        </div>
+        <div class="stage-scroll" id="stageScroll">
+          <div class="stage-fit" id="stageFit">
+            <div class="device-frame" id="deviceFrame"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="notes" aria-label="设计说明">
+        <article class="note-card">
+          <h3>这版看什么</h3>
+          <p>只评审桌面端 1440×900：<strong>水平 / 垂直标签栏</strong> × <strong>展开 / 折叠</strong>。演员页开着时组头只显示「2 部」，不再重复演员名；演员页关闭但组保留时再补回演员名。</p>
+        </article>
+        <article class="note-card">
+          <h3>已确认</h3>
+          <p><strong>打开演员页触发建组</strong>；仅影片入组；演员页关闭后组内仍有影片就保留组。多演员影片在对应组中各出现一次，指向同一个影片详情。</p>
+        </article>
+        <article class="note-card">
+          <h3>待确认</h3>
+          <p>组头只显示影片数是否够清楚；同一影片在多个组中关闭一个入口时，建议所有组同步移除。</p>
+        </article>
+      </section>
+    </main>
+    <script>
+      (() => {
+        "use strict";
+
+        const ICON_PATHS = {
+          chevronDown: '<path d="m6 9 6 6 6-6"/>',
+          chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+          chevronRight: '<path d="m9 18 6-6-6-6"/>',
+          plus: '<path d="M12 5v14M5 12h14"/>',
+          users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+          user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+          star: '<path d="m12 2.8 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5L2.6 9.6l6.5-.9Z"/>',
+          clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>',
+          sparkles: '<path d="m12 3 1.3 3.7L17 8l-3.7 1.3L12 13l-1.3-3.7L7 8l3.7-1.3Z"/><path d="m19 14 .8 2.2L22 17l-2.2.8L19 20l-.8-2.2L16 17l2.2-.8Z"/>',
+          history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+          list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/>',
+          duplicate: '<rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+          archive: '<rect x="3" y="4" width="18" height="5" rx="2"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>',
+          server: '<rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01"/>',
+          settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/>',
+          search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+        };
+
+        function icon(name, size = 16) {
+          const path = ICON_PATHS[name] || ICON_PATHS.list;
+          return `<span class="ico" aria-hidden="true"><svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${path}</svg></span>`;
+        }
+
+        const GROUP_COLORS = [
+          { solid: "#1a73e8", border: "rgba(90,155,255,0.55)", tint: "rgba(26,115,232,0.16)", ink: "#fff", badge: "rgba(255,255,255,0.22)" },
+          { solid: "#d93025", border: "rgba(255,110,100,0.55)", tint: "rgba(217,48,37,0.16)", ink: "#fff", badge: "rgba(255,255,255,0.22)" },
+          { solid: "#f9ab00", border: "rgba(249,171,0,0.58)", tint: "rgba(249,171,0,0.15)", ink: "#1b1b1f", badge: "rgba(0,0,0,0.16)" },
+          { solid: "#1e8e3e", border: "rgba(80,200,120,0.55)", tint: "rgba(30,142,62,0.16)", ink: "#fff", badge: "rgba(255,255,255,0.22)" },
+          { solid: "#d01884", border: "rgba(255,100,190,0.55)", tint: "rgba(208,24,132,0.16)", ink: "#fff", badge: "rgba(255,255,255,0.22)" },
+          { solid: "#9334e6", border: "rgba(190,130,255,0.55)", tint: "rgba(147,52,230,0.16)", ink: "#fff", badge: "rgba(255,255,255,0.22)" },
+          { solid: "#0e9fb5", border: "rgba(60,220,240,0.55)", tint: "rgba(14,159,181,0.16)", ink: "#1b1b1f", badge: "rgba(0,0,0,0.16)" },
+          { solid: "#d9650a", border: "rgba(255,170,90,0.55)", tint: "rgba(217,101,10,0.16)", ink: "#1b1b1f", badge: "rgba(0,0,0,0.16)" },
+          { solid: "#5f6368", border: "rgba(160,165,175,0.5)", tint: "rgba(95,99,104,0.18)", ink: "#fff", badge: "rgba(255,255,255,0.22)" },
+        ];
+
+        function groupColor(name) {
+          let hash = 0;
+          for (let i = 0; i < name.length; i += 1) {
+            hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+          }
+          return GROUP_COLORS[hash % GROUP_COLORS.length];
+        }
+
+        function groupStyle(name) {
+          const color = groupColor(name);
+          return `--group-solid:${color.solid};--group-border:${color.border};--group-tint:${color.tint};--group-ink:${color.ink};--group-badge:${color.badge}`;
+        }
+
+        const ACTORS = {
+          mio: { id: "mio", name: "水野あかり" },
+          minami: { id: "minami", name: "白石みなみ" },
+        };
+
+        const ACTOR = {
+          name: ACTORS.mio.name,
+          meta: "1996-04-18 · 160 cm · 86-58-88",
+          alias: "别名：水野明里",
+        };
+
+        const GROUPS = [
+          {
+            id: "mio",
+            actor: ACTORS.mio.name,
+            actorPageOpen: true,
+            filmCount: 2,
+            members: [
+              { id: "video:muse101", label: "MUSE-101 盛夏海边，与你", title: "【MUSE-101】盛夏海边，与你" },
+              { id: "video:aura234", label: "AURA-234 雨后的天台", title: "【AURA-234】雨后的天台" },
+            ],
+          },
+          {
+            id: "minami",
+            actor: ACTORS.minami.name,
+            actorPageOpen: true,
+            filmCount: 2,
+            members: [
+              { id: "video:aura234", label: "AURA-234 雨后的天台", title: "【AURA-234】雨后的天台" },
+              { id: "video:abp321", label: "ABP-321 海风与白衬衫", title: "【ABP-321】海风与白衬衫" },
+            ],
+          },
+        ];
+
+        const LOOSE_TAB = {
+          id: "video:local000",
+          label: "LOCAL-000 未刮削影片",
+          title: "【LOCAL-000】尚未刮削演员信息的本地影片",
+        };
+
+        const FILMS = [
+          { code: "MUSE-101", title: "盛夏海边，与你", meta: "2026-12-18", duration: "02:04:18", rating: "4.75", palette: ["#6651c8", "#2f2758"] },
+          { code: "AURA-234", title: "雨后的天台", meta: "2026-12-11", duration: "01:58:40", rating: "4.52", palette: ["#2e6e8e", "#193b4e"] },
+          { code: "MIDE-456", title: "午夜的图书馆", meta: "2026-12-04", duration: "02:11:02", rating: "4.31", palette: ["#9e4b62", "#57263b"] },
+          { code: "IPX-789", title: "清晨第一班电车", meta: "2026-11-27", duration: "01:47:25", rating: "4.68", palette: ["#5a7d3b", "#2e4524"] },
+        ];
+
+        const params = new URLSearchParams(window.location.search);
+        const state = {
+          expanded: params.get("state") !== "collapsed",
+          orientation: params.get("orientation") === "vertical" ? "vertical" : "horizontal",
+        };
+
+        const deviceFrame = document.getElementById("deviceFrame");
+        const stageScroll = document.getElementById("stageScroll");
+        const stageFit = document.getElementById("stageFit");
+        const stateControl = document.getElementById("stateControl");
+        const orientationControl = document.getElementById("orientationControl");
+        const stageTitle = document.getElementById("stageTitle");
+        const stageDescription = document.getElementById("stageDescription");
+        const stateChip = document.getElementById("stateChip");
+
+        function renderTopbar() {
+          return `
+            <header class="topbar">
+              <div class="brand"><span class="brand-mark">M</span><h1>Muse Video</h1></div>
+              <button class="btn ghost icon-btn" type="button" title="后退">${icon("chevronLeft", 16)}</button>
+              <button class="btn ghost icon-btn" type="button" title="前进" style="opacity:.38">${icon("chevronRight", 16)}</button>
+              <button class="btn primary" type="button">${icon("plus", 14)} 添加视频</button>
+              <div class="topbar-spacer"></div>
+              <span class="server-pill"><span class="server-dot"></span>局域网运行中</span>
+              <button class="btn ghost icon-btn" type="button" title="帮助">?</button>
+              <button class="btn ghost icon-btn" type="button" title="设置">${icon("settings", 16)}</button>
+            </header>`;
+        }
+
+        function renderSidebar() {
+          const row = (iconName, label, count = "", active = false) => `
+            <button class="side-row ${active ? "is-active" : ""}" type="button">
+              ${icon(iconName, 15)}<span class="label">${label}</span>${count ? `<span class="side-count">${count}</span>` : ""}
+            </button>`;
+          return `
+            <aside class="sidebar" aria-label="侧边导航">
+              <div class="side-section">浏览</div>
+              ${row("star", "全部收藏", "128")}
+              ${row("clock", "稍后再看", "6")}
+              ${row("sparkles", "精彩时刻")}
+              ${row("history", "最近播放")}
+              ${row("users", "演员", "12", true)}
+              <div class="side-section">工具</div>
+              ${row("list", "任务")}
+              ${row("duplicate", "查重")}
+              ${row("archive", "归档与回收站")}
+              <div class="side-foot">已连接 2 个硬盘 · 128 部</div>
+            </aside>`;
+        }
+
+        function renderIconSidebar() {
+          const item = (iconName, tip, active = false) => `
+            <button class="rail-icon ${active ? "active" : ""}" type="button" data-tip="${tip}" aria-label="${tip}">${icon(iconName, 18)}</button>`;
+          return `
+            <aside class="icon-sidebar" aria-label="侧边导航">
+              ${item("star", "全部收藏")}
+              ${item("clock", "稍后再看")}
+              ${item("sparkles", "精彩时刻")}
+              ${item("history", "最近播放")}
+              ${item("users", "演员", true)}
+              <div class="icon-divider"></div>
+              ${item("list", "任务")}
+              ${item("duplicate", "查重")}
+              ${item("archive", "归档与回收站")}
+              <div class="icon-spacer"></div>
+            </aside>`;
+        }
+
+        function renderHActorTab(group) {
+          const color = groupColor(group.actor);
+          const active = group.id === "mio";
+          return `
+            <button class="h-tab actor-tab ${active ? "is-active" : ""}" type="button" role="tab" aria-selected="${active}" title="${group.actor} · 演员页">
+              <span class="actor-dot" style="background:${color.solid};box-shadow:0 0 0 1px ${color.border}"></span>
+              <span>${group.actor}</span>
+            </button>`;
+        }
+
+        function renderHMember(member) {
+          return `
+            <button class="h-member" type="button" role="tab" aria-selected="false" title="${member.title}">
+              <span class="member-label">${member.label}</span>
+            </button>`;
+        }
+
+        function renderHGroup(group) {
+          const collapsed = !state.expanded;
+          return `
+            <div class="h-group ${collapsed ? "is-collapsed" : ""}" style="${groupStyle(group.actor)}" data-group-id="${group.id}">
+              <button class="h-group-label" type="button" data-action="toggle-group" aria-expanded="${!collapsed}" aria-label="${group.actor} 标签组，${group.filmCount} 部影片，${collapsed ? "已折叠" : "已展开"}" title="${group.actor} · ${group.filmCount} 部影片 · 点击${collapsed ? "展开" : "折叠"}">
+                ${group.actorPageOpen ? "" : `<span class="group-name">${group.actor}</span>`}
+                <span class="count-badge">${group.filmCount} 部</span>
+                ${icon("chevronDown", 13)}
+              </button>
+              ${collapsed ? "" : `<div class="h-members">${group.members.map(renderHMember).join("")}</div>`}
+            </div>`;
+        }
+
+        function renderHorizontalTabs() {
+          const actorTabs = GROUPS.map((group) => `${renderHActorTab(group)}${renderHGroup(group)}`).join("");
+          return `
+            <div class="tabstrip-wrap">
+              <div class="tabstrip" role="tablist" aria-label="工作区标签">
+                <button class="h-tab" type="button" role="tab" aria-selected="false" title="影片库">影片库</button>
+                ${actorTabs}
+                <button class="h-tab" type="button" role="tab" aria-selected="false" title="${LOOSE_TAB.title}">${LOOSE_TAB.label}</button>
+              </div>
+            </div>`;
+        }
+
+        function renderVActorTab(group) {
+          const color = groupColor(group.actor);
+          const active = group.id === "mio";
+          return `
+            <button class="v-tab actor-tab ${active ? "is-active" : ""}" type="button" role="tab" aria-selected="${active}" title="${group.actor} · 演员页">
+              <span class="actor-dot" style="background:${color.solid};box-shadow:0 0 0 1px ${color.border}"></span>
+              <span class="v-tab-label">${group.actor}</span>
+            </button>`;
+        }
+
+        function renderVMember(member) {
+          return `
+            <button class="v-member" type="button" role="tab" aria-selected="false" title="${member.title}">
+              <span class="member-label">${member.label}</span>
+            </button>`;
+        }
+
+        function renderVGroup(group) {
+          const collapsed = !state.expanded;
+          return `
+            <div class="v-group ${collapsed ? "is-collapsed" : ""}" style="${groupStyle(group.actor)}" data-group-id="${group.id}">
+              <button class="v-group-head" type="button" data-action="toggle-group" aria-expanded="${!collapsed}" aria-label="${group.actor} 标签组，${group.filmCount} 部影片，${collapsed ? "已折叠" : "已展开"}" title="${group.actor} · ${group.filmCount} 部影片 · 点击${collapsed ? "展开" : "折叠"}">
+                ${group.actorPageOpen ? "" : `<span class="group-name">${group.actor}</span>`}
+                <span class="count-badge">${group.filmCount} 部</span>
+                ${icon("chevronDown", 13)}
+              </button>
+              ${collapsed ? "" : `<div class="v-group-members">${group.members.map(renderVMember).join("")}</div>`}
+            </div>`;
+        }
+
+        function renderVerticalTabs() {
+          const actorTabs = GROUPS.map((group) => `${renderVActorTab(group)}${renderVGroup(group)}`).join("");
+          return `
+            <aside class="tabrail" aria-label="工作区标签">
+              <div role="tablist" aria-label="工作区标签" aria-orientation="vertical">
+                <button class="v-tab" type="button" role="tab" aria-selected="false"><span class="v-tab-label">影片库</span></button>
+                ${actorTabs}
+                <button class="v-tab" type="button" role="tab" aria-selected="false" title="${LOOSE_TAB.title}"><span class="v-tab-label">${LOOSE_TAB.label}</span></button>
+              </div>
+            </aside>`;
+        }
+
+        function renderFilmCard(film) {
+          return `
+            <article class="card">
+              <div class="cover" style="background:linear-gradient(135deg,${film.palette[0]},${film.palette[1]} 58%,#111114)">
+                <span class="cover-scene">SCENE ${film.code.slice(-3)}</span>
+                <span class="cover-rating">★ ${film.rating}</span>
+                <span class="cover-duration">${film.duration}</span>
+              </div>
+              <div class="card-body">
+                <div class="card-title">【${film.code}】${film.title}</div>
+                <div class="card-meta">${film.meta} · ${film.duration}</div>
+              </div>
+            </article>`;
+        }
+
+        function renderMain() {
+          return `
+            <main class="main">
+              <div class="actor-toolbar">
+                <button class="actor-back" type="button">${icon("chevronLeft", 14)} 演员</button>
+                <span class="actor-count">「<strong>${ACTOR.name}</strong>」 — 24 个视频</span>
+                <label class="search-box">${icon("search", 14)}<input type="search" placeholder="筛选该演员影片" /></label>
+              </div>
+              <section class="actor-profile">
+                <div class="avatar" aria-hidden="true">水</div>
+                <div>
+                  <div class="profile-name-row">
+                    <span class="profile-name">${ACTOR.name}</span>
+                    <span class="profile-badge">已合并 2 个艺名</span>
+                  </div>
+                  <div class="profile-meta">${ACTOR.meta}</div>
+                  <div class="profile-alias">${ACTOR.alias}</div>
+                </div>
+              </section>
+              <div class="list-controls"><span>按评分降序 · 24 个视频</span><span>网格视图</span></div>
+              <div class="grid">${FILMS.map(renderFilmCard).join("")}</div>
+            </main>`;
+        }
+
+        function renderDesktop() {
+          const vertical = state.orientation === "vertical";
+          return `
+            <div class="app">
+              ${renderTopbar()}
+              ${vertical ? "" : renderHorizontalTabs()}
+              <div class="workspace-body">
+                ${vertical ? renderIconSidebar() : renderSidebar()}
+                ${vertical ? renderVerticalTabs() : ""}
+                ${renderMain()}
+              </div>
+            </div>`;
+        }
+
+        function renderSegmented(host, options, current, onPick) {
+          host.innerHTML = options
+            .map(([value, label]) => `<button type="button" data-value="${value}" aria-pressed="${value === current}">${label}</button>`)
+            .join("");
+          host.querySelectorAll("button").forEach((button) => {
+            button.addEventListener("click", () => onPick(button.getAttribute("data-value")));
+          });
+        }
+
+        function renderControls() {
+          renderSegmented(
+            stateControl,
+            [["expanded", "展开"], ["collapsed", "折叠"]],
+            state.expanded ? "expanded" : "collapsed",
+            (value) => {
+              state.expanded = value === "expanded";
+              render();
+            },
+          );
+          renderSegmented(
+            orientationControl,
+            [["horizontal", "水平"], ["vertical", "垂直"]],
+            state.orientation,
+            (value) => {
+              state.orientation = value;
+              render();
+            },
+          );
+        }
+
+        function layoutFrame() {
+          const width = 1440;
+          const height = 900;
+          const available = Math.max(320, stageScroll.clientWidth - 44);
+          const scale = Math.min(1, available / width);
+          deviceFrame.style.width = `${width}px`;
+          deviceFrame.style.height = `${height}px`;
+          deviceFrame.style.transform = `scale(${scale})`;
+          stageFit.style.width = `${Math.round(width * scale)}px`;
+          stageFit.style.height = `${Math.round(height * scale)}px`;
+        }
+
+        function stageCopy() {
+          const horizontal = state.orientation === "horizontal";
+          if (horizontal && state.expanded) {
+            return {
+              title: "演员页 · 水平标签栏 · 展开",
+              description: "水平标签条：演员页独立在组外，组头只显示影片数；同一影片出演多位演员时，同时出现在多个演员组中。",
+            };
+          }
+          if (horizontal) {
+            return {
+              title: "演员页 · 水平标签栏 · 折叠",
+              description: "折叠后只收起影片，演员页标签仍保留；组头只显示影片数，再次点击展开。",
+            };
+          }
+          if (state.expanded) {
+            return {
+              title: "演员页 · 垂直标签栏 · 展开",
+              description: "垂直标签栏：演员页独立成行，组头不重复演员名；共享影片在多个组中各出现一次。",
+            };
+          }
+          return {
+            title: "演员页 · 垂直标签栏 · 折叠",
+            description: "折叠后只收起组内影片，演员页标签保持可见；组头只保留影片数与展开按钮。",
+          };
+        }
+
+        function render() {
+          deviceFrame.innerHTML = renderDesktop();
+          renderControls();
+          const copy = stageCopy();
+          stageTitle.textContent = copy.title;
+          stageDescription.textContent = copy.description;
+          stateChip.textContent = state.expanded ? "展开" : "折叠";
+          requestAnimationFrame(layoutFrame);
+        }
+
+        deviceFrame.addEventListener("click", (event) => {
+          const toggle = event.target.closest('[data-action="toggle-group"]');
+          if (!toggle) return;
+          state.expanded = !state.expanded;
+          render();
+        });
+
+        window.addEventListener("resize", layoutFrame);
+        render();
+      })();
+    </script>
+  </body>
+</html>
