@@ -1,10 +1,11 @@
-// Design-system sheet, the code-side reference for the Penpot primitives page.
+// Design-system sheet: the single reference for tokens and shared UI primitives.
 //
 // This page exists so the color/type/spacing sheet can be compared against one
 // URL instead of being rebuilt by hand: every section names the token or the
-// `ui/` module it comes from, and nothing here is a one-off style. It is served
-// by the design preview (`npm run dev:design`) at /src/design/board.html and is
-// never part of either production bundle.
+// `ui/` module it comes from, and nothing here is a one-off style. Local HTML
+// UI drafts and implementation both reference this sheet. It is served by the
+// design preview (`npm run dev:design`) at /src/design/board.html and is never
+// part of either production bundle.
 import type { ReactNode } from "react";
 import { Badge, EmptyState, MetadataList, MetadataListItem, Spinner } from "../ui/astryx";
 import { Button } from "../ui/button";
@@ -62,7 +63,7 @@ export default function Board() {
         <div>
           <h1 className="m-0 text-2xl font-semibold tracking-[0.2px]">Muse Video · 设计基元</h1>
           <p className="mb-0 mt-2 max-w-[720px] text-[13px] leading-6 text-[var(--muted)]">
-            这一页由真实组件渲染，是 Penpot「设计基元」页的对照物：画布上的色板与控件照这里摆。
+            这一页由真实组件渲染，是本地 HTML 交互稿与实现的共同基元参照：稿子里的色板与控件照这里摆。
             每个分组下的灰色注释是它在源码里的位置：token 一律来自{" "}
             <code className="text-[var(--text)]">frontend/src/theme.css</code>，组件一律来自{" "}
             <code className="text-[var(--text)]">frontend/src/ui/</code>。
@@ -70,7 +71,7 @@ export default function Board() {
         </div>
       </header>
 
-      <Section title="Color" note="theme.css:22 · 与 Penpot 色板页同值">
+      <Section title="Color" note="theme.css:22 · 与 docs/design/tokens.json 同值">
         <div className="grid grid-cols-5 gap-4">
           {COLORS.map(([token, hex, role]) => (
             <div key={token} className="overflow-hidden rounded-[var(--radius)] border border-[var(--border)]">

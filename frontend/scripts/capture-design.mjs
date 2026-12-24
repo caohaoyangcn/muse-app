@@ -1,6 +1,7 @@
 // Captures the design preview into docs/design/screenshots/.
 // That directory is gitignored on purpose: screenshots are local comparison
-// artifacts, the design itself lives in Penpot.
+// artifacts for checking implementation against the reviewed local HTML draft
+// under docs/design/changes/<slug>/interaction.html; never commit images.
 //
 // Usage (from the repository root):
 //   npm --prefix frontend run dev:design          # in another shell

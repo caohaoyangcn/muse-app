@@ -46,13 +46,13 @@ Muse Video 是一个面向 Windows / macOS 的本地视频收藏管理器，基�
 - 前端：`frontend/` 下跑 `npm test`（Vitest + jsdom）。测试写在源码旁的 `*.test.ts(x)`，夹具在 `src/test/fixtures.ts`。按行为断言，优先覆盖那些「错了不会报错、只是界面悄悄不对」的共享逻辑（分页与夹取、筛选、排序、命名这类）；修这类 bug 时，先补一条能复现的测试再改实现。具体哪些模块有测试、各自钉住什么，看源码旁的测试文件本身。
 - 断言的写法：一条测试只钉一个行为，名称描述用户可见的结果，不测实现细节（不写「调用了 setRows」，写「滚动后窗口跟着移动」）
 
-## UI 变更流程（先交互稿，后编码）
+## UI 变更流程（先本地 HTML 稿，后编码）
 
-- **任何影响用户可见界面的改动**（布局、层级、组件结构、新增/删除入口、状态与文案），先在 **Penpot 设计文件**上改并评审通过，**再动 `frontend/src/`**。**动手前先读 `docs/design/penpot-access.md`**（file-id、页与板索引、60 秒健康检查、两类连接错误的处理、画布工具约束）；流程与例外见 `docs/design/ui-change-process.md`，基线来源见 `docs/design/penpot-baseline.md`
-- 交互稿放 **Penpot 画布**上：每个屏、每个**状态**（默认/空/加载/错误/超长内容/未接入）一块板，两端都有的界面同时给 1440×900 与 390×844；变更说明写 Obsidian `work/muse-app/<YYYY>/<MM>/<Www>/`（目标、受影响视图、状态与板的对应、待决问题；多步交互可另开 `-flow.md`）。**Penpot 是规格的唯一来源，设计稿与截图都不入库**
-- 实现中发现稿子不可行，**回到交互稿改**，不要在代码里悄悄改布局；PR 必须链接该 Obsidian 笔记并写明「与交互稿的差异」（无差异写"无"）
-- 落地后回写，保持"稿 = 实现"：重跑 `frontend/scripts/capture-design.mjs` 重拍（产物落在 `docs/design/screenshots/`，已 gitignore，只作本地比对、不提交），再重跑 `frontend/scripts/dump-design-dom.mjs` 把受影响的屏按新 DOM 重导进 Penpot 基线。不留"旧稿 = 真相"
-- 例外：纯文案/颜色/图标替换可免画稿（PR 注明"结构未变"）；缺陷修复用"复现截图 + 修复后截图"代替；内部重构需说明"用户可见差异为零"
+- **任何影响用户可见界面的改动**（布局、层级、组件结构、新增/删除入口、状态与文案），先交付一个**本地 HTML 交互稿**并评审对齐，**再动 `frontend/src/`**；不再使用 Penpot。流程与例外见 `docs/design/ui-change-process.md`，token 见 `docs/design/tokens.json`
+- 交互稿放 `docs/design/changes/<slug>/interaction.html`：单文件、浏览器直接打开、无需构建；稿内用评审栏切换每个屏的**状态**（默认/空/加载/错误/超长内容/未接入）与视口（1440×900 / 390×844，两端都有的界面）。变更说明写 Obsidian `work/muse-app/<YYYY>/<MM>/<Www>/`（目标、受影响视图、状态与稿内入口的对应、待决问题；多步交互可另开 `-flow.md`）。**HTML 稿是本轮 UI 规格的来源，截图不入库**
+- 实现中发现稿子不可行，**回到 HTML 稿改并重新对齐**，不要在代码里悄悄改布局；PR 必须链接该 Obsidian 笔记与 `interaction.html`，并写明「与 HTML 稿的差异」（无差异写"无"）
+- 落地后用 `npm --prefix frontend run dev:design` 起真组件预览，再用 `frontend/scripts/capture-design.mjs` 重拍受影响屏（产物落在 `docs/design/screenshots/`，已 gitignore，只作本地比对、不提交）核对实现；评审通过的 `interaction.html` 留在变更目录作为决策记录
+- 例外：纯文案/颜色/图标替换可免出稿（PR 注明"结构未变"）；缺陷修复用"复现截图 + 修复后截图"代替；内部重构需说明"用户可见差异为零"
 
 ## 提交与 Pull Request 规范
 

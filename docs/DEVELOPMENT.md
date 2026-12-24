@@ -40,6 +40,7 @@ golangci-lint run ./...            # Go 静态检查
 ```bash
 npm install
 npm run dev             # Vite 开发服务器（另开 /gallery.html 可双端对照）
+npm run dev:design      # 真组件设计预览（用于核对本地 HTML 交互稿）
 npm run build           # tsc 类型检查 + 桌面端构建
 npm run build:mobile    # 构建移动端，产物写入 backend/server/webui/
 npm run lint            # ESLint + 跨平台目录规则检查（必须无错误、无警告）
@@ -230,9 +231,9 @@ SmartScreen、杀软误报、防火墙、`shared` / `static` 两种 FFmpeg 打�
 - [`lan-auth.md`](spec/lan-auth.md)、[`astryx-design-system.md`](spec/astryx-design-system.md)、[`javdb-browser-extension.md`](spec/javdb-browser-extension.md)：仍被代码、脚本或扩展引用的契约
 - 其它历史设计、实施记录与评审：Obsidian `work/muse-app/`，按年/月/周归档，不再进仓库
 
-UI 的改法与设计稿位置另有一套，动手前先读 [`design/penpot-access.md`](design/penpot-access.md) →
-[`design/ui-change-process.md`](design/ui-change-process.md) → [`design/penpot-baseline.md`](design/penpot-baseline.md)；
-变更记录写 Obsidian `work/muse-app/<YYYY>/<MM>/<Www>/`。
+UI 的改法另有一套，动手前先读 [`design/ui-change-process.md`](design/ui-change-process.md)：
+新 UI 先交付 `docs/design/changes/<slug>/interaction.html` 本地 HTML 稿，评审对齐后再改代码；
+token 镜像见 [`design/tokens.json`](design/tokens.json)，变更记录写 Obsidian `work/muse-app/<YYYY>/<MM>/<Www>/`。
 
 ## 提交约定
 

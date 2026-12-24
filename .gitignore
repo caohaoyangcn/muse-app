@@ -11,11 +11,8 @@
 # Node dependencies
 /frontend/node_modules/
 
-# DOM snapshots dumped for the Penpot baseline (regenerate, do not commit)
-/.design-dom/
-
-# Screenshots are local artifacts: Penpot holds the design, captures are
-# regenerated with frontend/scripts/capture-design.mjs. Never commit images.
+# Screenshots are local artifacts, regenerated with
+# frontend/scripts/capture-design.mjs. Never commit images.
 /docs/design/screenshots/
 /docs/design/changes/**/*.png
 /docs/design/changes/**/*.jpg
