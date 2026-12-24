@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { Video } from "../../types";
 import type { LibraryItem } from "../../utils/collections";
@@ -9,16 +9,21 @@ import {
   ClickableCard,
   Grid,
   MoreMenu,
+  Spinner,
   Text,
   compactBadgeClass,
 } from "../../ui/astryx";
+import { LoopingClip } from "../../ui/clip";
 import { CoverImage } from "../../ui/cover";
 import { Icon } from "../../ui/icon";
 import { InfiniteListFooter } from "../../ui/infinite-list-footer";
 import { coverURL } from "../../services/web";
 import { cn } from "../../lib/utils";
 import { MOBILE_BATCH_SIZE, useInfiniteList } from "../../hooks/useInfiniteList";
+import { useLongPressPreview } from "../../hooks/useLongPressPreview";
+import { usePrefersReducedMotion } from "../../hooks/usePrefersReducedMotion";
 import { formatDuration, formatFileSize } from "../../utils/format";
+import { videoPreviewEligible } from "../../utils/preview";
 import { scrollToTop } from "../../utils/scroll";
 import { videoMeta, videoName } from "../videoDisplay";
 import { videoMenuItems, type VideoMenuActions } from "../videoMenu";
@@ -40,7 +45,14 @@ function Thumb({ v }: { v: Video }) {
       </div>
     );
   }
-  return <CoverImage className="size-full" loading="lazy" src={coverURL(v)} variant="landscape" />;
+  return (
+    <CoverImage
+      className="pointer-events-none size-full"
+      loading="lazy"
+      src={coverURL(v)}
+      variant="landscape"
+    />
+  );
 }
 
 /** Status pills that must be readable over artwork without a backing card. */
@@ -52,7 +64,7 @@ function StatusBadges({ v }: { v: Video }) {
   const missing = !offline && v.status === "missing";
   if (!offline && !sourceOffline && !missing) return null;
   return (
-    <div className={`absolute left-2 flex max-w-[calc(100%-2.75rem)] flex-wrap gap-1 ${v.javdbRating > 0 ? "top-9" : "top-2"}`}>
+    <div className={`absolute left-2 z-[8] flex max-w-[calc(100%-2.75rem)] flex-wrap gap-1 ${v.javdbRating > 0 ? "top-9" : "top-2"}`}>
       {missing ? <Badge label="文件缺失" variant="error" /> : null}
       {offline ? <Badge label="磁盘未接入" variant="error" /> : null}
       {sourceOffline ? <Badge label="网盘离线" variant="warning" /> : null}
@@ -73,7 +85,7 @@ function RatingBadge({ v }: { v: Video }) {
   );
 }
 
-function OverlayMeta({ v }: { v: Video }) {
+function OverlayMeta({ v, faded = false }: { v: Video; faded?: boolean }) {
   // 手机卡片只有 173 宽，三段时间轴放不下（会截成「2:28:00 · 1920×1080 · …」）：
   // 时长 + 大小就够判断"要不要点开"，分辨率留给详情页。
   const meta =
@@ -81,7 +93,12 @@ function OverlayMeta({ v }: { v: Video }) {
       ? "找不到文件"
       : [formatDuration(v.durationMs), formatFileSize(v.fileSize)].filter(Boolean).join(" · ");
   return (
-    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/70 to-transparent px-2.5 pb-2.5 pt-10">
+    <div
+      className={cn(
+        "pointer-events-none absolute inset-x-0 bottom-0 z-[6] bg-gradient-to-t from-black via-black/70 to-transparent px-2.5 pb-2.5 pt-10 transition-opacity duration-[160ms]",
+        faded ? "opacity-0" : "opacity-100",
+      )}
+    >
       {v.watchLaterAt > 0 || v.mosaicRestored || v.backedUp ? (
         <div className="mb-1 flex flex-wrap gap-1">
           {v.watchLaterAt > 0 ? (
@@ -111,6 +128,159 @@ function OverlayMeta({ v }: { v: Video }) {
         ) : null}
       </div>
     </div>
+  );
+}
+
+/**
+ * A single video poster on the phone wall.
+ *
+ * Long-pressing the cover previews the video (see useLongPressPreview); a
+ * normal tap still opens the detail view. Preview layers sit below the rating,
+ * status badges and menu trigger, while the title/meta overlay fades during the
+ * press/loading/playback so the preview frame stays readable.
+ */
+function VideoPoster({
+  video,
+  menuOpen,
+  onOpen,
+  actions,
+  onMenuOpenChange,
+}: {
+  video: Video;
+  menuOpen: boolean;
+  onOpen: (v: Video) => void;
+  actions: VideoMenuActions;
+  onMenuOpenChange: (video: Video, open: boolean) => void;
+}) {
+  const reducedMotion = usePrefersReducedMotion();
+  const preview = useLongPressPreview(
+    video.id,
+    videoPreviewEligible(video),
+    !reducedMotion,
+  );
+  const [previewBlocked, setPreviewBlocked] = useState(false);
+  useEffect(() => {
+    if (preview.phase !== "ready") setPreviewBlocked(false);
+  }, [preview.phase]);
+  const previewLoading = preview.phase === "loading";
+  const previewPlaying = preview.phase === "ready" && !previewBlocked;
+  const metaFaded = preview.ringVisible || previewLoading || previewPlaying;
+
+  return (
+    <ClickableCard
+      // `isolate` keeps the card's own stacking context: the z-20 menu
+      // trigger must stay above the artwork, yet must not paint over the
+      // sticky pager of the next row's cards (the pager is z-6 in the
+      // same scroll pane).
+      className="relative isolate touch-pan-y select-none overflow-hidden border border-white/[0.07] bg-[#101013] [-webkit-touch-callout:none]"
+      label={videoName(video)}
+      onClick={(event) => {
+        if (preview.consumeClickSuppression()) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        onOpen(video);
+      }}
+      onContextMenu={(event) => event.preventDefault()}
+      onPointerDown={preview.onPointerDown}
+      padding={0}
+      variant="transparent"
+    >
+      <AspectRatio ratio={POSTER_RATIO}>
+        <div className="relative size-full">
+          <Thumb v={video} />
+
+          {/* 预览片整帧铺满封面，object-cover；只在 ready 且可播放时淡入。 */}
+          {preview.mediaURL ? (
+            <div
+              aria-hidden="true"
+              className={cn(
+                "pointer-events-none absolute inset-0 z-[1] overflow-hidden bg-[#111114] transition-opacity duration-[180ms] ease-out",
+                previewPlaying ? "opacity-100" : "opacity-0",
+              )}
+            >
+              <LoopingClip
+                active={previewPlaying}
+                aspect={null}
+                className="size-full"
+                fit="cover"
+                label={`${videoName(video)} 预览`}
+                onBlockedChange={setPreviewBlocked}
+                showPlayButton={false}
+                src={preview.mediaURL}
+              />
+            </div>
+          ) : null}
+
+          {previewLoading ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[7] flex flex-col items-center justify-center gap-1.5 bg-black/35"
+            >
+              <span className="grid size-[34px] place-items-center rounded-full bg-black/60">
+                <Spinner shade="onMedia" size="lg" />
+              </span>
+              <span className="text-[9.5px] font-medium leading-none text-white/90">
+                正在生成预览…
+              </span>
+            </div>
+          ) : null}
+
+          {preview.ringVisible ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[7] grid place-items-center bg-black/[0.16]"
+            >
+              <span className="grid size-10 place-items-center rounded-full bg-black/[0.58]">
+                <svg className="size-[25px] -rotate-90" viewBox="0 0 36 36">
+                  <circle
+                    cx="18"
+                    cy="18"
+                    fill="none"
+                    r="15"
+                    stroke="rgba(255,255,255,0.26)"
+                    strokeWidth="2.5"
+                  />
+                  <circle
+                    className="press-progress-bar"
+                    cx="18"
+                    cy="18"
+                    fill="none"
+                    r="15"
+                    stroke="#fff"
+                    strokeDasharray="94.25"
+                    strokeDashoffset="94.25"
+                    strokeLinecap="round"
+                    strokeWidth="2.5"
+                  />
+                </svg>
+              </span>
+            </div>
+          ) : null}
+
+          <RatingBadge v={video} />
+          <StatusBadges v={video} />
+          <OverlayMeta v={video} faded={metaFaded} />
+        </div>
+      </AspectRatio>
+      <div
+        className="absolute right-2 top-2 z-20 rounded-full bg-black/55"
+        data-preview-ignore
+        onClick={(event) => event.stopPropagation()}
+        onPointerDown={(event) => event.stopPropagation()}
+      >
+        <MoreMenu
+          icon={<Icon className="size-4 text-white" name="more-horizontal" />}
+          isMenuOpen={menuOpen}
+          items={videoMenuItems(video, actions)}
+          label="更多操作"
+          onOpenChange={(open) => onMenuOpenChange(video, open)}
+          presentation="bottom-sheet"
+          size="sm"
+        />
+      </div>
+    </ClickableCard>
   );
 }
 
@@ -156,41 +326,14 @@ export function VideoGrid({
           item.kind === "collection" ? (
             <CollectionPoster item={item} key={item.key} onOpen={onOpenCollection} />
           ) : (
-            <ClickableCard
-              // `isolate` keeps the card's own stacking context: the z-20 menu
-              // trigger must stay above the artwork, yet must not paint over the
-              // sticky pager of the next row's cards (the pager is z-6 in the
-              // same scroll pane).
-              className="relative isolate overflow-hidden border border-white/[0.07] bg-[#101013]"
+            <VideoPoster
+              actions={actions}
               key={item.key}
-              label={videoName(item.video)}
-              onClick={() => onOpen(item.video)}
-              padding={0}
-              variant="transparent"
-            >
-              <AspectRatio ratio={POSTER_RATIO}>
-                <div className="relative size-full">
-                  <Thumb v={item.video} />
-                  <RatingBadge v={item.video} />
-                  <StatusBadges v={item.video} />
-                  <OverlayMeta v={item.video} />
-                </div>
-              </AspectRatio>
-              <div
-                className="absolute right-2 top-2 z-20 rounded-full bg-black/55"
-                onClick={(event) => event.stopPropagation()}
-              >
-                <MoreMenu
-                  icon={<Icon className="size-4 text-white" name="more-horizontal" />}
-                  isMenuOpen={openMenuId === item.video.id}
-                  items={videoMenuItems(item.video, actions)}
-                  label="更多操作"
-                  onOpenChange={(open) => onMenuOpenChange(item.video, open)}
-                  presentation="bottom-sheet"
-                  size="sm"
-                />
-              </div>
-            </ClickableCard>
+              menuOpen={openMenuId === item.video.id}
+              onMenuOpenChange={onMenuOpenChange}
+              onOpen={onOpen}
+              video={item.video}
+            />
           ),
         )}
       </Grid>
