@@ -278,7 +278,9 @@ func main() {
 	}
 	javRepo := jav.NewSQLiteRepository(db)
 	javBusProvider := newJavBusProvider(log, storedJavCookie, proxyCfg)
-	avmooProvider := providers.NewAvmooWithConfig(nil, "", providers.AvmooConfig{Proxy: proxyCfg.ProxyFunc})
+	avmooProvider := providers.NewAvmooWithConfig("", providers.AvmooConfig{HTTP: scrape.Config{
+		Transport: proxyCfg.Transport(),
+	}})
 	ordinaryProvider := providers.NewFallbackProviderWithLogger(javBusProvider, avmooProvider, log)
 	fc2Provider := newFC2CMADBProvider(log, storedFC2Cookie, proxyCfg)
 	javProvider := providers.NewRoutedProviderWithLogger(fc2Provider, ordinaryProvider, log)

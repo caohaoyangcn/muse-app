@@ -2,43 +2,13 @@ package providers
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"muse-app/backend/scrape"
 )
-
-func TestIntervalLimiterSpacesRequests(t *testing.T) {
-	limiter := newIntervalLimiter(20 * time.Millisecond)
-	started := time.Now()
-
-	for i := 0; i < 3; i++ {
-		if err := limiter.Wait(context.Background()); err != nil {
-			t.Fatalf("wait %d: %v", i, err)
-		}
-	}
-
-	if elapsed := time.Since(started); elapsed < 35*time.Millisecond {
-		t.Fatalf("three requests completed too quickly in %s", elapsed)
-	}
-}
-
-func TestIntervalLimiterHonorsContextCancellation(t *testing.T) {
-	limiter := newIntervalLimiter(time.Hour)
-	if err := limiter.Wait(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
-	defer cancel()
-	if err := limiter.Wait(ctx); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("wait error = %v, want context deadline exceeded", err)
-	}
-}
 
 func TestNewJavBusUsesSharedGlobalLimiter(t *testing.T) {
 	first := NewJavBus("https://javbus.invalid")

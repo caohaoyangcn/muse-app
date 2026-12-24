@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"muse-app/backend/jav"
+	"muse-app/backend/scrape"
 )
 
 func TestAvmooLookupParsesMetadataAndReusesSession(t *testing.T) {
@@ -30,11 +31,14 @@ func TestAvmooLookupParsesMetadataAndReusesSession(t *testing.T) {
 		switch r.URL.Path {
 		case "/cn/search/IPX-228":
 			sessionRequests++
+			if r.Header.Get("Sec-Fetch-Site") != "none" || r.Header.Get("Sec-Fetch-Dest") != "document" || r.Header.Get("User-Agent") != scrape.DefaultProfile().UserAgent || r.Header.Get("Sec-CH-UA") != scrape.DefaultProfile().SecCHUA || r.Header.Get("DNT") != "" {
+				t.Errorf("session headers invalid: %v", r.Header)
+			}
 			w.Header().Add("Set-Cookie", "avmoo_session=session-secret; Path=/")
 			_, _ = fmt.Fprint(w, `<html><head><meta name="csrf-token" content="csrf-secret"></head></html>`)
 		case "/jav/data/api/search":
 			searchRequests++
-			if r.Method != http.MethodPost || r.Header.Get("X-CSRF-Token") != "csrf-secret" || r.Header.Get("Cookie") != "avmoo_session=session-secret" || r.Header.Get("Accept-Language") != avmooAcceptLanguage {
+			if r.Method != http.MethodPost || r.Header.Get("X-CSRF-Token") != "csrf-secret" || r.Header.Get("Cookie") != "avmoo_session=session-secret" || r.Header.Get("Accept-Language") != scrape.DefaultProfile().AcceptLanguage || r.Header.Get("Sec-Fetch-Dest") != "empty" || r.Header.Get("Sec-Fetch-Mode") != "cors" || r.Header.Get("Sec-Fetch-Site") != "same-origin" || r.Header.Get("Origin") != server.URL || r.Header.Get("User-Agent") != scrape.DefaultProfile().UserAgent {
 				t.Errorf("search headers/method invalid: method=%s headers=%v", r.Method, r.Header)
 			}
 			if err := json.NewDecoder(r.Body).Decode(&gotSearch); err != nil {
@@ -62,7 +66,7 @@ func TestAvmooLookupParsesMetadataAndReusesSession(t *testing.T) {
 			if cookie := r.Header.Get("Cookie"); cookie != "" {
 				t.Errorf("cover request leaked session cookie %q", cookie)
 			}
-			if r.Header.Get("User-Agent") == "" || r.Header.Get("Accept-Language") == "" {
+			if r.Header.Get("User-Agent") != scrape.DefaultProfile().UserAgent || r.Header.Get("Accept-Language") == "" || r.Header.Get("Accept") != "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8" || r.Header.Get("Sec-Fetch-Dest") != "image" {
 				t.Errorf("cover request missing browser headers: %v", r.Header)
 			}
 			w.Header().Set("Content-Type", "image/png")
@@ -548,12 +552,20 @@ func TestAvmooClassifiesNetworkError(t *testing.T) {
 	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		return nil, errors.New("dial failed")
 	})}
-	_, err := NewAvmooWithConfig(client, "http://avmoo.invalid", AvmooConfig{Timeout: time.Second}).Lookup(context.Background(), "IPX-228")
+	_, err := NewAvmooWithConfig("http://avmoo.invalid", AvmooConfig{HTTP: scrape.Config{
+		HTTPClient: client,
+		Timeout:    time.Second,
+		Limiter:    scrape.NoLimit,
+	}}).Lookup(context.Background(), "IPX-228")
 	assertLookupKind(t, err, "network")
 }
 
 func newAvmooTestProvider(server *httptest.Server) *Avmoo {
-	return newAvmooWithLimiter(server.Client(), server.URL, AvmooConfig{Timeout: time.Second}, newIntervalLimiter(0))
+	return NewAvmooWithConfig(server.URL, AvmooConfig{HTTP: scrape.Config{
+		HTTPClient: server.Client(),
+		Timeout:    time.Second,
+		Limiter:    scrape.NoLimit,
+	}})
 }
 
 func writeAvmooEnvelope(t *testing.T, w http.ResponseWriter, data any) {

@@ -3,7 +3,6 @@ package providers
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +18,7 @@ import (
 	"unicode"
 
 	"muse-app/backend/jav"
+	"muse-app/backend/scrape"
 )
 
 const (
@@ -38,34 +38,21 @@ const (
 	// need to be inspected before the performer shows up in a cast list.
 	avmooActorSearchLimit = 20
 	avmooActorMovieProbes = 4
-	avmooUserAgent        = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-	avmooHTMLAccept       = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
-	avmooAPIAccept        = "application/json, text/plain, */*"
-	avmooImageAccept      = "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"
-	avmooAcceptLanguage   = "zh-CN,zh;q=0.9,en;q=0.8,en-US;q=0.7,zh-TW;q=0.6"
 )
 
 var avmooCSRFTokenPattern = regexp.MustCompile(`<meta\s+name=["']csrf-token["']\s+content=["']([^"']+)["']`)
 
-// AvmooConfig controls testable/request-level Avmoo settings. Production uses
-// the fixed Avmoo address and the browser-like defaults below.
+// AvmooConfig carries the shared HTTP client configuration for Avmoo.
 type AvmooConfig struct {
-	UserAgent      string
-	AcceptLanguage string
-	Timeout        time.Duration
-	// Proxy overrides the transport's proxy resolver. It is only consulted when
-	// no client is injected; nil keeps http.ProxyFromEnvironment.
-	Proxy func(*http.Request) (*url.URL, error)
+	HTTP scrape.Config
 }
 
 // Avmoo is an API-backed Avmoo metadata provider. Session state is deliberately
 // kept on the provider instance so test servers and production sessions cannot
 // contaminate one another.
 type Avmoo struct {
-	client  *http.Client
+	http    *scrape.Client
 	baseURL string
-	config  AvmooConfig
-	limiter requestLimiter
 	// retryDelay and retryWait are injected by tests; production uses
 	// avmooRetryDelay and sleepAvmooRetry.
 	retryDelay func(int, error) time.Duration
@@ -212,50 +199,23 @@ type avmooName struct {
 	StarNameTW   string `json:"starName_tw"`
 }
 
-func NewAvmoo(client *http.Client, baseURL string) *Avmoo {
-	return NewAvmooWithConfig(client, baseURL, AvmooConfig{})
+func NewAvmoo(baseURL string) *Avmoo {
+	return NewAvmooWithConfig(baseURL, AvmooConfig{})
 }
 
-func NewAvmooWithConfig(client *http.Client, baseURL string, config AvmooConfig) *Avmoo {
-	return newAvmooWithLimiter(client, baseURL, config, newIntervalLimiter(avmooRequestInterval))
-}
-
-func newAvmooWithLimiter(client *http.Client, baseURL string, config AvmooConfig, limiter requestLimiter) *Avmoo {
+func NewAvmooWithConfig(baseURL string, config AvmooConfig) *Avmoo {
 	if strings.TrimSpace(baseURL) == "" {
 		baseURL = defaultAvmooBaseURL
 	}
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	if config.UserAgent == "" {
-		config.UserAgent = avmooUserAgent
+	if config.HTTP.Limiter == nil && config.HTTP.Interval <= 0 {
+		config.HTTP.Interval = avmooRequestInterval
+		config.HTTP.Jitter = scrape.DefaultJitter
 	}
-	if config.AcceptLanguage == "" {
-		config.AcceptLanguage = avmooAcceptLanguage
+	if config.HTTP.Timeout <= 0 {
+		config.HTTP.Timeout = avmooHTTPTimeout
 	}
-	if config.Timeout <= 0 {
-		config.Timeout = avmooHTTPTimeout
-	}
-	if limiter == nil {
-		limiter = newIntervalLimiter(avmooRequestInterval)
-	}
-	if config.Proxy == nil {
-		config.Proxy = http.ProxyFromEnvironment
-	}
-	if client == nil {
-		transport := http.DefaultTransport.(*http.Transport).Clone()
-		transport.Proxy = config.Proxy
-		transport.ForceAttemptHTTP2 = false
-		transport.DisableCompression = true
-		transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS13}
-		transport.MaxIdleConns = 50
-		transport.MaxIdleConnsPerHost = 5
-		transport.MaxConnsPerHost = 5
-		client = &http.Client{Transport: transport, Timeout: config.Timeout}
-	} else if client.Timeout == 0 {
-		copy := *client
-		copy.Timeout = config.Timeout
-		client = &copy
-	}
-	provider := &Avmoo{client: client, baseURL: baseURL, config: config, limiter: limiter}
+	provider := &Avmoo{http: scrape.New(config.HTTP), baseURL: baseURL}
 	provider.retryDelay = avmooRetryDelay
 	provider.retryWait = sleepAvmooRetry
 	return provider
@@ -470,15 +430,13 @@ func (p *Avmoo) refreshSession(ctx context.Context, code string) (avmooSession, 
 
 func (p *Avmoo) refreshSessionOnce(ctx context.Context, code string) (avmooSession, error) {
 	pageURL := p.baseURL + "/" + defaultAvmooLanguage + "/search/" + url.PathEscape(code)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
-	if err != nil {
-		return avmooSession{}, err
-	}
-	p.setHTMLHeaders(req, p.baseURL)
-	req.Header.Set("Sec-Fetch-Site", "none")
-	req.Header.Set("Sec-Fetch-Mode", "navigate")
-	req.Header.Set("Sec-Fetch-Dest", "document")
-	res, err := p.do(req)
+	res, err := p.http.Do(ctx, scrape.Request{
+		Method:    http.MethodGet,
+		URL:       pageURL,
+		Kind:      scrape.KindDocument,
+		Referer:   p.baseURL,
+		FetchSite: "none",
+	})
 	if err != nil {
 		return avmooSession{}, err
 	}
@@ -530,20 +488,20 @@ func (p *Avmoo) postAPIOnce(ctx context.Context, session avmooSession, endpoint 
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+endpoint, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("User-Agent", p.config.UserAgent)
-	req.Header.Set("Accept", avmooAPIAccept)
-	req.Header.Set("Accept-Language", p.config.AcceptLanguage)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Origin", p.baseURL)
-	req.Header.Set("Referer", session.referer)
-	req.Header.Set("X-Requested-With", "XMLHttpRequest")
-	req.Header.Set("X-CSRF-Token", session.csrfToken)
-	req.Header.Set("Cookie", session.cookie)
-	res, err := p.do(req)
+	res, err := p.http.Do(ctx, scrape.Request{
+		Method:      http.MethodPost,
+		URL:         p.baseURL + endpoint,
+		Kind:        scrape.KindAPI,
+		Body:        body,
+		ContentType: "application/json",
+		Origin:      p.baseURL,
+		Referer:     session.referer,
+		Cookie:      session.cookie,
+		Headers: http.Header{
+			"X-Requested-With": []string{"XMLHttpRequest"},
+			"X-CSRF-Token":     []string{session.csrfToken},
+		},
+	})
 	if err != nil {
 		return err
 	}
@@ -665,42 +623,25 @@ func sleepAvmooRetry(ctx context.Context, delay time.Duration) error {
 	}
 }
 
-func (p *Avmoo) do(req *http.Request) (*http.Response, error) {
-	if err := p.limiter.Wait(req.Context()); err != nil {
-		return nil, err
-	}
-	return p.client.Do(req)
-}
-
 // Fetch downloads a cover with Avmoo's transport and headers, but never sends
 // the session Cookie or CSRF token to an external image host.
 func (p *Avmoo) Fetch(ctx context.Context, rawURL string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return nil, err
-	}
 	referer := p.baseURL
 	p.mu.Lock()
 	if p.session.referer != "" {
 		referer = p.session.referer
 	}
 	p.mu.Unlock()
-	req.Header.Set("User-Agent", p.config.UserAgent)
-	req.Header.Set("Accept", avmooImageAccept)
-	req.Header.Set("Accept-Language", p.config.AcceptLanguage)
-	req.Header.Set("Referer", referer)
-	return p.do(req)
+	return p.http.Do(ctx, scrape.Request{
+		Method:  http.MethodGet,
+		URL:     rawURL,
+		Kind:    scrape.KindImage,
+		Referer: referer,
+	})
 }
 
 func (p *Avmoo) FetchFor(ctx context.Context, providerName, rawURL string) (*http.Response, error) {
 	return p.Fetch(ctx, rawURL)
-}
-
-func (p *Avmoo) setHTMLHeaders(req *http.Request, referer string) {
-	req.Header.Set("User-Agent", p.config.UserAgent)
-	req.Header.Set("Accept", avmooHTMLAccept)
-	req.Header.Set("Accept-Language", p.config.AcceptLanguage)
-	req.Header.Set("Referer", referer)
 }
 
 func readAvmooBody(body io.Reader) ([]byte, error) {
