@@ -1,0 +1,1378 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>稍后再看 · Muse Video UI 预览</title>
+  <style>
+    :root {
+      --bg: #17171b;
+      --panel: #1d1d23;
+      --panel-2: #232329;
+      --card: #26262d;
+      --border: #32323a;
+      --text: #e9e9ec;
+      --muted: #9b9ba5;
+      --faint: #75757f;
+      --accent: #7c5cff;
+      --accent-hover: #8f74ff;
+      --accent-text: #b3a2ff;
+      --accent-bg: #2a2642;
+      --danger: #e5534b;
+      --success: #7ad9a2;
+      --warning: #e0b64f;
+      --media: #111114;
+      --radius: 10px;
+      --canvas: #0f0f13;
+      --canvas-border: #282832;
+      color-scheme: dark;
+      font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 18% -8%, rgba(124, 92, 255, .14), transparent 30rem),
+        radial-gradient(circle at 88% 4%, rgba(72, 120, 255, .08), transparent 26rem),
+        var(--canvas);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    button, input { font: inherit; }
+    button { color: inherit; }
+    .icon { width: 16px; height: 16px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .icon-sm { width: 13px; height: 13px; }
+    .icon-lg { width: 20px; height: 20px; }
+
+    .review-header {
+      position: sticky;
+      top: 0;
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      min-height: 68px;
+      padding: 12px 28px;
+      border-bottom: 1px solid #2b2b35;
+      background: rgba(18, 18, 23, .9);
+      backdrop-filter: blur(18px);
+    }
+    .review-brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .review-mark {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      flex: 0 0 auto;
+      border-radius: 9px;
+      background: var(--accent);
+      color: white;
+      font-weight: 800;
+      box-shadow: 0 8px 24px rgba(124, 92, 255, .26);
+    }
+    .review-brand-main { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+    .review-brand-main strong { font-size: 16px; }
+    .review-tag {
+      padding: 2px 7px;
+      border: 1px solid rgba(179, 162, 255, .28);
+      border-radius: 999px;
+      background: rgba(124, 92, 255, .12);
+      color: var(--accent-text);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .08em;
+    }
+    .review-subtitle { color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .review-nav { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+    .review-nav button {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 12px;
+      border: 1px solid #343440;
+      border-radius: 8px;
+      background: #222229;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .review-nav button:hover { border-color: #4a4a59; color: var(--text); }
+    .review-nav button.primary { border-color: var(--accent); background: var(--accent); color: white; }
+    .review-nav button.primary:hover { background: var(--accent-hover); }
+
+    .review-main { width: min(1540px, 100%); margin: 0 auto; padding: 42px 28px 84px; }
+    .review-section { margin-bottom: 54px; }
+    .section-heading {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 24px;
+      margin-bottom: 14px;
+    }
+    .section-kicker { color: var(--accent-text); font-size: 11px; font-weight: 700; letter-spacing: .12em; }
+    .section-title { margin: 3px 0 0; font-size: 22px; line-height: 1.25; }
+    .section-description { max-width: 720px; margin: 7px 0 0; color: var(--muted); font-size: 12px; }
+    .size-pill {
+      flex: 0 0 auto;
+      padding: 5px 10px;
+      border: 1px solid var(--canvas-border);
+      border-radius: 999px;
+      background: #1b1b22;
+      color: var(--muted);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .preset-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 42px;
+      margin-bottom: 10px;
+      padding: 6px 8px;
+      border: 1px solid var(--canvas-border);
+      border-radius: 10px;
+      background: rgba(27, 27, 34, .86);
+      overflow-x: auto;
+    }
+    .preset-label { padding: 0 8px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+    .preset {
+      height: 28px;
+      padding: 0 10px;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .preset:hover { background: var(--panel-2); color: var(--text); }
+    .preset.active { border-color: rgba(179, 162, 255, .34); background: var(--accent-bg); color: var(--text); }
+    .preset-separator { width: 1px; height: 18px; background: var(--border); }
+    .preset-hint { margin-left: auto; padding: 0 8px; color: var(--faint); font-size: 11px; white-space: nowrap; }
+
+    .desktop-stage {
+      position: relative;
+      width: 100%;
+      overflow: hidden;
+      border: 1px solid #353542;
+      border-radius: 16px;
+      background: var(--bg);
+      box-shadow: 0 28px 90px rgba(0, 0, 0, .42), 0 0 0 1px rgba(255, 255, 255, .015) inset;
+      aspect-ratio: 1440 / 900;
+    }
+    .desktop-app {
+      position: absolute;
+      inset: 0 auto auto 0;
+      display: flex;
+      flex-direction: column;
+      width: 1440px;
+      height: 900px;
+      overflow: hidden;
+      transform-origin: top left;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .app-topbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      height: 56px;
+      flex: 0 0 auto;
+      padding: 0 20px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+    }
+    .app-brand { display: flex; align-items: center; gap: 10px; margin-right: 4px; }
+    .app-brand-mark {
+      display: grid;
+      place-items: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      background: var(--accent);
+      color: white;
+      font-size: 13px;
+      font-weight: 800;
+    }
+    .app-brand strong { font-size: 16px; }
+    .top-icon-btn, .icon-btn {
+      display: inline-grid;
+      place-items: center;
+      padding: 0;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .top-icon-btn { width: 32px; height: 32px; }
+    .top-icon-btn:hover, .icon-btn:hover { background: var(--panel-2); color: var(--text); }
+    .top-icon-btn:disabled { opacity: .35; cursor: default; }
+    .top-add {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 7px;
+      background: var(--accent);
+      color: white;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .top-spacer { flex: 1; }
+    .lan-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 30px;
+      padding: 0 9px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: var(--panel-2);
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .lan-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+
+    .workspace-tabs {
+      display: flex;
+      align-items: flex-end;
+      gap: 3px;
+      height: 38px;
+      flex: 0 0 auto;
+      padding: 0 12px;
+      border-bottom: 1px solid var(--border);
+      background: #19191e;
+    }
+    .workspace-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 31px;
+      max-width: 240px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: 7px 7px 0 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .workspace-tab:hover { background: var(--panel-2); color: var(--text); }
+    .workspace-tab.active { background: var(--bg); color: var(--text); box-shadow: 0 -1px 0 var(--border), 1px 0 0 var(--border), -1px 0 0 var(--border); }
+    .workspace-tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tab-close { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: -4px; border: 0; border-radius: 4px; background: transparent; color: var(--faint); }
+    .tab-close:hover { background: var(--border); color: var(--text); }
+
+    .app-body { display: flex; min-height: 0; flex: 1; }
+    .app-sidebar {
+      display: flex;
+      flex-direction: column;
+      width: 240px;
+      flex: 0 0 auto;
+      padding: 12px 10px;
+      border-right: 1px solid var(--border);
+      background: var(--panel);
+    }
+    .side-section { margin: 14px 8px 4px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .02em; }
+    .side-section:first-child { margin-top: 0; }
+    .side-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      height: 32px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--muted);
+      text-align: left;
+      cursor: pointer;
+    }
+    .side-row:hover { background: var(--panel-2); color: var(--text); }
+    .side-row.active { background: var(--accent-bg); color: var(--text); }
+    .side-row.active > .icon { color: var(--accent-text); }
+    .side-row.active .side-label { font-weight: 600; }
+    .side-label { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+    .side-count { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+    .side-row.active .side-count { color: var(--accent-text); }
+    .side-foot { display: flex; align-items: center; gap: 6px; margin-top: auto; padding: 12px 8px 0; color: var(--muted); font-size: 11px; }
+    .side-foot span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .app-main { position: relative; min-width: 0; flex: 1; overflow: hidden; padding: 0 20px 28px; }
+    .library-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      height: 62px;
+      flex: 0 0 auto;
+    }
+    .toolbar-title-wrap { min-width: 180px; }
+    .toolbar-title { margin: 0; font-size: 20px; line-height: 1.2; font-weight: 650; }
+    .toolbar-count { margin-top: 3px; color: var(--muted); font-size: 11px; }
+    .toolbar-spacer { flex: 1; }
+    .search-box {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      width: 260px;
+      height: 34px;
+      padding: 0 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--panel-2);
+      color: var(--muted);
+    }
+    .search-box input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font-size: 12px; }
+    .search-box input::placeholder { color: var(--faint); }
+    .toolbar-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--panel-2);
+      color: var(--muted);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .toolbar-btn:hover { color: var(--text); border-color: #454552; }
+    .toolbar-btn.draw { border-color: rgba(124, 92, 255, .55); background: rgba(124, 92, 255, .14); color: var(--text); }
+    .view-toggle { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); }
+    .view-toggle button { display: grid; place-items: center; width: 30px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+    .view-toggle button.active { background: #343440; color: var(--text); }
+
+    .library-scroll { height: calc(100% - 62px); overflow: hidden; }
+    .video-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; align-content: start; }
+    .video-card {
+      position: relative;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--card);
+      cursor: pointer;
+      transition: border-color .16s ease, transform .16s ease, box-shadow .16s ease;
+    }
+    .video-card:hover { border-color: #464655; transform: translateY(-1px); box-shadow: 0 12px 26px rgba(0, 0, 0, .25); }
+    .card-cover, .detail-cover-media, .m-cover, .collection-cover { position: relative; overflow: hidden; background: var(--media); }
+    .card-cover { aspect-ratio: 16 / 9; }
+    .cover-art { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; isolation: isolate; background: radial-gradient(circle at 73% 23%, rgba(255, 255, 255, .28) 0 4%, transparent 5% 12%, rgba(255, 255, 255, .10) 13% 21%, transparent 22%), radial-gradient(ellipse at 18% 88%, rgba(0, 0, 0, .62), transparent 58%), linear-gradient(135deg, var(--a), var(--b) 66%, #0d0e15); }
+    .cover-art::before { content: ""; position: absolute; inset: -20%; background: repeating-linear-gradient(112deg, transparent 0 19px, rgba(255, 255, 255, .045) 20px 21px); transform: rotate(-4deg); mix-blend-mode: screen; }
+    .cover-art::after { content: ""; position: absolute; width: 36%; aspect-ratio: 1; right: 7%; bottom: -6%; border: 1px solid rgba(255, 255, 255, .18); border-radius: 50%; box-shadow: 0 0 0 16px rgba(255, 255, 255, .025), 0 0 0 34px rgba(255, 255, 255, .018); }
+    .poster-mark { position: relative; z-index: 1; color: rgba(255, 255, 255, .20); font-family: Georgia, "Times New Roman", serif; font-size: clamp(24px, 4vw, 58px); font-weight: 700; font-style: italic; letter-spacing: .08em; text-shadow: 0 4px 18px rgba(0, 0, 0, .3); transform: rotate(-7deg); user-select: none; }
+    .poster-line { position: absolute; z-index: 1; left: 10%; top: 14%; width: 34%; height: 1px; background: rgba(255, 255, 255, .36); box-shadow: 0 6px 0 rgba(255, 255, 255, .12); }
+    .poster-caption { position: absolute; z-index: 1; left: 10%; bottom: 11%; color: rgba(255, 255, 255, .76); font-size: 8px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; }
+    .cover-shade { position: absolute; inset: 0; z-index: 2; background: linear-gradient(180deg, rgba(0, 0, 0, .08), transparent 45%, rgba(0, 0, 0, .58)); pointer-events: none; }
+    .badge { display: inline-flex; align-items: center; gap: 4px; height: 21px; padding: 0 7px; border-radius: 6px; background: rgba(0, 0, 0, .72); color: white; font-size: 10px; font-weight: 600; line-height: 1; backdrop-filter: blur(8px); }
+    .badge.rating { color: #f2c94c; }
+    .badge.watch { border: 1px solid rgba(179, 162, 255, .42); background: rgba(42, 38, 66, .9); color: var(--accent-text); }
+    .badge.error { background: rgba(128, 31, 28, .9); color: #ffd4d1; }
+    .badge.dark { background: rgba(0, 0, 0, .78); }
+    .cover-top-left { position: absolute; z-index: 5; left: 8px; top: 8px; display: flex; align-items: center; gap: 5px; }
+    .cover-top-right { position: absolute; z-index: 5; right: 8px; top: 8px; display: flex; align-items: center; gap: 5px; }
+    .cover-bottom { position: absolute; z-index: 5; right: 8px; bottom: 8px; display: flex; align-items: center; gap: 5px; }
+    .cover-play { position: absolute; z-index: 5; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .22); opacity: 0; transition: opacity .16s ease; pointer-events: none; }
+    .video-card:hover .cover-play { opacity: 1; }
+    .play-circle { display: grid; place-items: center; width: 38px; height: 38px; padding-left: 2px; border-radius: 50%; background: rgba(0, 0, 0, .68); box-shadow: 0 4px 16px rgba(0, 0, 0, .35); }
+    .card-body { padding: 10px 12px 11px; }
+    .card-title { overflow: hidden; color: var(--text); font-size: 14px; line-height: 21px; text-overflow: ellipsis; white-space: nowrap; }
+    .card-meta-row { display: flex; align-items: center; gap: 7px; margin-top: 4px; color: var(--muted); font-size: 11px; }
+    .card-meta { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .card-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+    .card-action {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      height: 24px;
+      padding: 0 5px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .card-action:hover { background: var(--panel-2); color: var(--text); }
+    .card-action.watch.active { background: rgba(124, 92, 255, .16); color: var(--accent-text); }
+    .card-action.like:hover { color: #ff9dad; }
+
+    .collection-card { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); cursor: pointer; }
+    .collection-card:hover { border-color: #464655; }
+    .collection-cover { aspect-ratio: 16 / 9; }
+    .collection-stack-edge { position: absolute; top: 0; right: 0; height: calc(100% - 12px); width: calc(100% - 24px); border-radius: 8px; background: #55555f; }
+    .collection-stack-edge.two { right: 12px; top: 12px; background: #3f3f49; }
+    .collection-front { position: absolute; left: 0; bottom: 0; top: 24px; width: calc(100% - 24px); overflow: hidden; border-radius: 6px; }
+    .collection-count-pill { position: absolute; z-index: 7; left: 8px; top: 7px; }
+    .collection-body { padding: 10px 12px 11px; }
+    .collection-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 21px; }
+    .collection-meta { margin-top: 4px; color: var(--muted); font-size: 11px; }
+
+    .empty-state { display: flex; min-height: 420px; flex-direction: column; align-items: center; justify-content: center; padding: 32px; text-align: center; }
+    .empty-icon { display: grid; place-items: center; width: 58px; height: 58px; margin-bottom: 14px; border: 1px solid rgba(179, 162, 255, .24); border-radius: 18px; background: rgba(124, 92, 255, .10); color: var(--accent-text); }
+    .empty-icon .icon { width: 26px; height: 26px; }
+    .empty-title { margin: 0; font-size: 17px; font-weight: 650; }
+    .empty-desc { max-width: 420px; margin: 6px 0 16px; color: var(--muted); font-size: 12px; line-height: 1.7; }
+    .primary-btn, .secondary-btn, .accent-soft-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .primary-btn { border: 0; background: var(--accent); color: white; }
+    .primary-btn:hover { background: var(--accent-hover); }
+    .secondary-btn { border: 1px solid var(--border); background: var(--panel-2); color: var(--text); }
+    .secondary-btn:hover { border-color: #4a4a59; }
+    .accent-soft-btn { border: 1px solid rgba(179, 162, 255, .34); background: var(--accent-bg); color: var(--accent-text); }
+    .accent-soft-btn:hover { border-color: rgba(179, 162, 255, .56); color: var(--text); }
+
+    .detail-view { height: 100%; overflow: auto; padding-right: 4px; }
+    .detail-header { padding: 2px 0 16px; border-bottom: 1px solid var(--border); }
+    .detail-badges { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+    .detail-badge-code { display: inline-flex; height: 22px; align-items: center; padding: 0 8px; border-radius: 6px; background: var(--panel-2); color: var(--muted); font-size: 11px; font-weight: 600; }
+    .detail-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+    .detail-title { margin: 0; font-size: 24px; line-height: 1.33; font-weight: 680; }
+    .detail-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+    .detail-meta { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+    .detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; padding-top: 16px; }
+    .detail-left { min-width: 0; }
+    .detail-cover { margin: 0; }
+    .detail-cover-frame { display: flex; justify-content: center; padding: 8px; border-radius: 12px; background: #121216; }
+    .detail-cover-media { width: min(100%, 650px); aspect-ratio: 16 / 9; border-radius: 8px; }
+    .detail-cover-media .poster-mark { font-size: 78px; }
+    .detail-cover figcaption { margin-top: 6px; text-align: center; color: var(--faint); font-size: 11px; }
+    .detail-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+    .fact-card { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+    .fact-card h4 { margin: 0 0 8px; color: var(--faint); font-size: 11px; }
+    .fact-body { color: var(--text); font-size: 12px; }
+    .tag-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: var(--panel-2); color: var(--muted); font-size: 11px; }
+    .detail-right { display: flex; flex-direction: column; gap: 12px; }
+    .status-line { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+    .status-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 4px rgba(122, 217, 162, .10); }
+    .status-copy { min-width: 0; flex: 1; }
+    .status-copy strong { display: block; font-size: 12px; }
+    .status-copy span { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
+    .info-card { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+    .info-card h4 { margin: 0 0 9px; color: var(--faint); font-size: 11px; }
+    .info-row { display: flex; gap: 10px; padding: 4px 0; font-size: 11px; }
+    .info-row dt { width: 72px; flex: 0 0 auto; color: var(--faint); }
+    .info-row dd { margin: 0; min-width: 0; flex: 1; overflow-wrap: anywhere; color: var(--text); }
+    .info-list { margin: 0; }
+    .queue-rule { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; }
+
+    .desktop-overlay { position: absolute; inset: 0; z-index: 60; pointer-events: none; }
+    .context-menu { position: absolute; z-index: 70; width: 224px; padding: 6px; border: 1px solid #40404d; border-radius: 10px; background: #222228; box-shadow: 0 18px 50px rgba(0, 0, 0, .5); pointer-events: auto; }
+    .context-item { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font-size: 12px; text-align: left; cursor: pointer; }
+    .context-item:hover { background: #303039; }
+    .context-item.accent { color: var(--accent-text); }
+    .context-item.danger { color: #ff8e87; }
+    .context-divider { height: 1px; margin: 5px 6px; background: var(--border); }
+
+    .collection-scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, .46); pointer-events: auto; }
+    .collection-panel { position: absolute; z-index: 75; left: 50%; top: 50%; width: 644px; max-height: 650px; transform: translate(-50%, -48%); overflow: hidden; border: 1px solid #41414e; border-radius: 13px; background: var(--panel); box-shadow: 0 24px 80px rgba(0, 0, 0, .56); pointer-events: auto; }
+    .collection-panel-head { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px 9px; }
+    .collection-panel-head h3 { margin: 0; font-size: 15px; }
+    .collection-panel-head p { margin: 2px 0 0; color: var(--muted); font-size: 11px; }
+    .collection-panel-head .icon-btn { width: 26px; height: 26px; margin-left: auto; }
+    .collection-members { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 10px 16px 16px; }
+    .collection-member { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: 9px; background: var(--card); cursor: pointer; }
+    .collection-member-cover { position: relative; aspect-ratio: 16 / 9; background: var(--media); }
+    .collection-member-body { display: flex; align-items: center; gap: 7px; padding: 8px 9px; }
+    .collection-member-title { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+    .collection-member .card-action { flex: 0 0 auto; }
+
+    .desktop-toast, .mobile-toast { position: absolute; z-index: 90; left: 50%; bottom: 22px; max-width: 520px; padding: 9px 13px; border: 1px solid #41414e; border-radius: 9px; background: #282830; color: var(--text); box-shadow: 0 12px 36px rgba(0, 0, 0, .42); font-size: 12px; opacity: 0; pointer-events: none; transform: translate(-50%, 10px); transition: opacity .2s ease, transform .2s ease; }
+    .desktop-toast.show, .mobile-toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+    .review-notes { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 12px; padding: 11px 14px; border: 1px solid var(--canvas-border); border-radius: 10px; background: rgba(27, 27, 34, .76); color: var(--muted); font-size: 11px; }
+    .review-notes b { color: var(--text); font-weight: 600; }
+
+    .phones-row { display: flex; align-items: flex-start; gap: 28px; justify-content: center; padding: 8px 0 4px; overflow-x: auto; }
+    .phone-column { flex: 0 0 auto; width: 422px; }
+    .phone-label { display: flex; align-items: center; gap: 7px; min-height: 32px; margin-bottom: 8px; color: var(--muted); font-size: 11px; }
+    .phone-label .num { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent-bg); color: var(--accent-text); font-weight: 700; }
+    .phone-label strong { color: var(--text); font-size: 12px; }
+    .phone-label .hint { margin-left: auto; color: var(--faint); }
+    .phone-frame { width: 422px; padding: 14px; border: 1px solid #454552; border-radius: 46px; background: linear-gradient(145deg, #292931, #0b0b0e 42%, #17171c); box-shadow: 0 28px 70px rgba(0, 0, 0, .5), 0 0 0 1px rgba(255, 255, 255, .025) inset; }
+    .phone-screen { position: relative; display: flex; flex-direction: column; width: 390px; height: 844px; overflow: hidden; border: 1px solid #09090c; border-radius: 32px; background: var(--bg); color: var(--text); }
+    .mobile-statusbar { display: flex; align-items: center; justify-content: space-between; height: 25px; flex: 0 0 auto; padding: 7px 19px 0; color: #f1f1f4; font-size: 10px; font-weight: 700; }
+    .mobile-status-icons { display: flex; align-items: center; gap: 4px; }
+    .signal-bars { display: flex; align-items: flex-end; gap: 1px; height: 9px; }
+    .signal-bars i { display: block; width: 2px; border-radius: 1px; background: currentColor; }
+    .battery { width: 17px; height: 9px; padding: 1px; border: 1px solid currentColor; border-radius: 2px; }
+    .battery::before { content: ""; display: block; width: 75%; height: 100%; border-radius: 1px; background: currentColor; }
+    .mobile-header { display: flex; align-items: center; gap: 9px; height: 55px; flex: 0 0 auto; padding: 0 13px; border-bottom: 1px solid var(--border); background: var(--panel); }
+    .mobile-icon-btn { display: inline-grid; place-items: center; width: 36px; height: 36px; flex: 0 0 auto; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+    .mobile-icon-btn:hover, .mobile-icon-btn:active { background: var(--panel-2); color: var(--text); }
+    .mobile-brand { flex: 0 0 auto; font-size: 14px; font-weight: 650; white-space: nowrap; }
+    .mobile-search { display: flex; align-items: center; gap: 6px; min-width: 0; height: 34px; flex: 1; margin-left: auto; padding: 0 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); color: var(--muted); }
+    .mobile-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font-size: 12px; }
+    .mobile-search input::placeholder { color: var(--muted); }
+    .mobile-content { position: relative; min-height: 0; flex: 1; overflow: hidden; }
+    .mobile-section-head { display: flex; align-items: flex-end; justify-content: space-between; padding: 12px 12px 2px; }
+    .mobile-section-head h2 { margin: 0; font-size: 18px; line-height: 1.25; }
+    .mobile-section-head p { margin: 3px 0 0; color: var(--muted); font-size: 10px; }
+    .mobile-count { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+    .mobile-toolbar { display: flex; align-items: center; gap: 7px; height: 48px; padding: 7px 12px 2px; }
+    .mobile-pill-btn { display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel-2); color: var(--muted); font-size: 11px; white-space: nowrap; cursor: pointer; }
+    .mobile-pill-btn.accent { border-color: rgba(124, 92, 255, .45); background: rgba(124, 92, 255, .13); color: var(--text); }
+    .mobile-view-toggle { display: inline-flex; gap: 2px; margin-left: auto; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); }
+    .mobile-view-toggle button { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
+    .mobile-view-toggle button.active { background: #3a3a45; color: var(--text); }
+    .mobile-scroll { height: calc(100% - 98px); overflow-y: auto; padding: 8px 12px 18px; scrollbar-width: none; }
+    .mobile-scroll::-webkit-scrollbar { display: none; }
+    .mobile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-content: start; }
+    .m-card { position: relative; overflow: hidden; border: 1px solid rgba(255, 255, 255, .07); border-radius: 9px; background: #101013; cursor: pointer; }
+    .m-cover { aspect-ratio: 16 / 11; }
+    .m-cover .poster-mark { font-size: 34px; }
+    .m-gradient { position: absolute; inset: 0; z-index: 2; background: linear-gradient(180deg, rgba(0, 0, 0, .08) 12%, transparent 38%, rgba(0, 0, 0, .88) 100%); pointer-events: none; }
+    .m-title { position: absolute; z-index: 5; left: 8px; right: 8px; bottom: 24px; display: -webkit-box; overflow: hidden; color: #fff; font-size: 12px; font-weight: 650; line-height: 1.3; text-shadow: 0 1px 8px rgba(0, 0, 0, .65); -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    .m-duration { position: absolute; z-index: 5; left: 8px; bottom: 7px; color: rgba(255, 255, 255, .86); font-size: 10px; font-variant-numeric: tabular-nums; text-shadow: 0 1px 5px #000; }
+    .m-rating { position: absolute; z-index: 5; left: 7px; top: 7px; display: inline-flex; align-items: center; gap: 3px; color: #f2c94c; font-size: 10px; font-weight: 700; text-shadow: 0 1px 6px #000; }
+    .m-watch-pill { position: absolute; z-index: 7; left: 7px; bottom: 7px; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border: 1px solid rgba(179, 162, 255, .34); border-radius: 999px; background: rgba(42, 38, 66, .92); color: var(--accent-text); font-size: 9px; font-weight: 650; backdrop-filter: blur(8px); }
+    .m-watch-pill + .m-duration { left: auto; right: 8px; }
+    .m-menu-btn { position: absolute; z-index: 9; right: 7px; top: 7px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .56); color: white; backdrop-filter: blur(8px); cursor: pointer; }
+    .m-status-badge { position: absolute; z-index: 6; left: 7px; top: 27px; height: 19px; }
+    .m-card-meta { display: flex; align-items: center; gap: 5px; padding: 7px 8px 8px; color: var(--muted); font-size: 10px; }
+    .m-card-meta span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .m-collection { position: relative; overflow: hidden; border-radius: 9px; cursor: pointer; }
+    .m-collection-stage { position: relative; width: 100%; aspect-ratio: 16 / 11; }
+    .m-stack-edge { position: absolute; right: 0; top: 0; width: calc(100% - 20px); height: calc(100% - 10px); border-radius: 8px; background: #55555f; }
+    .m-stack-edge.two { right: 10px; top: 10px; background: #3f3f49; }
+    .m-stack-front { position: absolute; left: 0; bottom: 0; top: 20px; width: calc(100% - 20px); overflow: hidden; border-radius: 6px; background: var(--media); }
+    .m-stack-front .poster-mark { font-size: 30px; }
+    .m-collection-count { position: absolute; z-index: 8; left: 7px; top: 7px; }
+    .m-collection .m-title { left: 7px; right: 7px; bottom: 8px; font-size: 11px; }
+    .m-collection-meta { padding: 7px 8px 8px; color: var(--muted); font-size: 10px; }
+
+    .mobile-detail { display: flex; height: 100%; flex-direction: column; }
+    .mobile-detail-head { display: flex; align-items: center; gap: 8px; height: 50px; flex: 0 0 auto; padding: 0 10px; border-bottom: 1px solid var(--border); background: var(--panel); }
+    .mobile-detail-head strong { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+    .mobile-detail-scroll { flex: 1; overflow-y: auto; padding: 12px 13px 24px; scrollbar-width: none; }
+    .mobile-detail-scroll::-webkit-scrollbar { display: none; }
+    .mobile-detail-cover { position: relative; width: 100%; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 9px; background: var(--media); }
+    .mobile-detail-cover .poster-mark { font-size: 48px; }
+    .mobile-detail-caption { margin-top: 6px; color: var(--faint); font-size: 9px; text-align: center; }
+    .mobile-action-row { display: flex; gap: 7px; margin-top: 12px; }
+    .mobile-action-row .primary-btn { height: 40px; flex: 1; }
+    .mobile-action-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); color: var(--text); font-size: 11px; font-weight: 600; cursor: pointer; }
+    .mobile-action-btn.active { border-color: rgba(179, 162, 255, .36); background: var(--accent-bg); color: var(--accent-text); }
+    .mobile-detail-media-note { margin: 9px 0 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
+    .mobile-detail-card { margin-top: 12px; padding: 11px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+    .mobile-detail-card h3 { margin: 0 0 7px; color: var(--faint); font-size: 10px; }
+    .mobile-detail-card p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.65; }
+    .mobile-detail-status { display: flex; align-items: center; gap: 9px; }
+    .mobile-info-row { display: flex; gap: 8px; padding: 4px 0; font-size: 11px; }
+    .mobile-info-row span:first-child { width: 61px; flex: 0 0 auto; color: var(--faint); }
+    .mobile-info-row span:last-child { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+    .mobile-empty { display: flex; height: calc(100% - 98px); flex-direction: column; align-items: center; justify-content: center; padding: 24px 38px; text-align: center; }
+    .mobile-empty .empty-icon { width: 62px; height: 62px; border-radius: 20px; }
+    .mobile-empty .empty-title { font-size: 16px; }
+    .mobile-empty .empty-desc { margin-bottom: 16px; font-size: 11px; }
+    .mobile-empty .primary-btn { height: 38px; padding: 0 16px; }
+
+    .mobile-overlay-scrim { position: absolute; inset: 0; z-index: 100; background: rgba(0, 0, 0, .58); }
+    .mobile-drawer { position: absolute; z-index: 110; inset: 0 auto 0 0; width: 292px; overflow: hidden; border-right: 1px solid var(--border); background: var(--panel); box-shadow: 18px 0 48px rgba(0, 0, 0, .46); }
+    .mobile-drawer-head { display: flex; align-items: center; gap: 10px; padding: 17px 14px 13px; border-bottom: 1px solid var(--border); }
+    .mobile-drawer-head .app-brand-mark { width: 35px; height: 35px; border-radius: 10px; }
+    .mobile-drawer-head strong { display: block; font-size: 14px; }
+    .mobile-drawer-head span { display: block; margin-top: 1px; color: var(--muted); font-size: 10px; }
+    .mobile-drawer-nav { padding: 7px 8px; }
+    .mobile-drawer-section { margin: 12px 8px 4px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .05em; }
+    .mobile-drawer-section:first-child { margin-top: 5px; }
+    .mobile-drawer-row { display: flex; align-items: center; gap: 9px; width: 100%; height: 40px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); text-align: left; cursor: pointer; }
+    .mobile-drawer-row:hover { background: var(--panel-2); color: var(--text); }
+    .mobile-drawer-row.active { background: var(--accent-bg); color: var(--text); }
+    .mobile-drawer-row.active .icon { color: var(--accent-text); }
+    .mobile-drawer-row .label { flex: 1; font-size: 13px; }
+    .mobile-drawer-row .count { color: var(--accent-text); font-size: 11px; }
+    .mobile-sheet { position: absolute; z-index: 120; right: 0; bottom: 0; left: 0; overflow: hidden; border-top: 1px solid #40404d; border-radius: 15px 15px 0 0; background: #222228; box-shadow: 0 -18px 48px rgba(0, 0, 0, .48); }
+    .mobile-sheet-grabber { width: 36px; height: 4px; margin: 8px auto 4px; border-radius: 999px; background: #565663; }
+    .mobile-sheet-head { padding: 7px 16px 8px; }
+    .mobile-sheet-head strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+    .mobile-sheet-head span { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; }
+    .mobile-sheet-list { padding: 4px 8px 16px; }
+    .mobile-sheet-item { display: flex; align-items: center; gap: 10px; width: 100%; height: 45px; padding: 0 11px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-size: 13px; text-align: left; cursor: pointer; }
+    .mobile-sheet-item:hover { background: #303039; }
+    .mobile-sheet-item.accent { color: var(--accent-text); }
+    .mobile-sheet-item.danger { color: #ff8e87; }
+    .mobile-sheet-divider { height: 1px; margin: 4px 10px; background: var(--border); }
+    .mobile-toast { bottom: 20px; width: max-content; max-width: 330px; text-align: center; font-size: 11px; }
+
+    .mobile-legend { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 18px; }
+    .legend-card { padding: 11px 12px; border: 1px solid var(--canvas-border); border-radius: 10px; background: rgba(27, 27, 34, .76); }
+    .legend-card b { display: block; margin-bottom: 3px; font-size: 11px; }
+    .legend-card span { color: var(--muted); font-size: 10px; line-height: 1.6; }
+
+    @media (max-width: 900px) {
+      .review-header { align-items: flex-start; flex-wrap: wrap; padding: 12px 16px; }
+      .review-subtitle { display: none; }
+      .review-nav { width: 100%; margin-left: 0; overflow-x: auto; }
+      .review-main { padding: 28px 14px 64px; }
+      .section-heading { align-items: flex-start; }
+      .preset-hint { display: none; }
+      .mobile-legend { grid-template-columns: 1fr 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.9 6.2 6.6.4-5 4.2 1.6 6.5-6.1-3.6-6.1 3.6 1.6-6.5-5-4.2 6.6-.4Z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="m12 3 1.2 3.8L17 8l-3.8 1.2L12 13l-1.2-3.8L7 8l3.8-1.2ZM19 14l.8 2.2L22 17l-2.2.8L19 20l-.8-2.2L16 17l2.2-.8ZM5 13l.8 2.2L8 16l-2.2.8L5 19l-.8-2.2L2 16l2.2-.8Z"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></symbol>
+    <symbol id="i-list-checks" viewBox="0 0 24 24"><path d="m3 7 1.5 1.5L7.5 5.5M3 13l1.5 1.5L7.5 11.5M11 7h10M11 13h10M11 19h10"/></symbol>
+    <symbol id="i-duplicate" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/></symbol>
+    <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4.5" rx="1.2"/><path d="M4.5 8.5V19A1.5 1.5 0 0 0 6 20.5h12a1.5 1.5 0 0 0 1.5-1.5V8.5M9.5 12.5h5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8Z"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7Z"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.8 20h18.4ZM12 9v4M12 17h.01"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4.1a1.5 1.5 0 0 1 1.2.6L11.4 8h8.1A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5Z"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></symbol>
+    <symbol id="i-hard-drive" viewBox="0 0 24 24"><path d="m5.5 5 3.5 7h6l3.5-7M3 12h18v7H3ZM7 16h.01M11 16h.01"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></symbol>
+  </svg>
+
+  <header class="review-header">
+    <div class="review-brand">
+      <span class="review-mark">M</span>
+      <div>
+        <div class="review-brand-main"><strong>稍后再看</strong><span class="review-tag">UI REVIEW</span></div>
+        <div class="review-subtitle">Muse Video · 功能边界已确认 · 本地交互预览</div>
+      </div>
+    </div>
+    <nav class="review-nav" aria-label="预览导航">
+      <button onclick="document.getElementById('desktopSection').scrollIntoView({behavior:'smooth'})">桌面 1440×900</button>
+      <button onclick="document.getElementById('mobileSection').scrollIntoView({behavior:'smooth'})">移动 390×844</button>
+      <button class="primary" id="resetReview">重置演示</button>
+    </nav>
+  </header>
+
+  <main class="review-main">
+    <section class="review-section" id="desktopSection">
+      <div class="section-heading">
+        <div>
+          <div class="section-kicker">01 · DESKTOP</div>
+          <h1 class="section-title">收藏库与独立稍后再看队列</h1>
+          <p class="section-description">侧栏、网格卡片、右键菜单、合集面板与详情页使用同一份状态。点击卡片上的时钟、右键任意影片，或切换侧栏查看全部收藏与稍后再看。</p>
+        </div>
+        <span class="size-pill">1440 × 900</span>
+      </div>
+
+      <div class="preset-row" aria-label="桌面状态预设">
+        <span class="preset-label">评审状态</span>
+        <button class="preset active" data-preset="default">稍后再看 · 有内容</button>
+        <button class="preset" data-preset="empty">空状态</button>
+        <button class="preset" data-preset="detail">详情页</button>
+        <button class="preset" data-preset="context">卡片右键菜单</button>
+        <span class="preset-separator"></span>
+        <span class="preset-hint">提示：加入/移出后条目会立即从当前队列更新</span>
+      </div>
+
+      <div class="desktop-stage" id="desktopStage">
+        <div class="desktop-app" id="desktopApp">
+          <header class="app-topbar">
+            <div class="app-brand"><span class="app-brand-mark">M</span><strong>Muse Video</strong></div>
+            <button class="top-icon-btn" disabled title="后退"><svg class="icon"><use href="#i-chevron-left"></use></svg></button>
+            <button class="top-icon-btn" disabled title="前进"><svg class="icon"><use href="#i-chevron-right"></use></svg></button>
+            <button class="top-add" data-action="demo-toast" data-message="这里仍是原有“添加视频”入口"><svg class="icon icon-sm"><use href="#i-plus"></use></svg>添加视频</button>
+            <div class="top-spacer"></div>
+            <span class="lan-chip"><span class="lan-dot"></span>局域网访问</span>
+            <button class="top-icon-btn" title="帮助"><span>?</span></button>
+            <button class="top-icon-btn" title="设置"><svg class="icon"><use href="#i-settings"></use></svg></button>
+          </header>
+          <div class="workspace-tabs" id="desktopTabs"></div>
+          <div class="app-body">
+            <aside class="app-sidebar" id="desktopSidebar"></aside>
+            <main class="app-main" id="desktopMain"></main>
+          </div>
+          <div class="desktop-overlay" id="desktopOverlay"></div>
+          <div class="desktop-toast" id="desktopToast" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+
+      <div class="review-notes">
+        <span><b>顺序</b> 固定按加入稍后再看的时间倒序</span>
+        <span><b>合集</b> 按集加入；两集以上仍折叠为合集卡</span>
+        <span><b>离线</b> 磁盘未接入/文件缺失仍保留并显示警告</span>
+        <span><b>播放</b> 不会自动移出稍后再看</span>
+      </div>
+    </section>
+
+    <section class="review-section" id="mobileSection">
+      <div class="section-heading">
+        <div>
+          <div class="section-kicker">02 · MOBILE</div>
+          <h1 class="section-title">移动端稍后再看：有内容、空状态与详情</h1>
+          <p class="section-description">第一台手机可交互：打开抽屉、卡片菜单和详情页，继续加入或移出。后两台固定展示空状态与详情行动作，方便评审静默状态。</p>
+        </div>
+        <span class="size-pill">390 × 844 · 3 块画板</span>
+      </div>
+
+      <div class="phones-row">
+        <div class="phone-column">
+          <div class="phone-label"><span class="num">1</span><strong>稍后再看 · 有内容</strong><span class="hint">可交互</span></div>
+          <div class="phone-frame"><div class="phone-screen" id="mobileInteractive"></div></div>
+        </div>
+        <div class="phone-column">
+          <div class="phone-label"><span class="num">2</span><strong>稍后再看 · 空状态</strong><span class="hint">静态画板</span></div>
+          <div class="phone-frame"><div class="phone-screen" id="mobileEmpty"></div></div>
+        </div>
+        <div class="phone-column">
+          <div class="phone-label"><span class="num">3</span><strong>详情页 · 已加入</strong><span class="hint">静态画板</span></div>
+          <div class="phone-frame"><div class="phone-screen" id="mobileDetailBoard"></div></div>
+        </div>
+      </div>
+
+      <div class="mobile-legend">
+        <div class="legend-card"><b>抽屉导航</b><span>“稍后再看”位于“全部收藏”之后，带实时数量。</span></div>
+        <div class="legend-card"><b>卡片状态</b><span>封面左上显示“稍后”徽标；右上菜单负责加入或移出。</span></div>
+        <div class="legend-card"><b>空状态</b><span>说明队列为空，并提供“去全部收藏”返回入口。</span></div>
+        <div class="legend-card"><b>详情页</b><span>播放、点赞、稍后再看并列，已加入状态使用紫色强调。</span></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const SEED = [
+      { id: 1, code: "MIDE-955", title: "雨停之后，她留在了旧公寓", fileName: "MIDE-955.mp4", duration: "02:18:41", resolution: "3840×2160", size: "4.31 GB", rating: 4.72, ratingCount: 1286, likeCount: 18, watchLater: true, addedOrder: 6, offline: false, actors: ["葵つかさ"], tags: ["剧情", "都市", "高清"], mark: "RAIN", caption: "AFTER THE RAIN", a: "#65519b", b: "#1b2d45", kind: "film" },
+      { id: 2, code: "SSIS-908", title: "海边的最后一班车（上）", fileName: "SSIS-908-1.mp4", duration: "01:54:12", resolution: "1920×1080", size: "3.12 GB", rating: 4.61, ratingCount: 936, likeCount: 11, watchLater: true, addedOrder: 5, offline: false, actors: ["三上悠亜"], tags: ["剧情", "海边"], mark: "COAST", caption: "LAST TRAIN · PART I", a: "#8e425e", b: "#2b1a3b", kind: "film", collectionCode: "SSIS-908", collectionPart: "1" },
+      { id: 3, code: "SSIS-908", title: "海边的最后一班车（下）", fileName: "SSIS-908-2.mp4", duration: "01:57:35", resolution: "1920×1080", size: "3.20 GB", rating: 4.61, ratingCount: 936, likeCount: 9, watchLater: true, addedOrder: 4, offline: false, actors: ["三上悠亜"], tags: ["剧情", "海边"], mark: "COAST", caption: "LAST TRAIN · PART II", a: "#8e425e", b: "#2b1a3b", kind: "film", collectionCode: "SSIS-908", collectionPart: "2" },
+      { id: 4, code: "IPZZ-214", title: "深夜便利店", fileName: "IPZZ-214.mp4", duration: "02:06:08", resolution: "3840×2160", size: "5.64 GB", rating: 4.48, ratingCount: 721, likeCount: 7, watchLater: true, addedOrder: 3, offline: false, actors: ["相沢みなみ"], tags: ["日常", "夜景"], mark: "24H", caption: "OPEN ALL NIGHT", a: "#326875", b: "#172631", kind: "film" },
+      { id: 5, code: "FSDSS-511", title: "天台的风", fileName: "FSDSS-511.mp4", duration: "01:43:22", resolution: "1920×1080", size: "2.78 GB", rating: 4.38, ratingCount: 519, likeCount: 5, watchLater: true, addedOrder: 2, offline: false, actors: ["天使もえ"], tags: ["都市", "黄昏"], mark: "WIND", caption: "ROOFTOP BREEZE", a: "#a46742", b: "#33233b", kind: "film" },
+      { id: 6, code: "ABW-376", title: "海边酒店", fileName: "ABW-376.mp4", duration: "02:11:05", resolution: "1920×1080", size: "3.86 GB", rating: 4.26, ratingCount: 408, likeCount: 3, watchLater: true, addedOrder: 1, offline: true, actors: ["希島あいり"], tags: ["旅行", "海边"], mark: "HOTEL", caption: "SEASIDE", a: "#456b94", b: "#20243c", kind: "film" },
+      { id: 7, code: "PRED-612", title: "雪夜列车", fileName: "PRED-612.mp4", duration: "01:49:37", resolution: "1920×1080", size: "2.95 GB", rating: 4.19, ratingCount: 286, likeCount: 2, watchLater: false, addedOrder: 0, offline: false, actors: ["山岸逢花"], tags: ["冬季", "列车"], mark: "SNOW", caption: "NIGHT LINE", a: "#50607f", b: "#1d2537", kind: "film" },
+      { id: 8, code: "START-220", title: "七月回信", fileName: "START-220.mp4", duration: "02:02:18", resolution: "3840×2160", size: "4.76 GB", rating: 4.52, ratingCount: 633, likeCount: 12, watchLater: false, addedOrder: 0, offline: false, actors: ["神宮寺ナオ"], tags: ["剧情", "书信"], mark: "JULY", caption: "LETTER TO JULY", a: "#7b4d8e", b: "#273050", kind: "film" }
+    ];
+
+    const cloneSeed = () => SEED.map((video) => ({ ...video, actors: [...video.actors], tags: [...video.tags] }));
+    const ico = (name, cls = "icon") => `<svg class="${cls}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+    const displayName = (video) => `【${video.code}】${video.title}`;
+    const byId = (videos, id) => videos.find((video) => video.id === id);
+    const watchLaterCount = (videos) => videos.filter((video) => video.watchLater).length;
+
+    let desktop = {
+      videos: cloneSeed(),
+      mode: "watchLater",
+      selectedId: null,
+      collectionCode: null,
+      context: null,
+      toast: "",
+      view: "grid"
+    };
+    let mobile = {
+      videos: cloneSeed(),
+      scope: "watchLater",
+      selectedId: null,
+      menuId: null,
+      drawerOpen: false,
+      toast: "",
+      view: "grid"
+    };
+    let desktopToastTimer = 0;
+    let mobileToastTimer = 0;
+
+    function coverHTML(video, cls = "cover-art") {
+      return `
+        <div class="${cls}" style="--a:${video.a};--b:${video.b}">
+          <span class="poster-line"></span>
+          <span class="poster-mark">${video.mark}</span>
+          <span class="poster-caption">${video.caption}</span>
+        </div>`;
+    }
+
+    function groupedItems(videos, mode) {
+      const visible = mode === "watchLater" ? videos.filter((video) => video.watchLater) : [...videos];
+      if (mode === "watchLater") visible.sort((a, b) => b.addedOrder - a.addedOrder);
+      else visible.sort((a, b) => a.id - b.id);
+      const buckets = new Map();
+      const order = [];
+      for (const video of visible) {
+        if (!video.collectionCode) {
+          order.push({ kind: "video", key: `video:${video.id}`, video });
+          continue;
+        }
+        if (!buckets.has(video.collectionCode)) {
+          const bucket = { kind: "collection", key: `collection:${video.collectionCode}`, code: video.collectionCode, members: [] };
+          buckets.set(video.collectionCode, bucket);
+          order.push(bucket);
+        }
+        buckets.get(video.collectionCode).members.push(video);
+      }
+      return order.map((item) => {
+        if (item.kind !== "collection") return item;
+        item.members.sort((a, b) => Number(a.collectionPart) - Number(b.collectionPart));
+        return item.members.length > 1 ? item : { kind: "video", key: `video:${item.members[0].id}`, video: item.members[0] };
+      });
+    }
+
+    function renderDesktopTabs() {
+      const selected = desktop.selectedId ? byId(desktop.videos, desktop.selectedId) : null;
+      return `
+        <button class="workspace-tab ${!selected ? "active" : ""}" data-action="home-tab">${ico("star", "icon icon-sm")}<span>影片库</span></button>
+        ${selected ? `<button class="workspace-tab active" data-action="detail-tab">${ico("play", "icon icon-sm")}<span>${displayName(selected)}</span><span class="tab-close" data-action="close-tab">${ico("x", "icon icon-sm")}</span></button>` : ""}`;
+    }
+
+    function sideRow({ action, icon, label, count, active }) {
+      return `<button class="side-row ${active ? "active" : ""}" data-action="${action}">${ico(icon)}<span class="side-label">${label}</span>${count == null ? "" : `<span class="side-count">${count}</span>`}</button>`;
+    }
+
+    function renderDesktopSidebar() {
+      const mode = desktop.mode;
+      return `
+        <div class="side-section">浏览</div>
+        ${sideRow({ action: "side-all", icon: "star", label: "全部收藏", count: desktop.videos.length, active: mode === "all" && !desktop.selectedId })}
+        ${sideRow({ action: "side-watch", icon: "clock", label: "稍后再看", count: watchLaterCount(desktop.videos), active: mode === "watchLater" && !desktop.selectedId })}
+        ${sideRow({ action: "side-static", icon: "sparkles", label: "精彩时刻", active: false })}
+        ${sideRow({ action: "side-static", icon: "history", label: "最近播放", active: false })}
+        ${sideRow({ action: "side-static", icon: "users", label: "演员", count: 8, active: false })}
+        <div class="side-section">工具</div>
+        ${sideRow({ action: "side-static", icon: "list-checks", label: "任务", active: false })}
+        ${sideRow({ action: "side-static", icon: "duplicate", label: "查重", active: false })}
+        ${sideRow({ action: "side-static", icon: "archive", label: "归档与回收站", active: false })}
+        <div class="side-foot">${ico("hard-drive", "icon icon-sm")}<span>${desktop.videos.length} 部已入库</span></div>`;
+    }
+
+    function videoCardHTML(video) {
+      const badge = video.watchLater ? `<span class="badge watch">${ico("clock", "icon icon-sm")}稍后再看</span>` : "";
+      const status = video.offline ? `<span class="badge error">磁盘未接入</span>` : "";
+      return `
+        <article class="video-card" data-video-id="${video.id}" title="单击查看详情，双击播放，右键打开菜单">
+          <div class="card-cover">
+            ${coverHTML(video)}
+            <span class="cover-shade"></span>
+            <div class="cover-top-left">
+              <span class="badge rating">★ ${video.rating.toFixed(2)}</span>
+              ${status}
+            </div>
+            <div class="cover-top-right">${badge}</div>
+            <div class="cover-bottom"><span class="badge dark">${video.duration}</span></div>
+            <div class="cover-play"><span class="play-circle">${ico("play", "icon")}</span></div>
+          </div>
+          <div class="card-body">
+            <div class="card-title">${displayName(video)}</div>
+            <div class="card-meta-row">
+              <span class="card-meta">${video.offline ? "找不到磁盘" : `${video.resolution} · ${video.size}`}</span>
+              <div class="card-actions">
+                <button class="card-action watch ${video.watchLater ? "active" : ""}" data-action="toggle-watch" data-video-id="${video.id}" title="${video.watchLater ? "移出稍后再看" : "加入稍后再看"}">
+                  ${ico("clock", "icon icon-sm")}<span>${video.watchLater ? "已加入" : "稍后"}</span>
+                </button>
+                <button class="card-action like" data-action="like" data-video-id="${video.id}" title="点赞">${ico("heart", "icon icon-sm")}<span>${video.likeCount}</span></button>
+              </div>
+            </div>
+          </div>
+        </article>`;
+    }
+
+    function collectionCardHTML(item) {
+      const first = item.members[0];
+      const activeCount = item.members.filter((video) => video.watchLater).length;
+      return `
+        <article class="collection-card" data-action="open-collection" data-collection-code="${item.code}" title="打开合集，逐集管理">
+          <div class="collection-cover">
+            <span class="collection-stack-edge"></span><span class="collection-stack-edge two"></span>
+            <div class="collection-front">${coverHTML(first)}<span class="cover-shade"></span></div>
+            <span class="collection-count-pill"><span class="badge" style="background:var(--accent);border-color:var(--accent)">合集 · ${item.members.length} 集</span></span>
+            ${activeCount > 0 ? `<span class="cover-top-right"><span class="badge watch">${ico("clock", "icon icon-sm")}${activeCount} 集已加入</span></span>` : ""}
+          </div>
+          <div class="collection-body">
+            <div class="collection-title">${displayName(first).replace("（上）", "").replace("（下）", "")}</div>
+            <div class="collection-meta">${item.members.length} 集 · 03:51:47 · 6.32 GB</div>
+          </div>
+        </article>`;
+    }
+
+    function renderDesktopToolbar(count) {
+      const title = desktop.mode === "watchLater" ? "稍后再看" : "全部收藏";
+      const subtitle = desktop.mode === "watchLater" ? `${count} 个视频 · 按加入时间倒序` : `${count} 个视频`;
+      const extra = desktop.mode === "watchLater"
+        ? `<span class="queue-rule">${ico("clock", "icon icon-sm")}固定队列顺序</span>`
+        : `<button class="toolbar-btn" data-action="demo-toast" data-message="排序菜单沿用收藏库现有交互">排序：添加时间 ↓</button><button class="toolbar-btn draw" data-action="demo-toast" data-message="从当前列表随机抽一部">${ico("shuffle", "icon icon-sm")}抽一部</button>`;
+      return `
+        <div class="library-toolbar">
+          <div class="toolbar-title-wrap"><h2 class="toolbar-title">${title}</h2><div class="toolbar-count">${subtitle}</div></div>
+          <div class="toolbar-spacer"></div>
+          <label class="search-box">${ico("search", "icon icon-sm")}<input aria-label="搜索" placeholder="${desktop.mode === "watchLater" ? "搜索稍后再看" : "搜索收藏库"}"></label>
+          ${extra}
+          <button class="toolbar-btn" data-action="demo-toast" data-message="打开标签、演员与硬盘筛选">${ico("filter", "icon icon-sm")}筛选</button>
+          <div class="view-toggle" aria-label="视图切换"><button class="${desktop.view === "grid" ? "active" : ""}" data-action="desktop-view" data-view="grid" title="网格">${ico("grid", "icon icon-sm")}</button><button class="${desktop.view === "list" ? "active" : ""}" data-action="desktop-view" data-view="list" title="列表">${ico("list", "icon icon-sm")}</button></div>
+        </div>`;
+    }
+
+    function renderDesktopGrid() {
+      const items = groupedItems(desktop.videos, desktop.mode);
+      if (items.length === 0) {
+        return `
+          <div class="library-scroll">
+            <div class="empty-state">
+              <div class="empty-icon">${ico("clock")}</div>
+              <h3 class="empty-title">还没有稍后再看的影片</h3>
+              <p class="empty-desc">在收藏库的卡片、详情页或右键菜单中加入稍后再看；队列为空时，这里会安静地等你回来。</p>
+              <button class="primary-btn" data-action="side-all">去全部收藏</button>
+            </div>
+          </div>`;
+      }
+      const grid = items.map((item) => item.kind === "collection" ? collectionCardHTML(item) : videoCardHTML(item.video)).join("");
+      return `${renderDesktopToolbar(items.reduce((sum, item) => sum + (item.kind === "collection" ? item.members.length : 1), 0))}<div class="library-scroll"><div class="video-grid">${grid}</div></div>`;
+    }
+
+    function renderDesktopDetail(video) {
+      const status = video.offline ? "磁盘未接入，插回原硬盘后可继续播放" : "已刮削 · JavBus · 2026-12-18 21:14";
+      const watchButton = `<button class="${video.watchLater ? "accent-soft-btn" : "secondary-btn"}" data-action="detail-toggle-watch" data-video-id="${video.id}">${ico("clock", "icon icon-sm")}${video.watchLater ? "已加入稍后再看" : "稍后再看"}</button>`;
+      return `
+        <div class="detail-view">
+          <header class="detail-header">
+            <div class="detail-badges"><span class="detail-badge-code">${video.code}</span><span class="badge" style="height:22px;background:#3c315e;color:#d8ceff">高分收藏</span>${video.offline ? `<span class="badge error" style="height:22px">磁盘未接入</span>` : ""}</div>
+            <div class="detail-title-row">
+              <h2 class="detail-title">${displayName(video)}</h2>
+              <div class="detail-actions">
+                <button class="primary-btn" data-action="demo-toast" data-message="调用系统默认播放器播放">${ico("play", "icon icon-sm")}播放</button>
+                ${watchButton}
+                <button class="secondary-btn" data-action="demo-toast" data-message="重新刮削沿用现有流程">重新刮削</button>
+                <button class="secondary-btn" data-action="demo-toast" data-message="更多操作保留：编辑、定位、复制、移入回收站"><svg class="icon"><use href="#i-more"></use></svg></button>
+              </div>
+            </div>
+            <p class="detail-meta">2026-12-18 · ${video.duration} · 制作商 IDEA POCKET · ${video.resolution} · ${video.size}</p>
+          </header>
+          <div class="detail-grid">
+            <div class="detail-left">
+              <figure class="detail-cover">
+                <div class="detail-cover-frame"><div class="detail-cover-media">${coverHTML(video)}<span class="cover-shade"></span></div></div>
+                <figcaption>当前封面：JavBus 刮削 · 点击封面查看大图</figcaption>
+              </figure>
+              <div class="detail-facts">
+                <section class="fact-card"><h4>演员 · ${video.actors.length}</h4><div class="tag-row">${video.actors.map((actor) => `<span class="tag">${actor}</span>`).join("")}</div></section>
+                <section class="fact-card"><h4>标签 · ${video.tags.length}</h4><div class="tag-row">${video.tags.map((tag) => `<span class="tag">${tag}</span>`).join("")}</div></section>
+              </div>
+            </div>
+            <aside class="detail-right">
+              <div class="status-line"><span class="status-dot"></span><div class="status-copy"><strong>${status}</strong><span>${video.offline ? "记录与稍后再看状态会继续保留" : "元数据与封面已完整"}</span></div></div>
+              <section class="info-card"><h4>文件信息</h4><dl class="info-list"><div class="info-row"><dt>文件名</dt><dd>${video.fileName}</dd></div><div class="info-row"><dt>大小</dt><dd>${video.size}</dd></div><div class="info-row"><dt>时长</dt><dd>${video.duration}</dd></div><div class="info-row"><dt>分辨率</dt><dd>${video.resolution}</dd></div><div class="info-row"><dt>最近播放</dt><dd>${video.id === 1 ? "2026-12-23 22:41" : "从未播放"}</dd></div><div class="info-row"><dt>稍后再看</dt><dd>${video.watchLater ? "已加入" : "未加入"}</dd></div></dl></section>
+              <section class="info-card"><h4>队列规则</h4><p style="margin:0;color:var(--muted);font-size:11px;line-height:1.7">稍后再看只记录用户主动选择的影片，不保存播放进度，也不会在播放后自动移除。移入回收站后隐藏，恢复收藏时状态仍在。</p></section>
+            </aside>
+          </div>
+        </div>`;
+    }
+
+    function renderDesktopMain() {
+      if (desktop.selectedId) {
+        const video = byId(desktop.videos, desktop.selectedId);
+        if (video) return renderDesktopDetail(video);
+        desktop.selectedId = null;
+      }
+      return renderDesktopGrid();
+    }
+
+    function renderDesktopOverlay() {
+      const overlay = document.getElementById("desktopOverlay");
+      let html = "";
+      if (desktop.collectionCode) {
+        const members = desktop.videos.filter((video) => video.collectionCode === desktop.collectionCode && (desktop.mode !== "watchLater" || video.watchLater)).sort((a, b) => Number(a.collectionPart) - Number(b.collectionPart));
+        const totalDuration = "03:51:47";
+        html += `<div class="collection-scrim" data-action="close-collection"></div><div class="collection-panel" role="dialog" aria-label="合集 ${desktop.collectionCode}"><div class="collection-panel-head"><div><h3>合集 · ${desktop.collectionCode}</h3><p>${members.length} 集 · ${totalDuration} · 6.32 GB</p></div><button class="icon-btn" data-action="close-collection" aria-label="收起合集">${ico("x")}</button></div><div class="collection-members">${members.map((video) => `<article class="collection-member" data-action="collection-member-detail" data-video-id="${video.id}"><div class="collection-member-cover">${coverHTML(video)}<span class="cover-shade"></span><span class="badge dark" style="position:absolute;right:7px;bottom:7px;z-index:5">${video.duration}</span><span class="badge" style="position:absolute;left:7px;top:7px;z-index:5">第 ${video.collectionPart} 集</span></div><div class="collection-member-body"><span class="collection-member-title">第 ${video.collectionPart} 集 · ${video.title.replace(/（[上下]）$/, "")}</span><button class="card-action watch ${video.watchLater ? "active" : ""}" data-action="toggle-watch" data-video-id="${video.id}" title="${video.watchLater ? "移出稍后再看" : "加入稍后再看"}">${ico("clock", "icon icon-sm")}</button></div></article>`).join("")}</div></div>`;
+      }
+      if (desktop.context) {
+        const video = byId(desktop.videos, desktop.context.videoId);
+        if (video) {
+          const x = Math.min(desktop.context.x, 1440 - 236);
+          const y = Math.min(desktop.context.y, 900 - 330);
+          html += `<div class="context-menu" style="left:${x}px;top:${y}px" data-action="context-menu"><button class="context-item" data-action="context-open" data-video-id="${video.id}">${ico("play", "icon icon-sm")}打开</button><button class="context-item" data-action="context-detail" data-video-id="${video.id}">${ico("star", "icon icon-sm")}查看详情…</button><button class="context-item accent" data-action="toggle-watch" data-video-id="${video.id}">${ico("clock", "icon icon-sm")}${video.watchLater ? "移出稍后再看" : "加入稍后再看"}</button><div class="context-divider"></div><button class="context-item" data-action="demo-toast" data-message="在文件管理器中定位">${ico("folder", "icon icon-sm")}打开所在文件夹</button><button class="context-item" data-action="demo-toast" data-message="已复制番号 ${video.code}">复制番号</button><button class="context-item" data-action="demo-toast" data-message="编辑信息沿用现有弹窗"><svg class="icon icon-sm"><use href="#i-edit"></use></svg>编辑信息…</button><div class="context-divider"></div><button class="context-item danger" data-action="demo-toast" data-message="“移入回收站”沿用现有确认流程"><svg class="icon icon-sm"><use href="#i-archive"></use></svg>移入回收站</button></div>`;
+        }
+      }
+      overlay.innerHTML = html;
+    }
+
+    function renderDesktop() {
+      document.getElementById("desktopTabs").innerHTML = renderDesktopTabs();
+      document.getElementById("desktopSidebar").innerHTML = renderDesktopSidebar();
+      document.getElementById("desktopMain").innerHTML = renderDesktopMain();
+      renderDesktopOverlay();
+    }
+
+    function setDesktopToast(message) {
+      desktop.toast = message;
+      const el = document.getElementById("desktopToast");
+      el.textContent = message;
+      el.classList.add("show");
+      window.clearTimeout(desktopToastTimer);
+      desktopToastTimer = window.setTimeout(() => el.classList.remove("show"), 2400);
+    }
+
+    function toggleWatch(videos, id) {
+      const video = byId(videos, id);
+      if (!video) return null;
+      video.watchLater = !video.watchLater;
+      return video;
+    }
+
+    function handleDesktopAction(action, target, event) {
+      const videoId = Number(target.dataset.videoId || 0);
+      if (action === "side-watch") {
+        desktop.mode = "watchLater"; desktop.selectedId = null; desktop.collectionCode = null; desktop.context = null; renderDesktop(); return;
+      }
+      if (action === "side-all") {
+        desktop.mode = "all"; desktop.selectedId = null; desktop.collectionCode = null; desktop.context = null; renderDesktop(); return;
+      }
+      if (action === "side-static") {
+        setDesktopToast("本预览聚焦稍后再看，其他栏目保持现有实现"); return;
+      }
+      if (action === "home-tab" || action === "close-tab") {
+        desktop.selectedId = null; desktop.collectionCode = null; desktop.context = null; renderDesktop(); return;
+      }
+      if (action === "desktop-view") {
+        desktop.view = target.dataset.view; setDesktopToast(`已切换为${desktop.view === "grid" ? "网格" : "列表"}视图（本预览沿用网格展示）`); renderDesktop(); return;
+      }
+      if (action === "toggle-watch") {
+        const video = toggleWatch(desktop.videos, videoId);
+        desktop.context = null;
+        if (desktop.collectionCode) {
+          const count = desktop.videos.filter((v) => v.collectionCode === desktop.collectionCode && (desktop.mode !== "watchLater" || v.watchLater)).length;
+          if (count < 2) desktop.collectionCode = null;
+        }
+        renderDesktop();
+        if (video) setDesktopToast(video.watchLater ? `已将“${displayName(video)}”加入稍后再看` : `已将“${displayName(video)}”移出稍后再看`);
+        return;
+      }
+      if (action === "detail-toggle-watch") {
+        const video = toggleWatch(desktop.videos, videoId);
+        renderDesktop();
+        if (video) setDesktopToast(video.watchLater ? "已加入稍后再看" : "已移出稍后再看");
+        return;
+      }
+      if (action === "like") {
+        const video = byId(desktop.videos, videoId);
+        if (video) { video.likeCount += 1; renderDesktop(); setDesktopToast(`已点赞“${displayName(video)}” ♥ ${video.likeCount}`); }
+        return;
+      }
+      if (action === "open-collection") {
+        desktop.collectionCode = target.dataset.collectionCode; desktop.context = null; renderDesktopOverlay(); return;
+      }
+      if (action === "close-collection") {
+        desktop.collectionCode = null; renderDesktopOverlay(); return;
+      }
+      if (action === "collection-member-detail") {
+        desktop.collectionCode = null; desktop.selectedId = videoId; renderDesktop(); return;
+      }
+      if (action === "context-open") {
+        desktop.context = null; setDesktopToast("调用系统默认播放器播放"); renderDesktopOverlay(); return;
+      }
+      if (action === "context-detail") {
+        desktop.context = null; desktop.selectedId = videoId; renderDesktop(); return;
+      }
+      if (action === "demo-toast") {
+        desktop.context = null; renderDesktopOverlay(); setDesktopToast(target.dataset.message || "此入口沿用现有交互"); return;
+      }
+      if (target.closest(".video-card") && !target.closest("button")) {
+        desktop.selectedId = videoId; desktop.collectionCode = null; desktop.context = null; renderDesktop();
+      }
+    }
+
+    document.getElementById("desktopApp").addEventListener("click", (event) => {
+      const actionTarget = event.target.closest("[data-action]");
+      if (desktop.context && !event.target.closest(".context-menu")) {
+        desktop.context = null;
+        renderDesktopOverlay();
+        if (!actionTarget) return;
+      }
+      if (actionTarget && actionTarget.dataset.action !== "context-menu") {
+        event.stopPropagation();
+        handleDesktopAction(actionTarget.dataset.action, actionTarget, event);
+        return;
+      }
+      const card = event.target.closest(".video-card");
+      if (card && !event.target.closest("button")) {
+        desktop.selectedId = Number(card.dataset.videoId); desktop.context = null; desktop.collectionCode = null; renderDesktop();
+      }
+    });
+
+    document.getElementById("desktopApp").addEventListener("contextmenu", (event) => {
+      const card = event.target.closest(".video-card");
+      if (!card) return;
+      event.preventDefault();
+      const appRect = document.getElementById("desktopApp").getBoundingClientRect();
+      const scale = appRect.width / 1440;
+      desktop.context = {
+        videoId: Number(card.dataset.videoId),
+        x: (event.clientX - appRect.left) / scale,
+        y: (event.clientY - appRect.top) / scale
+      };
+      renderDesktopOverlay();
+    });
+
+    document.getElementById("desktopApp").addEventListener("dblclick", (event) => {
+      const card = event.target.closest(".video-card");
+      if (!card || event.target.closest("button")) return;
+      const video = byId(desktop.videos, Number(card.dataset.videoId));
+      setDesktopToast(video ? `播放“${displayName(video)}”；不会自动移出稍后再看` : "播放影片");
+    });
+
+    function fitDesktopStage() {
+      const stage = document.getElementById("desktopStage");
+      const app = document.getElementById("desktopApp");
+      const scale = stage.clientWidth / 1440;
+      app.style.transform = `scale(${scale})`;
+      stage.style.height = `${900 * scale}px`;
+    }
+    new ResizeObserver(fitDesktopStage).observe(document.getElementById("desktopStage"));
+    fitDesktopStage();
+
+    document.querySelectorAll(".preset").forEach((button) => {
+      button.addEventListener("click", () => {
+        document.querySelectorAll(".preset").forEach((item) => item.classList.toggle("active", item === button));
+        desktop.videos = cloneSeed();
+        desktop.mode = "watchLater"; desktop.selectedId = null; desktop.collectionCode = null; desktop.context = null; desktop.view = "grid";
+        if (button.dataset.preset === "empty") desktop.videos.forEach((video) => { video.watchLater = false; });
+        if (button.dataset.preset === "detail") desktop.selectedId = 1;
+        if (button.dataset.preset === "context") desktop.context = { videoId: 1, x: 500, y: 250 };
+        renderDesktop();
+        setDesktopToast(button.dataset.preset === "empty" ? "预览状态：稍后再看为空" : button.dataset.preset === "detail" ? "预览状态：详情页与加入动作" : button.dataset.preset === "context" ? "预览状态：影片卡片右键菜单" : "预览已重置");
+      });
+    });
+
+    function statusBarHTML() {
+      return `<div class="mobile-statusbar"><span>22:48</span><div class="mobile-status-icons"><span class="signal-bars"><i style="height:3px"></i><i style="height:5px"></i><i style="height:7px"></i><i style="height:9px"></i></span><span class="battery"></span></div></div>`;
+    }
+
+    function mobileHeaderHTML(scope) {
+      return `
+        <header class="mobile-header">
+          <button class="mobile-icon-btn" data-action="mobile-drawer-open" aria-label="打开导航">${ico("menu", "icon icon-lg")}</button>
+          <span class="mobile-brand">Muse Video</span>
+          <label class="mobile-search">${ico("search", "icon icon-sm")}<input aria-label="搜索" placeholder="${scope === "watchLater" ? "搜索稍后再看" : "搜索"}"></label>
+        </header>`;
+    }
+
+    function mobileToolbarHTML(count) {
+      return `
+        <div class="mobile-section-head"><div><h2>${mobile.scope === "watchLater" ? "稍后再看" : "全部收藏"}</h2><p>${mobile.scope === "watchLater" ? "最新加入在前" : "按添加时间排序"}</p></div><span class="mobile-count">${count} 部</span></div>
+        <div class="mobile-toolbar">
+          <button class="mobile-pill-btn">${ico("filter", "icon icon-sm")}筛选</button>
+          <div class="mobile-view-toggle"><button class="${mobile.view === "grid" ? "active" : ""}" data-action="mobile-view" data-view="grid">${ico("grid", "icon icon-sm")}</button><button class="${mobile.view === "list" ? "active" : ""}" data-action="mobile-view" data-view="list">${ico("list", "icon icon-sm")}</button></div>
+        </div>`;
+    }
+
+    function mobileCardHTML(video) {
+      const status = video.offline ? `<span class="badge error m-status-badge">磁盘未接入</span>` : "";
+      return `
+        <article class="m-card" data-action="mobile-open-detail" data-video-id="${video.id}">
+          <div class="m-cover">
+            ${coverHTML(video)}
+            <span class="m-gradient"></span>
+            <span class="m-rating">★ ${video.rating.toFixed(2)}</span>
+            ${video.watchLater ? `<span class="m-watch-pill">${ico("clock", "icon icon-sm")}稍后</span>` : ""}
+            <button class="m-menu-btn" data-action="mobile-open-menu" data-video-id="${video.id}" aria-label="更多操作"><svg class="icon"><use href="#i-more"></use></svg></button>
+            ${status}
+            <div class="m-title">${displayName(video)}</div>
+            <span class="m-duration">${video.duration}</span>
+          </div>
+          <div class="m-card-meta"><span>${video.actors[0]} · ${video.size}</span></div>
+        </article>`;
+    }
+
+    function mobileCollectionHTML(item) {
+      const first = item.members[0];
+      return `
+        <article class="m-collection" data-action="mobile-collection" data-collection-code="${item.code}">
+          <div class="m-collection-stage">
+            <span class="m-stack-edge"></span><span class="m-stack-edge two"></span>
+            <div class="m-stack-front">${coverHTML(first)}<span class="m-gradient"></span></div>
+            <span class="m-collection-count"><span class="badge" style="background:var(--accent)">合集 · ${item.members.length} 集</span></span>
+            <div class="m-title">${displayName(first).replace("（上）", "")}</div>
+          </div>
+          <div class="m-collection-meta">${item.members.length} 集 · 03:51:47</div>
+        </article>`;
+    }
+
+    function renderMobileGrid() {
+      const items = groupedItems(mobile.videos, mobile.scope);
+      const count = items.reduce((sum, item) => sum + (item.kind === "collection" ? item.members.length : 1), 0);
+      let body;
+      if (items.length === 0) {
+        body = `<div class="mobile-empty"><div class="empty-icon">${ico("clock")}</div><h3 class="empty-title">还没有稍后再看的影片</h3><p class="empty-desc">在收藏库卡片右上角打开菜单，把想留到之后看的影片加入这里。</p><button class="primary-btn" data-action="mobile-scope" data-scope="all">去全部收藏</button></div>`;
+      } else {
+        body = `<div class="mobile-scroll"><div class="mobile-grid">${items.map((item) => item.kind === "collection" ? mobileCollectionHTML(item) : mobileCardHTML(item.video)).join("")}</div></div>`;
+      }
+      return `${mobileHeaderHTML(mobile.scope)}<div class="mobile-content">${body === "" ? "" : mobileToolbarHTML(count) + body}</div>`;
+    }
+
+    function mobileDetailHTML(video, interactive = true) {
+      const toggleAction = interactive ? "mobile-detail-toggle" : "";
+      return `
+        ${statusBarHTML()}
+        <div class="mobile-detail">
+          <div class="mobile-detail-head">
+            <button class="mobile-icon-btn" ${interactive ? 'data-action="mobile-back"' : ""} aria-label="返回">${ico("chevron-left", "icon icon-lg")}</button>
+            <strong>${displayName(video)}</strong>
+            <button class="mobile-icon-btn" aria-label="编辑信息"><svg class="icon"><use href="#i-edit"></use></svg></button>
+          </div>
+          <div class="mobile-detail-scroll">
+            <div class="mobile-detail-cover">${coverHTML(video)}<span class="cover-shade"></span><span class="m-rating" style="left:9px;top:9px;font-size:11px">★ ${video.rating.toFixed(2)}</span>${video.offline ? `<span class="badge error" style="position:absolute;left:9px;bottom:9px;z-index:6">磁盘未接入</span>` : ""}</div>
+            <div class="mobile-detail-caption">当前封面：JavBus 刮削 · 点击看大图</div>
+            <div class="mobile-action-row">
+              <button class="primary-btn" data-action="mobile-demo-toast" data-message="调用系统外部播放器；不会自动移出稍后再看">▶ 播放</button>
+              <button class="mobile-action-btn" data-action="mobile-demo-toast" data-message="点赞 ${video.likeCount} 次">${ico("heart", "icon icon-sm")}${video.likeCount}</button>
+              <button class="mobile-action-btn ${video.watchLater ? "active" : ""}" ${interactive ? `data-action="${toggleAction}" data-video-id="${video.id}"` : 'data-action="mobile-demo-toast" data-message="已加入稍后再看"'}>${ico("clock", "icon icon-sm")}${video.watchLater ? "已加入" : "稍后"}</button>
+            </div>
+            ${video.offline ? `<p class="mobile-detail-media-note">磁盘已未接入；记录与稍后再看状态会保留，插回原硬盘即可继续播放。</p>` : ""}
+            <div class="mobile-detail-card"><h3>刮削状态</h3><div class="mobile-detail-status"><span class="status-dot"></span><div><strong style="display:block;font-size:11px">已刮削 · JavBus</strong><span style="display:block;margin-top:2px;color:var(--muted);font-size:10px">2026-12-18 21:14 · 演员和标签已同步</span></div></div></div>
+            <div class="mobile-detail-card"><h3>演员与标签</h3><div class="tag-row">${video.actors.concat(video.tags).map((item) => `<span class="tag">${item}</span>`).join("")}</div></div>
+            <div class="mobile-detail-card"><h3>文件信息</h3><div class="mobile-info-row"><span>文件名</span><span>${video.fileName}</span></div><div class="mobile-info-row"><span>大小</span><span>${video.size}</span></div><div class="mobile-info-row"><span>时长</span><span>${video.duration}</span></div><div class="mobile-info-row"><span>分辨率</span><span>${video.resolution}</span></div><div class="mobile-info-row"><span>最近播放</span><span>${video.id === 1 ? "2026-12-23 22:41" : "从未播放"}</span></div></div>
+          </div>
+        </div>`;
+    }
+
+    function mobileDrawerHTML() {
+      return `
+        <div class="mobile-overlay-scrim" data-action="mobile-drawer-close"></div>
+        <aside class="mobile-drawer" aria-label="导航">
+          <div class="mobile-drawer-head"><span class="app-brand-mark">M</span><div><strong>Muse Video</strong><span>局域网收藏</span></div></div>
+          <nav class="mobile-drawer-nav">
+            <div class="mobile-drawer-section">浏览</div>
+            <button class="mobile-drawer-row ${mobile.scope === "all" ? "active" : ""}" data-action="mobile-scope" data-scope="all">${ico("star")}<span class="label">全部收藏</span><span class="count">${mobile.videos.length}</span></button>
+            <button class="mobile-drawer-row ${mobile.scope === "watchLater" ? "active" : ""}" data-action="mobile-scope" data-scope="watchLater">${ico("clock")}<span class="label">稍后再看</span><span class="count">${watchLaterCount(mobile.videos)}</span></button>
+            <button class="mobile-drawer-row">${ico("sparkles")}<span class="label">精彩时刻</span></button>
+            <button class="mobile-drawer-row">${ico("users")}<span class="label">演员</span></button>
+            <div class="mobile-drawer-section">工具</div>
+            <button class="mobile-drawer-row">${ico("list-checks")}<span class="label">任务</span></button>
+            <button class="mobile-drawer-row">${ico("duplicate")}<span class="label">查重</span></button>
+            <button class="mobile-drawer-row">${ico("archive")}<span class="label">归档与回收站</span></button>
+          </nav>
+        </aside>`;
+    }
+
+    function mobileSheetHTML() {
+      const video = byId(mobile.videos, mobile.menuId);
+      if (!video) return "";
+      return `
+        <div class="mobile-overlay-scrim" data-action="mobile-menu-close"></div>
+        <section class="mobile-sheet" role="dialog" aria-label="影片操作">
+          <div class="mobile-sheet-grabber"></div>
+          <div class="mobile-sheet-head"><strong>${displayName(video)}</strong><span>${video.duration} · ${video.size}</span></div>
+          <div class="mobile-sheet-list">
+            <button class="mobile-sheet-item" data-action="mobile-demo-toast" data-message="播放影片；稍后再看状态不会自动变化">${ico("play")}播放</button>
+            <button class="mobile-sheet-item" data-action="mobile-open-detail" data-video-id="${video.id}">${ico("star")}查看详情</button>
+            <button class="mobile-sheet-item accent" data-action="mobile-menu-watch" data-video-id="${video.id}">${ico("clock")}${video.watchLater ? "移出稍后再看" : "加入稍后再看"}</button>
+            <button class="mobile-sheet-item" data-action="mobile-demo-toast" data-message="已点赞">${ico("heart")}点赞（${video.likeCount} 次）</button>
+            <button class="mobile-sheet-item" data-action="mobile-demo-toast" data-message="编辑信息沿用现有底部表单">${ico("edit")}编辑信息</button>
+            <div class="mobile-sheet-divider"></div>
+            <button class="mobile-sheet-item danger" data-action="mobile-demo-toast" data-message="移入回收站沿用现有确认流程">${ico("archive")}移入回收站</button>
+          </div>
+        </section>`;
+    }
+
+    function renderMobileInteractive() {
+      let html = "";
+      const selected = mobile.selectedId ? byId(mobile.videos, mobile.selectedId) : null;
+      if (selected) {
+        html += mobileDetailHTML(selected, true);
+      } else {
+        html += statusBarHTML();
+        html += renderMobileGrid();
+      }
+      if (mobile.drawerOpen) html += mobileDrawerHTML();
+      if (mobile.menuId) html += mobileSheetHTML();
+      html += `<div class="mobile-toast ${mobile.toast ? "show" : ""}" role="status" aria-live="polite">${mobile.toast}</div>`;
+      document.getElementById("mobileInteractive").innerHTML = html;
+    }
+
+    function setMobileToast(message) {
+      mobile.toast = message;
+      renderMobileInteractive();
+      window.clearTimeout(mobileToastTimer);
+      mobileToastTimer = window.setTimeout(() => { mobile.toast = ""; renderMobileInteractive(); }, 2300);
+    }
+
+    document.getElementById("mobileInteractive").addEventListener("click", (event) => {
+      const target = event.target.closest("[data-action]");
+      if (!target) return;
+      const action = target.dataset.action;
+      const videoId = Number(target.dataset.videoId || 0);
+      if (action === "mobile-drawer-open") { mobile.drawerOpen = true; mobile.menuId = null; renderMobileInteractive(); return; }
+      if (action === "mobile-drawer-close") { mobile.drawerOpen = false; renderMobileInteractive(); return; }
+      if (action === "mobile-open-menu") { mobile.menuId = videoId; mobile.drawerOpen = false; renderMobileInteractive(); return; }
+      if (action === "mobile-menu-close") { mobile.menuId = null; renderMobileInteractive(); return; }
+      if (action === "mobile-scope") { mobile.scope = target.dataset.scope; mobile.drawerOpen = false; mobile.selectedId = null; mobile.menuId = null; renderMobileInteractive(); return; }
+      if (action === "mobile-view") { mobile.view = target.dataset.view; renderMobileInteractive(); return; }
+      if (action === "mobile-collection") {
+        const code = target.dataset.collectionCode;
+        const member = mobile.videos.find((video) => video.collectionCode === code && (mobile.scope !== "watchLater" || video.watchLater));
+        mobile.selectedId = member ? member.id : null; renderMobileInteractive(); return;
+      }
+      if (action === "mobile-open-detail") { mobile.selectedId = videoId; mobile.menuId = null; mobile.drawerOpen = false; renderMobileInteractive(); return; }
+      if (action === "mobile-back") { mobile.selectedId = null; renderMobileInteractive(); return; }
+      if (action === "mobile-detail-toggle") {
+        const video = toggleWatch(mobile.videos, videoId);
+        renderMobileInteractive();
+        if (video) { mobile.toast = video.watchLater ? "已加入稍后再看" : "已移出稍后再看"; renderMobileInteractive(); window.clearTimeout(mobileToastTimer); mobileToastTimer = window.setTimeout(() => { mobile.toast = ""; renderMobileInteractive(); }, 2300); }
+        return;
+      }
+      if (action === "mobile-menu-watch") {
+        const video = toggleWatch(mobile.videos, videoId);
+        mobile.menuId = null;
+        if (video) { mobile.toast = video.watchLater ? "已加入稍后再看" : "已移出稍后再看"; renderMobileInteractive(); window.clearTimeout(mobileToastTimer); mobileToastTimer = window.setTimeout(() => { mobile.toast = ""; renderMobileInteractive(); }, 2300); }
+        return;
+      }
+      if (action === "mobile-demo-toast") { mobile.menuId = null; setMobileToast(target.dataset.message || "此入口沿用现有交互"); }
+    });
+
+    function renderStaticMobileBoards() {
+      const emptyVideos = cloneSeed().map((video) => ({ ...video, watchLater: false }));
+      const emptySelected = emptyVideos.find((video) => video.id === 1);
+      document.getElementById("mobileEmpty").innerHTML = `
+        ${statusBarHTML()}
+        ${mobileHeaderHTML("watchLater")}
+        ${mobileToolbarHTML(0)}
+        <div class="mobile-empty">
+          <div class="empty-icon">${ico("clock")}</div>
+          <h3 class="empty-title">还没有稍后再看的影片</h3>
+          <p class="empty-desc">在收藏库卡片右上角打开菜单，把想留到之后看的影片加入这里。</p>
+          <button class="primary-btn">${ico("star", "icon icon-sm")}去全部收藏</button>
+        </div>`;
+      const detailVideo = cloneSeed().find((video) => video.id === 1);
+      document.getElementById("mobileDetailBoard").innerHTML = mobileDetailHTML(detailVideo, false);
+    }
+
+    document.getElementById("resetReview").addEventListener("click", () => {
+      desktop = { videos: cloneSeed(), mode: "watchLater", selectedId: null, collectionCode: null, context: null, toast: "", view: "grid" };
+      mobile = { videos: cloneSeed(), scope: "watchLater", selectedId: null, menuId: null, drawerOpen: false, toast: "", view: "grid" };
+      document.querySelectorAll(".preset").forEach((item) => item.classList.toggle("active", item.dataset.preset === "default"));
+      renderDesktop(); renderMobileInteractive(); renderStaticMobileBoards();
+      setDesktopToast("预览已重置");
+    });
+
+    renderDesktop();
+    renderMobileInteractive();
+    renderStaticMobileBoards();
+  </script>
+</body>
+</html>
