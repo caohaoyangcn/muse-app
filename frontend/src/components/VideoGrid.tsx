@@ -29,6 +29,7 @@ export default function VideoGrid({
   onPlay,
   onContextMenu,
   onLike,
+  onToggleWatchLater,
 }: {
   items: LibraryItem[];
   memoryKey: string;
@@ -43,6 +44,7 @@ export default function VideoGrid({
   onPlay: (video: Video) => void;
   onContextMenu: (e: React.MouseEvent, video: Video) => void;
   onLike: (id: number) => void;
+  onToggleWatchLater: (id: number) => void;
 }) {
   const parentWindow = windowOwner === "parent";
   const revealIndex = focusedKey == null ? null : items.findIndex((item) => item.key === focusedKey);
@@ -90,6 +92,7 @@ export default function VideoGrid({
               focused={item.key === focusedKey}
               onContextMenu={onContextMenu}
               onLike={onLike}
+              onToggleWatchLater={onToggleWatchLater}
               onOpen={onOpen}
               onPlay={onPlay}
               video={item.video}

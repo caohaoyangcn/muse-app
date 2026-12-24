@@ -117,6 +117,7 @@ export default function VideoDetailPanel({
   onSelectActor,
   onOpen,
   onPlay,
+  onToggleWatchLater,
   onAction,
 }: {
   video: Video;
@@ -128,6 +129,8 @@ export default function VideoDetailPanel({
   onOpen: (video: Video) => void;
   /** Play the video with the system default player. */
   onPlay?: () => void;
+  /** Add or remove this video from the explicit 稍后再看 queue. */
+  onToggleWatchLater: (id: number) => void;
   /** 标题行 `⋯` 菜单的动作交给壳执行（弹窗/回收站/剪贴板都在那边）。 */
   onAction?: (action: DetailAction) => void;
 }) {
@@ -263,6 +266,7 @@ export default function VideoDetailPanel({
               : "可用",
       ],
       ["最近播放", video.lastOpenedAt ? formatDateTime(video.lastOpenedAt) : "从未播放"],
+      ["稍后再看", video.watchLaterAt > 0 ? "已加入" : "未加入"],
     ];
     if (remote) rows.push(["网盘", video.sourceName || "已配置连接"]);
     return rows;
@@ -381,6 +385,18 @@ export default function VideoDetailPanel({
                 ▶ 播放
               </Button>
             )}
+            <Button
+              className={
+                video.watchLaterAt > 0
+                  ? "border-[rgba(179,162,255,0.36)] bg-[var(--accent-bg)] text-[var(--accent-text)]"
+                  : undefined
+              }
+              icon={<Icon className="size-4" name="clock" />}
+              onClick={() => onToggleWatchLater(video.id)}
+              title={video.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看"}
+            >
+              {video.watchLaterAt > 0 ? "已加入稍后再看" : "稍后再看"}
+            </Button>
             <Button
               disabled={scraping || saving || mode === "skip"}
               onClick={() => void scrape()}
@@ -625,6 +641,13 @@ export default function VideoDetailPanel({
               </div>
               <p className="mt-2 text-[11px] text-[var(--faint)]">
                 {remote ? "点击路径可在 OpenList 中打开" : "点击路径可在文件管理器中定位该文件"}
+              </p>
+            </section>
+
+            <section className="order-[6] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3.5 py-3">
+              <h3 className="text-xs font-semibold">队列规则</h3>
+              <p className="mt-1.5 text-[11px] leading-[1.7] text-[var(--muted)]">
+                稍后再看只记录用户主动选择的影片，不保存播放进度，也不会在播放后自动移除。移入回收站后隐藏，恢复收藏时状态仍在。
               </p>
             </section>
 

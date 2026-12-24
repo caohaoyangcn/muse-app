@@ -2,11 +2,13 @@ import { Fragment } from "react";
 
 import type { Video } from "../types";
 import { DropdownMenuDivider, DropdownMenuItem } from "../ui/astryx";
+import { Icon, type MuseIconName } from "../ui/icon";
 import { MenuSurface } from "../ui/menu";
 
 export type MenuAction =
   | "open"
   | "details"
+  | "watchLater"
   | "openFolder"
   | "copyCode"
   | "copyPath"
@@ -21,20 +23,27 @@ interface ContextMenuProps {
   onClose: () => void;
 }
 
-const ITEMS: { action: MenuAction; label: string; danger?: boolean }[] = [
-  { action: "open", label: "打开" },
-  { action: "details", label: "查看详情…" },
-  { action: "openFolder", label: "打开所在文件夹" },
-  { action: "copyCode", label: "复制番号" },
-  { action: "copyPath", label: "复制路径" },
-  { action: "edit", label: "编辑信息…" },
-  { action: "remove", label: "移入回收站", danger: true },
+const ITEMS: {
+  action: MenuAction;
+  label: string;
+  icon: MuseIconName;
+  danger?: boolean;
+  dividerBefore?: boolean;
+}[] = [
+  { action: "open", label: "打开", icon: "play" },
+  { action: "details", label: "查看详情…", icon: "star" },
+  { action: "watchLater", label: "稍后再看", icon: "clock" },
+  { action: "openFolder", label: "打开所在文件夹", icon: "folder", dividerBefore: true },
+  { action: "copyCode", label: "复制番号", icon: "hash" },
+  { action: "copyPath", label: "复制路径", icon: "link" },
+  { action: "edit", label: "编辑信息…", icon: "pencil" },
+  { action: "remove", label: "移入回收站", icon: "archive", danger: true },
 ];
 
 /**
  * Right-click menu for a library card (画布 `收藏库 · 卡片右键菜单`).
  *
- * 顺序按画布：打开 / 查看详情… / 打开所在文件夹 / 复制番号 / 复制路径 / 编辑信息… / ─ / 移入回收站。
+ * 顺序按画布：打开 / 查看详情… / 稍后再看 / ─ / 打开所在文件夹 / 复制番号 / 复制路径 / 编辑信息… / ─ / 移入回收站。
  * 「移入回收站」与其它项之间有一条分隔线——它不可逆（源文件虽不动，记录要恢复回来得进回收站），
  * 与上一行只有 1px 的间距不够，误点的代价太大。
  *
@@ -56,10 +65,16 @@ export default function ContextMenu({
     <MenuSurface label="收藏操作" onClose={onClose} x={x} y={y}>
       {ITEMS.filter((item) => item.action !== "copyCode" || hasCode).map((item) => (
         <Fragment key={item.action}>
-          {item.danger ? <DropdownMenuDivider /> : null}
+          {item.danger || item.dividerBefore ? <DropdownMenuDivider /> : null}
           <DropdownMenuItem
+            className={item.action === "watchLater" ? "text-[var(--accent-text)]" : undefined}
+            icon={<Icon className="size-3.5" name={item.icon} />}
             label={
-              item.action === "openFolder" && remote
+              item.action === "watchLater"
+                ? video.watchLaterAt > 0
+                  ? "移出稍后再看"
+                  : "加入稍后再看"
+                : item.action === "openFolder" && remote
                 ? "在 OpenList 中打开"
                 : item.action === "copyPath" && remote
                   ? "复制网盘路径"

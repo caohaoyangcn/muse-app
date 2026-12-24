@@ -25,6 +25,7 @@ export default function VideoCard({
   onPlay,
   onContextMenu,
   onLike,
+  onToggleWatchLater,
 }: {
   video: Video;
   /** 键盘导航当前落在这一张上（不再是"选中"，没有批量操作）。 */
@@ -33,6 +34,7 @@ export default function VideoCard({
   onPlay: (video: Video) => void;
   onContextMenu: (e: React.MouseEvent, video: Video) => void;
   onLike: (id: number) => void;
+  onToggleWatchLater: (id: number) => void;
 }) {
   // A favorite on an unplugged drive is not a missing file: the card keeps its
   // thumbnail and metadata, and the only addition is the warning badge. The
@@ -111,6 +113,16 @@ export default function VideoCard({
               <span className="tabular-nums">{video.javdbRating.toFixed(2)}</span>
             </span>
           ) : null}
+          {video.watchLaterAt > 0 ? (
+            <span className="absolute right-2 top-2 z-10">
+              <Badge
+                className={compactBadgeClass}
+                icon={<Icon className="size-3" name="clock" />}
+                label="稍后再看"
+                variant="purple"
+              />
+            </span>
+          ) : null}
           {missing ? (
             <span className={video.javdbRating > 0 ? "absolute left-2 top-9" : "absolute left-2 top-2"}>
               <Badge label="文件缺失" variant="error" />
@@ -141,20 +153,40 @@ export default function VideoCard({
           </div>
           <div className="mt-0.5 flex items-center gap-2 text-[11px] leading-4 text-[var(--muted)]">
             <span className="truncate">{missing ? "找不到文件" : meta}</span>
-            <Button
-              aria-label="点赞"
-              className="ml-auto inline-flex h-5 shrink-0 items-center gap-0.5 px-1 text-[11px] leading-none text-[var(--muted)] hover:text-[var(--accent-text)]"
-              icon={<Icon className="size-3" name="heart" />}
-              onClick={(event) => {
-                event.stopPropagation();
-                onLike(video.id);
-              }}
-              size="sm"
-              tooltip="点赞（可多次点赞）"
-              variant="ghost"
-            >
-              <span className="tabular-nums">{video.likeCount || 0}</span>
-            </Button>
+            <div className="ml-auto flex shrink-0 items-center gap-0.5">
+              <Button
+                aria-label={video.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看"}
+                className={
+                  video.watchLaterAt > 0
+                    ? "inline-flex h-5 shrink-0 items-center gap-0.5 rounded bg-[rgba(124,92,255,0.14)] px-1 text-[11px] leading-none text-[var(--accent-text)]"
+                    : "inline-flex h-5 shrink-0 items-center gap-0.5 px-1 text-[11px] leading-none text-[var(--muted)] hover:text-[var(--accent-text)]"
+                }
+                icon={<Icon className="size-3" name="clock" />}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onToggleWatchLater(video.id);
+                }}
+                size="sm"
+                tooltip={video.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看"}
+                variant="ghost"
+              >
+                <span>{video.watchLaterAt > 0 ? "已加入" : "稍后"}</span>
+              </Button>
+              <Button
+                aria-label="点赞"
+                className="inline-flex h-5 shrink-0 items-center gap-0.5 px-1 text-[11px] leading-none text-[var(--muted)] hover:text-[var(--accent-text)]"
+                icon={<Icon className="size-3" name="heart" />}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onLike(video.id);
+                }}
+                size="sm"
+                tooltip="点赞（可多次点赞）"
+                variant="ghost"
+              >
+                <span className="tabular-nums">{video.likeCount || 0}</span>
+              </Button>
+            </div>
           </div>
         </div>
       </ClickableCard>

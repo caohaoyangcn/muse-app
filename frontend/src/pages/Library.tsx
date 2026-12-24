@@ -79,6 +79,8 @@ import {
 } from "../utils/viewPrefs";
 
 import { Button } from "../ui/button";
+import { Icon } from "../ui/icon";
+import { watchLaterVideos } from "../utils/watchLater";
 
 
 // Upper bound on the browser-style visit history, so a long session cannot grow
@@ -277,22 +279,29 @@ export default function Library({
 
   // 读到的是全量（搜索时是搜索结果），「最近播放」只是一次前端收窄。
   const allVideos = library.data ?? NO_VIDEOS;
-  const videos = useMemo(
-    () => (filter.kind === "recent" ? allVideos.filter((v) => v.lastOpenedAt > 0) : allVideos),
-    [allVideos, filter.kind],
-  );
+  const videos = useMemo(() => {
+    if (filter.kind === "recent") return allVideos.filter((v) => v.lastOpenedAt > 0);
+    if (filter.kind === "watchLater") return watchLaterVideos(allVideos);
+    return allVideos;
+  }, [allVideos, filter.kind]);
   const loading = library.loading;
 
   // 侧栏说的是"库里有多少"，不是"这一屏有多少"：搜索会把列表变窄，若直接用
   // videos.length，切到最近播放时「全部收藏」的徽标会从上千掉到几十。
   // 每次拿到未搜索的全量时记一份快照，窄视图沿用。
-  const [libraryTotals, setLibraryTotals] = useState({ total: 0, actors: 0, missing: 0 });
+  const [libraryTotals, setLibraryTotals] = useState({
+    total: 0,
+    watchLater: 0,
+    actors: 0,
+    missing: 0,
+  });
   useEffect(() => {
     if (library.data == null) return;
     if (debouncedKeyword.trim() !== "") return;
     const data = library.data;
     setLibraryTotals({
       total: data.length,
+      watchLater: watchLaterVideos(data).length,
       actors: collectActorOptions(data).length,
       missing: data.filter((v) => v.status === "missing" || v.volumeOffline).length,
     });
@@ -639,6 +648,8 @@ export default function Library({
   );
   const sortedVideos = useMemo(() => {
     const list = [...videos];
+    // 稍后再看是固定队列：最新加入的排在最前，排序菜单不参与。
+    if (filter.kind === "watchLater") return list;
     // 最近播放 fixes its own order: the age groups are the organisation, so a
     // second sort inside them would only fight the history.
     if (filter.kind === "recent") {
@@ -684,8 +695,11 @@ export default function Library({
   // 抽一部只从当前筛选里挑，并跳过肯定打不开的影片；网盘离线仍可由播放路径
   // 给出提示，所以不在这里剔除（与交互稿一致）。
   const drawPool = useMemo(
-    () => shownVideos.filter((video) => video.status !== "missing" && video.volumeOffline !== true),
-    [shownVideos],
+    () =>
+      filter.kind === "watchLater"
+        ? []
+        : shownVideos.filter((video) => video.status !== "missing" && video.volumeOffline !== true),
+    [filter.kind, shownVideos],
   );
   const randomPick = useRandomPick(drawPool);
   // The grid renders cards, not files: a work split across several visible
@@ -1307,7 +1321,7 @@ export default function Library({
       }
       e.preventDefault();
       if (activeTab !== "library") selectTab("library");
-      if (filter.kind !== "all" && filter.kind !== "recent") {
+      if (filter.kind !== "all" && filter.kind !== "recent" && filter.kind !== "watchLater") {
         setFilter({ kind: "all" });
       }
       setSearchFocusToken((n) => n + 1);
@@ -1319,6 +1333,31 @@ export default function Library({
     removeTarget, editVideo,
   ]);
 
+  const setWatchLater = useCallback(
+    async (video: Video) => {
+      const next = !(video.watchLaterAt > 0);
+      try {
+        await client.setVideoWatchLater(video.id, next);
+        pushNotice({
+          kind: next ? "success" : "info",
+          message: next ? "已加入稍后再看" : "已移出稍后再看",
+        });
+        invalidate();
+      } catch (e) {
+        pushNotice({ kind: "error", message: "更新稍后再看失败", details: [String(e)] });
+      }
+    },
+    [pushNotice],
+  );
+
+  const handleToggleWatchLater = useCallback(
+    (id: number) => {
+      const video = allVideos.find((candidate) => candidate.id === id);
+      if (video) void setWatchLater(video);
+    },
+    [allVideos, setWatchLater],
+  );
+
   const handleMenuAction = (action: MenuAction, video: Video) => {
     switch (action) {
       case "open":
@@ -1326,6 +1365,9 @@ export default function Library({
         break;
       case "details":
         openDetail(video);
+        break;
+      case "watchLater":
+        void setWatchLater(video);
         break;
       case "openFolder":
         if (video.sourceId > 0) {
@@ -1483,6 +1525,7 @@ export default function Library({
       setMenu({ x: e.clientX, y: e.clientY, video: v });
     },
     onLike: handleLike,
+    onToggleWatchLater: handleToggleWatchLater,
   };
   const gridItemProps = {
     ...videoItemProps,
@@ -1492,10 +1535,17 @@ export default function Library({
 
   // The list's own heading. It is the one piece of the toolbar that says where
   // the reader is; the count beside it stays secondary text.
-  const viewTitle = filter.kind === "recent" ? "最近播放" : "全部收藏";
+  const viewTitle =
+    filter.kind === "recent"
+      ? "最近播放"
+      : filter.kind === "watchLater"
+        ? "稍后再看"
+        : "全部收藏";
   const viewCountText = filtering
     ? `匹配 ${shownVideos.length} / 共 ${videos.length} 个视频`
-    : `${videos.length} 个视频`;
+    : filter.kind === "watchLater"
+      ? `${videos.length} 个视频 · 按加入时间倒序`
+      : `${videos.length} 个视频`;
 
   // The actor currently shown in an actor tab, if the active tab is one.
   const activeActorName = actorTabName(activeTab);
@@ -1585,6 +1635,7 @@ export default function Library({
           footNote={sideFootNote}
           onSelect={selectFilter}
           totalCount={libraryTotals.total}
+          watchLaterCount={libraryTotals.watchLater}
         />
 
         <main
@@ -1615,6 +1666,7 @@ export default function Library({
                 onSelectActor={openActor}
                 onOpen={openDetail}
                 onPlay={() => void handleOpen(activeVideoTab)}
+                onToggleWatchLater={() => void setWatchLater(activeVideoTab)}
                 onAction={(action) => handleDetailAction(action, activeVideoTab)}
               />
             ) : null
@@ -1670,6 +1722,7 @@ export default function Library({
                 onReload={() => invalidate()}
                 onSortChange={handleSortChange}
                 onViewChange={handleViewChange}
+                queueMode={filter.kind === "watchLater"}
                 searchInputRef={searchInputRef}
                 sortBy={sortBy}
                 sortDir={sortDir}
@@ -1710,6 +1763,25 @@ export default function Library({
                   className="min-h-[320px]"
                   description="播放过的视频会按 1 天、3 天、7 天、14 天分组出现在这里"
                   title="还没有播放记录"
+                />
+              ) : filter.kind === "watchLater" && !keyword.trim() && videos.length === 0 ? (
+                <EmptyState
+                  actions={
+                    <Button
+                      onClick={() => {
+                        clearViewFilters();
+                        selectFilter({ kind: "all" });
+                      }}
+                      size="sm"
+                      variant="primary"
+                    >
+                      去全部收藏
+                    </Button>
+                  }
+                  className="min-h-[320px]"
+                  description="在收藏库的卡片、详情页或右键菜单中加入稍后再看；队列为空时，这里会安静地等你回来。"
+                  icon={<Icon className="size-8 text-[var(--accent-text)]" name="clock" />}
+                  title="还没有稍后再看的影片"
                 />
               ) : videos.length === 0 ? (
                 <EmptyState
@@ -1773,6 +1845,7 @@ export default function Library({
           }}
           onOpen={openDetail}
           onPlay={handleOpen}
+          onToggleWatchLater={handleToggleWatchLater}
           scrim={expandedCollection.scrim}
         />
       ) : null}

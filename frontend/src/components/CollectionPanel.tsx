@@ -29,6 +29,7 @@ export default function CollectionPanel({
   onOpen,
   onPlay,
   onContextMenu,
+  onToggleWatchLater,
 }: {
   item: CollectionItem;
   anchor: { left: number; top: number; bottom: number };
@@ -37,6 +38,7 @@ export default function CollectionPanel({
   onOpen: (video: Video) => void;
   onPlay: (video: Video) => void;
   onContextMenu: (e: React.MouseEvent, video: Video) => void;
+  onToggleWatchLater: (id: number) => void;
 }) {
   const totals = collectionTotals(item.members);
   const width = 644;
@@ -92,6 +94,7 @@ export default function CollectionPanel({
               onContextMenu={onContextMenu}
               onOpen={onOpen}
               onPlay={onPlay}
+              onToggleWatchLater={onToggleWatchLater}
               video={video}
             />
           ))}
@@ -106,11 +109,13 @@ function MemberCard({
   onOpen,
   onPlay,
   onContextMenu,
+  onToggleWatchLater,
 }: {
   video: Video;
   onOpen: (video: Video) => void;
   onPlay: (video: Video) => void;
   onContextMenu: (e: React.MouseEvent, video: Video) => void;
+  onToggleWatchLater: (id: number) => void;
 }) {
   const offline = video.volumeOffline === true;
   const missing = !offline && video.status === "missing";
@@ -175,7 +180,25 @@ function MemberCard({
             {videoDisplayName(video)}
           </Text>
         </div>
-        <div className="mt-0.5 truncate text-[11px] leading-4 text-[var(--muted)]">{meta}</div>
+        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-4 text-[var(--muted)]">
+          <span className="min-w-0 flex-1 truncate">{meta}</span>
+          <Button
+            aria-label={video.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看"}
+            className={
+              video.watchLaterAt > 0
+                ? "h-5 shrink-0 rounded bg-[rgba(124,92,255,0.14)] px-1 text-[var(--accent-text)]"
+                : "h-5 shrink-0 px-1 text-[var(--muted)]"
+            }
+            icon={<Icon className="size-3" name="clock" />}
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggleWatchLater(video.id);
+            }}
+            size="sm"
+            tooltip={video.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看"}
+            variant="ghost"
+          />
+        </div>
       </div>
     </ClickableCard>
   );

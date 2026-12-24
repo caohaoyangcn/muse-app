@@ -35,6 +35,7 @@ export default function VideoList({
   onPlay,
   onContextMenu,
   onLike,
+  onToggleWatchLater,
   showLastPlayed = false,
 }: {
   items: LibraryItem[];
@@ -47,6 +48,7 @@ export default function VideoList({
   onPlay: (video: Video) => void;
   onContextMenu: (e: React.MouseEvent, video: Video) => void;
   onLike: (id: number) => void;
+  onToggleWatchLater: (id: number) => void;
   /** 最近播放：副行改成「最近播放于 …」。 */
   showLastPlayed?: boolean;
 }) {
@@ -80,6 +82,11 @@ export default function VideoList({
           const v = item.kind === "video" ? item.video : item.members[0];
           const isCollection = item.kind === "collection";
           const totals = isCollection ? collectionTotals(item.members) : null;
+          const watchLaterCount = isCollection
+            ? item.members.filter((member) => member.watchLaterAt > 0).length
+            : v.watchLaterAt > 0
+              ? 1
+              : 0;
           // A detached volume is not a missing file: the row stays normal and
           // carries only the warning (see VideoCard).
           const offline = v.volumeOffline === true;
@@ -170,6 +177,13 @@ export default function VideoList({
                     {v.backedUp ? (
                       <Badge className={compactBadgeClass} label="已备份" variant="success" />
                     ) : null}
+                    {watchLaterCount > 0 ? (
+                      <Badge
+                        className={compactBadgeClass}
+                        label={isCollection ? `${watchLaterCount} 集已加入` : "稍后再看"}
+                        variant="purple"
+                      />
+                    ) : null}
                     {offline ? <Badge label="磁盘未接入" variant="error" /> : null}
                     {remote ? (
                       <Badge
@@ -184,20 +198,40 @@ export default function VideoList({
                   </span>
                 </span>
 
-                <Button
-                  aria-label="点赞"
-                  className="h-6 shrink-0 gap-0.5 px-1.5 text-[11px] leading-none text-[var(--muted)] hover:text-[var(--accent-text)]"
-                  icon={<Icon className="size-3" name="heart" />}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onLike(v.id);
-                  }}
-                  size="sm"
-                  tooltip="点赞（可多次点赞）"
-                  variant="ghost"
-                >
-                  <span className="tabular-nums">{v.likeCount || 0}</span>
-                </Button>
+                <div className="flex shrink-0 items-center gap-0.5">
+                  <Button
+                    aria-label={v.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看"}
+                    className={
+                      v.watchLaterAt > 0
+                        ? "h-6 shrink-0 gap-0.5 rounded bg-[rgba(124,92,255,0.14)] px-1.5 text-[11px] leading-none text-[var(--accent-text)]"
+                        : "h-6 shrink-0 gap-0.5 px-1.5 text-[11px] leading-none text-[var(--muted)] hover:text-[var(--accent-text)]"
+                    }
+                    icon={<Icon className="size-3" name="clock" />}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onToggleWatchLater(v.id);
+                    }}
+                    size="sm"
+                    tooltip={v.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看"}
+                    variant="ghost"
+                  >
+                    <span>{v.watchLaterAt > 0 ? "已加入" : "稍后"}</span>
+                  </Button>
+                  <Button
+                    aria-label="点赞"
+                    className="h-6 shrink-0 gap-0.5 px-1.5 text-[11px] leading-none text-[var(--muted)] hover:text-[var(--accent-text)]"
+                    icon={<Icon className="size-3" name="heart" />}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onLike(v.id);
+                    }}
+                    size="sm"
+                    tooltip="点赞（可多次点赞）"
+                    variant="ghost"
+                  >
+                    <span className="tabular-nums">{v.likeCount || 0}</span>
+                  </Button>
+                </div>
               </div>
             </ClickableCard>
           );

@@ -8,6 +8,7 @@ import { Input } from "../ui/input";
 import { DropdownMenu } from "../ui/astryx";
 import type { DropdownMenuOption } from "../ui/astryx";
 import { MoreMenu } from "../ui/astryx";
+import { Icon } from "../ui/icon";
 
 const SORT_LABEL: Record<SortKey, string> = {
   javdbRating: "JavDB 评分",
@@ -47,6 +48,7 @@ export default function LibraryToolbar({
   onViewChange,
   onReload,
   onClearFilters,
+  queueMode = false,
 }: {
   title: string;
   countText: string;
@@ -65,6 +67,8 @@ export default function LibraryToolbar({
   onViewChange: (view: ViewMode) => void;
   onReload: () => void;
   onClearFilters: () => void;
+  /** 稍后再看使用固定队列顺序，不提供排序与随机抽取。 */
+  queueMode?: boolean;
 }) {
   return (
     <div
@@ -83,7 +87,7 @@ export default function LibraryToolbar({
           aria-label="搜索视频"
           className="min-w-0 flex-1 border-0 bg-transparent text-[12px] text-[var(--text)]"
           onChange={(event) => onKeyword(event.target.value)}
-          placeholder="搜索标题、番号或演员"
+          placeholder={queueMode ? "搜索稍后再看" : "搜索标题、番号或演员"}
           type="search"
           value={keyword}
         />
@@ -104,27 +108,36 @@ export default function LibraryToolbar({
         </span>
       </Button>
 
-      <SortAndView
-        onSortChange={onSortChange}
-        onViewChange={onViewChange}
-        sortBy={sortBy}
-        sortDir={sortDir}
-        view={view}
-        withView={false}
-      />
+      {queueMode ? (
+        <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-[var(--muted)]">
+          <Icon className="size-3.5 text-[var(--accent-text)]" name="clock" />
+          固定队列顺序
+        </span>
+      ) : (
+        <>
+          <SortAndView
+            onSortChange={onSortChange}
+            onViewChange={onViewChange}
+            sortBy={sortBy}
+            sortDir={sortDir}
+            view={view}
+            withView={false}
+          />
 
-      <Button
-        aria-label={canDraw ? "抽一部" : "抽一部，当前筛选没有可播放的影片"}
-        className={cn(
-          "h-8 w-20 shrink-0 gap-1.5 whitespace-nowrap border-[rgba(124,92,255,0.55)] px-0 text-[12px]",
-          !canDraw && "opacity-[.45]",
-        )}
-        disabled={!canDraw}
-        icon={<Shuffle className="size-3.5" />}
-        onClick={onDraw}
-      >
-        <span className="whitespace-nowrap">抽一部</span>
-      </Button>
+          <Button
+            aria-label={canDraw ? "抽一部" : "抽一部，当前筛选没有可播放的影片"}
+            className={cn(
+              "h-8 w-20 shrink-0 gap-1.5 whitespace-nowrap border-[rgba(124,92,255,0.55)] px-0 text-[12px]",
+              !canDraw && "opacity-[.45]",
+            )}
+            disabled={!canDraw}
+            icon={<Shuffle className="size-3.5" />}
+            onClick={onDraw}
+          >
+            <span className="whitespace-nowrap">抽一部</span>
+          </Button>
+        </>
+      )}
 
       <div className="ml-auto flex items-center gap-1.5">
         <ViewToggle onViewChange={onViewChange} view={view} />

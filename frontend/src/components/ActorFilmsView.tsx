@@ -81,6 +81,21 @@ export default function ActorFilmsView({
     [onNotify],
   );
 
+  const handleToggleWatchLater = useCallback(
+    (id: number) => {
+      const video = videos.find((candidate) => candidate.id === id);
+      if (!video) return;
+      const next = !(video.watchLaterAt > 0);
+      client.setVideoWatchLater(id, next)
+        .then(() => {
+          onNotify(next ? "已加入稍后再看" : "已移出稍后再看", "success");
+          invalidate();
+        })
+        .catch((e) => onNotify(`更新稍后再看失败：${String(e)}`, "error"));
+    },
+    [videos, onNotify],
+  );
+
   const handleViewChange = useCallback((v: ViewMode) => {
     setView(v);
     writeViewMode(v);
@@ -129,6 +144,7 @@ export default function ActorFilmsView({
     onPlay,
     onContextMenu,
     onLike: handleLike,
+    onToggleWatchLater: handleToggleWatchLater,
   };
   const gridItemProps = {
     ...videoListProps,
@@ -219,6 +235,7 @@ export default function ActorFilmsView({
           onContextMenu={onContextMenu}
           onOpen={onOpen}
           onPlay={onPlay}
+          onToggleWatchLater={handleToggleWatchLater}
           scrim={expanded.scrim}
         />
       ) : null}

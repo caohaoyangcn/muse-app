@@ -45,6 +45,7 @@ export default function CollectionCard({
   const hasThumb = !missing && first.thumbnailPath !== "";
   const duration = formatDuration(totals.durationMs);
   const size = formatFileSize(totals.fileSize);
+  const watchLaterCount = item.members.filter((video) => video.watchLaterAt > 0).length;
 
   return (
     <ClickableCard
@@ -90,6 +91,15 @@ export default function CollectionCard({
             </span>
           ) : null}
         </div>
+        {watchLaterCount > 0 ? (
+          <span className="absolute right-2 top-2 z-10">
+            <Badge
+              className="border-transparent bg-[rgba(42,38,66,0.92)] text-[var(--accent-text)]"
+              icon={<Icon className="size-3" name="clock" />}
+              label={`${watchLaterCount} 集已加入`}
+            />
+          </span>
+        ) : null}
       </div>
 
       <div className="px-3 pb-3 pt-2.5">

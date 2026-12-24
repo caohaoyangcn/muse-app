@@ -8,6 +8,8 @@ interface SidebarProps {
   filter: ViewFilter;
   /** Videos currently in the library, shown next to 全部收藏. */
   totalCount: number;
+  /** Videos explicitly queued in 稍后再看. */
+  watchLaterCount: number;
   /** Distinct actors, shown next to 演员. */
   actorCount: number;
   /** One honest line about the collection's state, pinned to the bottom. */
@@ -86,7 +88,7 @@ function NavRow({
  * the same reason the task page merged: users did not know which queue a job
  * was in.
  */
-export default function Sidebar({ filter, totalCount, actorCount, footNote, onSelect }: SidebarProps) {
+export default function Sidebar({ filter, totalCount, watchLaterCount, actorCount, footNote, onSelect }: SidebarProps) {
   return (
     <SidebarRoot data-tour="sidebar">
       <SidebarNav className="flex min-h-0 flex-1 flex-col">
@@ -98,6 +100,14 @@ export default function Sidebar({ filter, totalCount, actorCount, footNote, onSe
           count={String(totalCount)}
           onClick={() => onSelect({ kind: "all" })}
           title="全部收藏"
+        />
+        <NavRow
+          icon="clock"
+          label="稍后再看"
+          active={filter.kind === "watchLater"}
+          count={String(watchLaterCount)}
+          onClick={() => onSelect({ kind: "watchLater" })}
+          title="按加入时间倒序查看稍后再看的影片"
         />
         <NavRow
           icon="sparkles"
