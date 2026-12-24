@@ -100,6 +100,23 @@ describe("VerticalWorkspaceTabs", () => {
     expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
   });
 
+  it("wraps long vertical tab titles and clamps them to two lines", () => {
+    const { host } = renderRail(220);
+    const second = host.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1];
+    if (!second) throw new Error("rail rendered fewer than two tabs");
+    const label = [...second.querySelectorAll<HTMLElement>("span")].find(
+      (span) => span.childElementCount === 0 && span.textContent === TABS[1].label,
+    );
+    if (!label) throw new Error("vertical tab rendered no label");
+
+    expect(label.parentElement?.className).toContain("whitespace-normal");
+    expect(label.className).toContain("overflow-hidden");
+    expect(label.className).toContain("whitespace-normal");
+    expect(label.className).toContain("break-words");
+    expect(label.style.getPropertyValue("-webkit-box-orient")).toBe("vertical");
+    expect(label.style.getPropertyValue("-webkit-line-clamp")).toBe("2");
+  });
+
   it("steps the rail width with arrow keys, including Shift acceleration", () => {
     const { host, onWidthChange } = renderRail(280);
     const handle = host.querySelector('[role="separator"]');

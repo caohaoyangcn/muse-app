@@ -239,7 +239,7 @@ export function VerticalWorkspaceTabs({
               title={label}
               variant="ghost"
             >
-              <span className="flex min-w-0 flex-1 items-start gap-2">
+              <span className="flex min-w-0 flex-1 items-start gap-2 whitespace-normal">
                 <span className="flex w-2 shrink-0 justify-center pt-[5px]">
                   {color ? (
                     <span
@@ -254,7 +254,7 @@ export function VerticalWorkspaceTabs({
                   ) : null}
                 </span>
                 <span
-                  className="min-w-0 flex-1 break-words text-left text-[13px] leading-[18px]"
+                  className="min-w-0 flex-1 overflow-hidden whitespace-normal break-words text-left text-[13px] leading-[18px]"
                   style={{
                     display: "-webkit-box",
                     WebkitBoxOrient: "vertical",
