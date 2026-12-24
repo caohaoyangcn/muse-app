@@ -4,6 +4,7 @@ import {jav} from '../models';
 import {video} from '../models';
 import {watch} from '../models';
 import {cloud} from '../models';
+import {playlist} from '../models';
 import {context} from '../models';
 import {main} from '../models';
 import {javdb} from '../models';
@@ -56,7 +57,11 @@ export function ContentScanStatus():Promise<video.ContentScanStatus>;
 
 export function CopyPath(arg1:number):Promise<void>;
 
+export function CreatePlaylist(arg1:string):Promise<playlist.Playlist>;
+
 export function DeleteCloudConnection(arg1:number):Promise<void>;
+
+export function DeletePlaylist(arg1:number):Promise<void>;
 
 export function DeleteVideoHighlight(arg1:number,arg2:number):Promise<void>;
 
@@ -118,6 +123,8 @@ export function ListJavDuplicates(arg1:boolean):Promise<Array<jav.DuplicateGroup
 
 export function ListJavTaskOverviews():Promise<Array<jav.TaskOverview>>;
 
+export function ListPlaylists():Promise<Array<playlist.Playlist>>;
+
 export function ListTrash():Promise<api.TrashSnapshot>;
 
 export function ListVideoHighlights(arg1:number):Promise<Array<video.Highlight>>;
@@ -140,6 +147,10 @@ export function PickVideoFiles():Promise<Array<string>>;
 
 export function PickWatchDir():Promise<string>;
 
+export function PlaylistVideos(arg1:number):Promise<Array<video.Video>>;
+
+export function PlaylistsForVideo(arg1:number):Promise<Array<number>>;
+
 export function PreviewVideoHighlight(arg1:number,arg2:number,arg3:number):Promise<video.HighlightPreview>;
 
 export function PurgeExpiredTrash():Promise<number>;
@@ -153,6 +164,8 @@ export function RefreshVolumes():Promise<Array<video.VolumeChange>>;
 export function RemoveVideo(arg1:number):Promise<void>;
 
 export function RemoveWatchDir(arg1:number):Promise<void>;
+
+export function RenamePlaylist(arg1:number,arg2:string):Promise<playlist.Playlist>;
 
 export function RescanWatchDirs():Promise<void>;
 
@@ -199,6 +212,8 @@ export function SetJavDBSettings(arg1:main.JavDBSettings):Promise<void>;
 export function SetLLMSettings(arg1:main.LLMSettingsInput):Promise<void>;
 
 export function SetLibrary(arg1:api.Library):Promise<void>;
+
+export function SetPlaylistMembership(arg1:number,arg2:Array<number>,arg3:boolean):Promise<void>;
 
 export function SetScrapeProxy(arg1:string):Promise<void>;
 

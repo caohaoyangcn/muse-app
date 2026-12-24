@@ -23,6 +23,7 @@ import (
 	"muse-app/backend/cloud"
 	"muse-app/backend/jav"
 	"muse-app/backend/javdb"
+	"muse-app/backend/playlist"
 	"muse-app/backend/similar"
 	"muse-app/backend/tasks"
 	"muse-app/backend/video"
@@ -56,7 +57,10 @@ type Library struct {
 	javdb  *javdb.Service
 	cloud  *cloud.Service
 	tasks  *tasks.Manager
-	log    *slog.Logger
+	// playlists owns custom playlist CRUD and memberships; the pinned 稍后再看
+	// playlist is synthesized over videos.watch_later_at in the façade.
+	playlists *playlist.Service
+	log       *slog.Logger
 	// trashRetention reads the configured retention in days. nil falls back to
 	// DefaultTrashRetentionDays.
 	trashRetention func() int
@@ -93,6 +97,9 @@ func (l *Library) SetJavDBService(svc *javdb.Service) { l.javdb = svc }
 
 // SetCloudService wires optional WebDAV sources into the façade.
 func (l *Library) SetCloudService(svc *cloud.Service) { l.cloud = svc }
+
+// SetPlaylistService wires custom playlist persistence into the façade.
+func (l *Library) SetPlaylistService(svc *playlist.Service) { l.playlists = svc }
 
 // SetTaskManager wires the unified background-task kernel. Production always
 // sets it before exposing the façade; tests that predate the kernel can omit
@@ -582,6 +589,11 @@ func (l *Library) DeleteVideoPermanently(id int64) error {
 	}
 	if l.jav != nil {
 		_ = l.jav.Delete(id)
+	}
+	if l.playlists != nil {
+		// Membership rows are only associations; dropping them keeps the
+		// playlist tables clean without ever touching a video file.
+		_ = l.playlists.RemoveVideoFromAll(id)
 	}
 	return nil
 }

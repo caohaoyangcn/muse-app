@@ -90,8 +90,16 @@ export function CopyPath(arg1) {
   return window['go']['main']['App']['CopyPath'](arg1);
 }
 
+export function CreatePlaylist(arg1) {
+  return window['go']['main']['App']['CreatePlaylist'](arg1);
+}
+
 export function DeleteCloudConnection(arg1) {
   return window['go']['main']['App']['DeleteCloudConnection'](arg1);
+}
+
+export function DeletePlaylist(arg1) {
+  return window['go']['main']['App']['DeletePlaylist'](arg1);
 }
 
 export function DeleteVideoHighlight(arg1, arg2) {
@@ -214,6 +222,10 @@ export function ListJavTaskOverviews() {
   return window['go']['main']['App']['ListJavTaskOverviews']();
 }
 
+export function ListPlaylists() {
+  return window['go']['main']['App']['ListPlaylists']();
+}
+
 export function ListTrash() {
   return window['go']['main']['App']['ListTrash']();
 }
@@ -258,6 +270,14 @@ export function PickWatchDir() {
   return window['go']['main']['App']['PickWatchDir']();
 }
 
+export function PlaylistVideos(arg1) {
+  return window['go']['main']['App']['PlaylistVideos'](arg1);
+}
+
+export function PlaylistsForVideo(arg1) {
+  return window['go']['main']['App']['PlaylistsForVideo'](arg1);
+}
+
 export function PreviewVideoHighlight(arg1, arg2, arg3) {
   return window['go']['main']['App']['PreviewVideoHighlight'](arg1, arg2, arg3);
 }
@@ -284,6 +304,10 @@ export function RemoveVideo(arg1) {
 
 export function RemoveWatchDir(arg1) {
   return window['go']['main']['App']['RemoveWatchDir'](arg1);
+}
+
+export function RenamePlaylist(arg1, arg2) {
+  return window['go']['main']['App']['RenamePlaylist'](arg1, arg2);
 }
 
 export function RescanWatchDirs() {
@@ -376,6 +400,10 @@ export function SetLLMSettings(arg1) {
 
 export function SetLibrary(arg1) {
   return window['go']['main']['App']['SetLibrary'](arg1);
+}
+
+export function SetPlaylistMembership(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SetPlaylistMembership'](arg1, arg2, arg3);
 }
 
 export function SetScrapeProxy(arg1) {

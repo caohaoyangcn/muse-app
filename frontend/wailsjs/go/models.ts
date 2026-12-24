@@ -940,6 +940,33 @@ export namespace main {
 
 }
 
+export namespace playlist {
+	
+	export class Playlist {
+	    id: number;
+	    name: string;
+	    builtIn: boolean;
+	    count: number;
+	    createdAt: number;
+	    updatedAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Playlist(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.builtIn = source["builtIn"];
+	        this.count = source["count"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+
+}
+
 export namespace server {
 	
 	export class Server {

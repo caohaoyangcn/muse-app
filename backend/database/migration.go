@@ -8,7 +8,7 @@ import (
 // currentSchemaVersion is the highest applied schema version. It is tracked in
 // PRAGMA user_version. Bump it whenever a migration adds a column/table that
 // requires (or could benefit from) re-extracting data for pre-existing rows.
-const currentSchemaVersion = 37
+const currentSchemaVersion = 38
 
 // RequiredSchemaVersion is the schema version this build reads and writes.
 func RequiredSchemaVersion() int { return currentSchemaVersion }
@@ -640,6 +640,25 @@ func Migrate(db *sql.DB) (MigrationResult, error) {
 			return res, fmt.Errorf("migrate database v37 watch later: %w", err)
 		}
 		version = 37
+	}
+
+	if version < 38 {
+		// v38 adds custom playlists (片单). 稍后再看 stays a built-in pinned
+		// playlist backed by videos.watch_later_at, so no rows are copied or
+		// backfilled. Memberships only reference favorites; deleting a playlist
+		// or a membership never touches the videos table or a source file.
+		tx, err := db.Begin()
+		if err != nil {
+			return res, fmt.Errorf("migrate database v38: %w", err)
+		}
+		if _, err := tx.Exec(schemaV38Playlists); err != nil {
+			_ = tx.Rollback()
+			return res, fmt.Errorf("migrate database v38 playlists: %w", err)
+		}
+		if err := tx.Commit(); err != nil {
+			return res, fmt.Errorf("migrate database v38 commit: %w", err)
+		}
+		version = 38
 	}
 
 	res.SchemaVersion = version
@@ -1354,4 +1373,28 @@ CREATE TABLE IF NOT EXISTS actor_fill_tasks (
 );
 CREATE INDEX IF NOT EXISTS idx_actor_fill_tasks_status ON actor_fill_tasks(status);
 CREATE INDEX IF NOT EXISTS idx_actor_fill_tasks_retry ON actor_fill_tasks(next_retry_at);
+`
+
+// schemaV38Playlists stores custom playlists and their video memberships.
+// Names are unique with NOCASE so SQLite also protects the rule if two writers
+// race past the service check. added_at is the unix-milli time a video joined
+// the playlist; reads order newest first. There is no foreign key on purpose
+// (this database does not enable foreign_keys), so both playlist deletion and
+// permanent video deletion explicitly remove the membership rows.
+const schemaV38Playlists = `
+CREATE TABLE IF NOT EXISTS playlists (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_playlists_name ON playlists(name COLLATE NOCASE);
+CREATE TABLE IF NOT EXISTS playlist_videos (
+    playlist_id INTEGER NOT NULL,
+    video_id    INTEGER NOT NULL,
+    added_at    INTEGER NOT NULL,
+    PRIMARY KEY (playlist_id, video_id)
+);
+CREATE INDEX IF NOT EXISTS idx_playlist_videos_video ON playlist_videos(video_id);
+CREATE INDEX IF NOT EXISTS idx_playlist_videos_added ON playlist_videos(playlist_id, added_at DESC, video_id DESC);
 `

@@ -17,6 +17,7 @@ import (
 	"muse-app/backend/llm"
 	"muse-app/backend/netproxy"
 	"muse-app/backend/platform"
+	"muse-app/backend/playlist"
 	"muse-app/backend/server"
 	"muse-app/backend/settings"
 	"muse-app/backend/tasks"
@@ -827,6 +828,45 @@ func (a *App) ClearVideoLikes(id int64) (*video.Video, error) {
 // SetVideoWatchLater adds or removes one favorite from 稍后再看.
 func (a *App) SetVideoWatchLater(id int64, watchLater bool) (*video.Video, error) {
 	return a.lib.SetVideoWatchLater(id, watchLater)
+}
+
+// ListPlaylists returns the pinned 稍后再看 playlist followed by custom
+// playlists, each with its active video count.
+func (a *App) ListPlaylists() ([]playlist.Playlist, error) {
+	return a.lib.ListPlaylists()
+}
+
+// PlaylistVideos returns one playlist's videos, newest added first. ID 0 is
+// the built-in 稍后再看 playlist.
+func (a *App) PlaylistVideos(id int64) ([]video.Video, error) {
+	return a.lib.PlaylistVideos(id)
+}
+
+// PlaylistsForVideo returns the playlist ids (0 = 稍后再看) holding a video.
+func (a *App) PlaylistsForVideo(videoID int64) ([]int64, error) {
+	return a.lib.PlaylistsForVideo(videoID)
+}
+
+// CreatePlaylist creates a custom playlist.
+func (a *App) CreatePlaylist(name string) (*playlist.Playlist, error) {
+	return a.lib.CreatePlaylist(name)
+}
+
+// RenamePlaylist renames a custom playlist.
+func (a *App) RenamePlaylist(id int64, name string) (*playlist.Playlist, error) {
+	return a.lib.RenamePlaylist(id, name)
+}
+
+// DeletePlaylist deletes a custom playlist and its memberships; library
+// favorites and source files are untouched.
+func (a *App) DeletePlaylist(id int64) error {
+	return a.lib.DeletePlaylist(id)
+}
+
+// SetPlaylistMembership adds or removes videos in a playlist. ID 0 is the
+// pinned 稍后再看 playlist.
+func (a *App) SetPlaylistMembership(playlistID int64, videoIDs []int64, member bool) error {
+	return a.lib.SetPlaylistMembership(playlistID, videoIDs, member)
 }
 
 // OpenVideo plays the file with the system default player.

@@ -1602,10 +1602,10 @@ func TestV37AddsWatchLaterToExistingVideos(t *testing.T) {
 
 	res, err := Migrate(db)
 	if err != nil {
-		t.Fatalf("migrate v36 -> v37: %v", err)
+		t.Fatalf("migrate v36 -> current: %v", err)
 	}
-	if res.SchemaVersion != 37 {
-		t.Fatalf("schema version = %d, want 37", res.SchemaVersion)
+	if res.SchemaVersion != currentSchemaVersion {
+		t.Fatalf("schema version = %d, want %d", res.SchemaVersion, currentSchemaVersion)
 	}
 	var watchLaterAt int64
 	if err := db.QueryRow(`SELECT watch_later_at FROM videos WHERE file_name = 'video.mp4'`).Scan(&watchLaterAt); err != nil {
@@ -1613,5 +1613,49 @@ func TestV37AddsWatchLaterToExistingVideos(t *testing.T) {
 	}
 	if watchLaterAt != 0 {
 		t.Errorf("existing favorite watchLaterAt = %d, want 0", watchLaterAt)
+	}
+}
+
+// TestV38CreatesPlaylistTables proves upgrading an existing library adds the
+// playlist tables without touching existing favorites, and that 稍后再看 stays
+// a built-in view rather than a backfilled row.
+func TestV38CreatesPlaylistTables(t *testing.T) {
+	db := openMigrated(t)
+	if _, err := db.Exec(schemaV1); err != nil {
+		t.Fatalf("create base schema: %v", err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO videos (path, file_name, file_size, created_at, updated_at, status)
+		VALUES ('D:\\video.mp4', 'video.mp4', 42, 10, 10, 'available')`); err != nil {
+		t.Fatalf("insert v37 favorite: %v", err)
+	}
+	if _, err := db.Exec(`PRAGMA user_version = 37`); err != nil {
+		t.Fatalf("rewind to v37: %v", err)
+	}
+
+	res, err := Migrate(db)
+	if err != nil {
+		t.Fatalf("migrate v37 -> v38: %v", err)
+	}
+	if res.SchemaVersion != currentSchemaVersion {
+		t.Fatalf("schema version = %d, want %d", res.SchemaVersion, currentSchemaVersion)
+	}
+	for _, table := range []string{"playlists", "playlist_videos"} {
+		var n int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&n); err != nil || n != 1 {
+			t.Errorf("table %s count = %d, err=%v", table, n, err)
+		}
+	}
+	var playlists int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM playlists`).Scan(&playlists); err != nil {
+		t.Fatalf("count playlists: %v", err)
+	}
+	if playlists != 0 {
+		// Only the synthetic 稍后再看 view exists in code, never in this table.
+		t.Errorf("playlists after migration = %d, want 0", playlists)
+	}
+	var favorites int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM videos WHERE file_name = 'video.mp4'`).Scan(&favorites); err != nil || favorites != 1 {
+		t.Errorf("favorite after migration = %d, err=%v", favorites, err)
 	}
 }

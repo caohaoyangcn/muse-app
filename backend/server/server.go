@@ -313,6 +313,12 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/duplicates/content/confirm", s.handleConfirmContentDuplicate)
 	mux.HandleFunc("GET /api/actors", s.handleListActors)
 	mux.HandleFunc("GET /api/actors/videos", s.handleVideosByActor)
+	// Playlists (片单): 稍后再看 is the pinned playlist with ID 0. Both clients
+	// share the same façade; the LAN routes are protected by withLANAuth like
+	// every other /api data endpoint.
+	mux.HandleFunc("GET /api/playlists", s.handleListPlaylists)
+	mux.HandleFunc("GET /api/playlists/{id}/videos", s.handlePlaylistVideos)
+	mux.HandleFunc("GET /api/videos/{id}/playlists", s.handlePlaylistsForVideo)
 	// The JavDB browser extension asks whether the works on a page are already
 	// collected. It is the one cross-origin route (see extension.go): read-only,
 	// and CORS-scoped to JavDB origins.
@@ -332,6 +338,10 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/videos/{id}", s.handleRemoveVideo)
 	mux.HandleFunc("PUT /api/videos/{id}/info", s.handleUpdateVideoInfo)
 	mux.HandleFunc("PUT /api/videos/{id}/watch-later", s.handleSetVideoWatchLater)
+	mux.HandleFunc("POST /api/playlists", s.handleCreatePlaylist)
+	mux.HandleFunc("PUT /api/playlists/{id}", s.handleRenamePlaylist)
+	mux.HandleFunc("DELETE /api/playlists/{id}", s.handleDeletePlaylist)
+	mux.HandleFunc("PUT /api/playlists/{id}/membership", s.handleSetPlaylistMembership)
 	mux.HandleFunc("POST /api/videos/{id}/likes", s.handleLikeVideo)
 	mux.HandleFunc("DELETE /api/videos/{id}/likes", s.handleClearVideoLikes)
 	// The phone hands playback to an external player, so it reports that a

@@ -29,6 +29,7 @@ import (
 	"muse-app/backend/llm"
 	"muse-app/backend/netproxy"
 	"muse-app/backend/platform"
+	"muse-app/backend/playlist"
 	"muse-app/backend/scrape"
 	"muse-app/backend/server"
 	"muse-app/backend/settings"
@@ -181,6 +182,7 @@ func main() {
 	// Single business façade shared by the desktop bindings and the LAN server.
 	lib := api.New(videoSvc, log)
 	app.SetLibrary(lib)
+	lib.SetPlaylistService(playlist.NewService(playlist.NewSQLiteRepository(db), app.Emit))
 	cloudSvc := cloud.NewService(cloud.NewSQLiteRepository(db), app.Emit, log)
 	lib.SetCloudService(cloudSvc)
 	// The loopback media proxy is what lets ffprobe/ffmpeg read a remote
