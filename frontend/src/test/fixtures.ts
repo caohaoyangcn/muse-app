@@ -1,4 +1,4 @@
-import type { Highlight, HighlightItem, HighlightPreview, TaskRecord, Video } from "../types";
+import type { Highlight, HighlightItem, HighlightPreview, PreviewState, TaskRecord, Video } from "../types";
 
 /**
  * Test fixtures for the view-model layer.
@@ -97,6 +97,16 @@ export function makeHighlightPreview(overrides: Partial<HighlightPreview> = {}):
     endMs: 95_000,
     bytes: 1_200_000,
     fps: 50,
+    ...overrides,
+  };
+}
+
+/** One on-demand hover / long-press preview state, ready by default. */
+export function makePreviewState(overrides: Partial<PreviewState> = {}): PreviewState {
+  return {
+    status: "ready",
+    mediaPath: "previews/pv-1.mp4",
+    updatedAt: 1_700_000_000_000,
     ...overrides,
   };
 }

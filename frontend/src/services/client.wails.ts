@@ -15,6 +15,7 @@ export const wailsClient: MuseClient = {
   actorProfile: (name) => api.actorProfile(name),
   listHighlights: () => api.listHighlights(),
   listVideoHighlights: (videoId) => api.listVideoHighlights(videoId),
+  ensureVideoPreview: (videoId) => api.ensureVideoPreview(videoId),
 
   videoJav: (id) => api.videoJav(id),
   videoJavTask: (id) => api.videoJavTask(id),

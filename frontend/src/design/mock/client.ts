@@ -7,7 +7,9 @@
 import type { MuseClient } from "../../services/client";
 import { invalidate } from "../../services/live";
 import { taskCanRetry } from "../../utils/taskCenter";
+import { videoPreviewEligible } from "../../utils/preview";
 import type {
+  PreviewState,
   TaskCenterPage,
   TaskQuery,
   TaskRecord,
@@ -34,6 +36,8 @@ let taskItems = TASK_CENTER_PAGE.items.map((item) => ({
   ...item,
   task: { ...item.task, progress: { ...item.task.progress } },
 }));
+const previewPendingSince = new Map<number, number>();
+const PREVIEW_MOCK_GENERATE_MS = 900;
 
 function taskDisplayStatus(task: TaskRecord): string {
   if (task.state === "finished") return task.outcome || "finished";
@@ -144,6 +148,26 @@ export const mockClient: MuseClient = {
       }),
     ),
   listVideoHighlights: (videoId) => Promise.resolve(HIGHLIGHTS[videoId] ?? []),
+  ensureVideoPreview: (videoId) => {
+    const video = videos.find((item) => item.id === videoId);
+    if (!video || !videoPreviewEligible(video)) {
+      return Promise.resolve({ status: "unavailable" } satisfies PreviewState);
+    }
+    const now = Date.now();
+    const since = previewPendingSince.get(videoId);
+    if (since === undefined) {
+      previewPendingSince.set(videoId, now);
+      return Promise.resolve({ status: "pending" } satisfies PreviewState);
+    }
+    if (now - since < PREVIEW_MOCK_GENERATE_MS) {
+      return Promise.resolve({ status: "pending" } satisfies PreviewState);
+    }
+    return Promise.resolve({
+      status: "ready",
+      mediaPath: `previews/pv-${videoId}.mp4`,
+      updatedAt: 1_700_000_000_000,
+    } satisfies PreviewState);
+  },
   videosByActor: (name) =>
     Promise.resolve(videos.filter((video) => video.actors.includes(name))),
   similarVideos: (videoId) =>

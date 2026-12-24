@@ -20,6 +20,7 @@ import type {
   JavDuplicateGroup,
   JavTask,
   JavTaskOverview,
+  PreviewState,
   SimilarVideo,
   TaskCenterDetail,
   TaskCenterPage,
@@ -255,6 +256,11 @@ export function listHighlights(): Promise<HighlightItem[]> {
  */
 export function listVideoHighlights(videoId: number): Promise<Highlight[]> {
   return request<Highlight[]>(`${API}/videos/${videoId}/highlights`);
+}
+
+/** 确保本地影片的悬停 / 长按预览片存在；需要时排队生成，立即返回当前状态。 */
+export function ensureVideoPreview(videoId: number): Promise<PreviewState> {
+  return jsonRequest<PreviewState>(`${API}/videos/${videoId}/preview`, "POST");
 }
 
 /**

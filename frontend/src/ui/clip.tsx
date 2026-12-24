@@ -29,6 +29,12 @@ export function LoopingClip({
   fit = "contain",
   /** 生成器不写出轨道信息时，用这个尺寸占位，避免加载前后布局跳动。 */
   aspect = "aspect-video",
+  /** 是否处于播放状态（默认 true，兼容精彩时刻列表）。悬停 / 长按预览在离开或松手时传 false。 */
+  active = true,
+  /** 自动播放被拒时是否显示手动播放按钮。预览卡片关闭它，由调用方回退封面。 */
+  showPlayButton = true,
+  /** 自动播放被拒 / 恢复时通知调用方（预览卡片据此静默回退封面）。 */
+  onBlockedChange,
 }: {
   src: string;
   /** 无障碍名称：读屏软件用它描述这段片段是什么。 */
@@ -38,13 +44,29 @@ export function LoopingClip({
   fit?: "contain" | "cover";
   /** 占位比例；传 `null` 表示由调用方给高度（大图查看器那种整屏场景）。 */
   aspect?: string | null;
+  active?: boolean;
+  showPlayButton?: boolean;
+  onBlockedChange?: (blocked: boolean) => void;
 }) {
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const [blocked, setBlocked] = React.useState(false);
+  const onBlockedChangeRef = React.useRef(onBlockedChange);
+  onBlockedChangeRef.current = onBlockedChange;
 
   React.useEffect(() => {
     const video = videoRef.current;
     if (!video) return undefined;
+
+    if (!active) {
+      video.pause();
+      try {
+        if (video.currentTime !== 0) video.currentTime = 0;
+      } catch {
+        /* jsdom / 未加载媒体时不可写，忽略即可 */
+      }
+      setBlocked(false);
+      return undefined;
+    }
 
     setBlocked(false);
     let visible = true;
@@ -53,7 +75,15 @@ export function LoopingClip({
       const started = video.play();
       // 老浏览器返回 undefined；现代浏览器返回 Promise，失败即"被拒绝自动播放"。
       if (started && typeof started.then === "function") {
-        started.then(() => setBlocked(false)).catch(() => setBlocked(true));
+        started
+          .then(() => {
+            setBlocked(false);
+            onBlockedChangeRef.current?.(false);
+          })
+          .catch(() => {
+            setBlocked(true);
+            onBlockedChangeRef.current?.(true);
+          });
       }
     };
 
@@ -76,12 +106,21 @@ export function LoopingClip({
       observer?.disconnect();
       video.pause();
     };
-  }, [src]);
+  }, [src, active]);
 
   const start = React.useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
-    void video.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
+    void video
+      .play()
+      .then(() => {
+        setBlocked(false);
+        onBlockedChangeRef.current?.(false);
+      })
+      .catch(() => {
+        setBlocked(true);
+        onBlockedChangeRef.current?.(true);
+      });
   }, []);
 
   return (
@@ -105,7 +144,7 @@ export function LoopingClip({
         preload="metadata"
         src={src}
       />
-      {blocked && (
+      {active && showPlayButton && blocked && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/25">
           <IconButton
             icon={<Play className="size-5" />}
