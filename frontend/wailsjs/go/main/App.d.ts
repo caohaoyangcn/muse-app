@@ -70,6 +70,8 @@ export function EmptyTrash():Promise<number>;
 
 export function EnableCloudConnection(arg1:number):Promise<void>;
 
+export function EnsureVideoPreview(arg1:number):Promise<video.PreviewState>;
+
 export function EventContext():Promise<context.Context>;
 
 export function FileScanStatus():Promise<video.FileScanStatus>;

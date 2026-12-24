@@ -295,6 +295,10 @@ func (s *Server) routes() http.Handler {
 	// desktop, so there is deliberately no write endpoint here.
 	mux.HandleFunc("GET /api/highlights", s.handleListHighlights)
 	mux.HandleFunc("GET /api/videos/{id}/highlights", s.handleVideoHighlights)
+	// 悬停 / 长按预览: the phone's long-press asks for the same cache the
+	// desktop hover uses. Idempotent — it both enqueues the first request and
+	// answers ready/pending/unavailable while the client polls.
+	mux.HandleFunc("POST /api/videos/{id}/preview", s.handleEnsureVideoPreview)
 	mux.HandleFunc("GET /api/jav/tasks", s.handleJavTasks)
 	// Unified task center: filtered/paginated reads, detail history and the
 	// same lifecycle commands the desktop uses.
@@ -354,6 +358,9 @@ func (s *Server) routes() http.Handler {
 	// Generated 精彩时刻 images. The name is the generator's own, so this route
 	// cannot read anything else in the folder.
 	mux.HandleFunc("GET /highlights/{name}", s.handleHighlightFile)
+	// Cached hover / long-press preview videos (previews/pv-<id>.mp4). The
+	// generated-file whitelist is the whole path guard.
+	mux.HandleFunc("GET /previews/{name}", s.handlePreviewFile)
 	// Reserved API prefixes must not fall through to the SPA index.
 	mux.HandleFunc("/api/", http.NotFound)
 	mux.HandleFunc("/stream/", http.NotFound)
@@ -1167,6 +1174,39 @@ func (s *Server) handleHighlightFile(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeFile(w, r, filepathFromData(s.dataDir, video.HighlightsRelativeDir, name))
+}
+
+// handleEnsureVideoPreview is the LAN long-press entry point: POST
+// /api/videos/{id}/preview returns the shared PreviewState. It requests no
+// body; repeated calls while pending are how the phone polls.
+func (s *Server) handleEnsureVideoPreview(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	state, err := s.lib.EnsureVideoPreview(id)
+	if err != nil {
+		if errors.Is(err, video.ErrNotFound) {
+			httpError(w, http.StatusNotFound, "视频不存在")
+			return
+		}
+		httpError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, state)
+}
+
+// handlePreviewFile serves one cached preview. The route accepts only the
+// generator's fixed pv-<id>.mp4 names, so it cannot read other files in the
+// folder or above it. http.ServeFile supplies Range support for <video> playback.
+func (s *Server) handlePreviewFile(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !video.ValidPreviewFileName(name) {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeFile(w, r, filepathFromData(s.dataDir, video.PreviewRelativeDir, name))
 }
 
 func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {

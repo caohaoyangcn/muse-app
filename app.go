@@ -714,6 +714,13 @@ func (a *App) DiscardVideoHighlightPreview(previewPath string) error {
 	return a.lib.DiscardVideoHighlightPreview(previewPath)
 }
 
+// EnsureVideoPreview returns the cached hover / long-press preview state for a
+// favorite. The desktop card calls this when the pointer rests on it; the LAN
+// client calls the same façade over POST /api/videos/{id}/preview.
+func (a *App) EnsureVideoPreview(videoID int64) (*video.PreviewState, error) {
+	return a.lib.EnsureVideoPreview(videoID)
+}
+
 // CheckJavCodes answers "is this work already collected?" for 番号 taken from a
 // JavDB page. The desktop settings page uses it to prove that the same query
 // the browser extension makes over HTTP works from inside the app.

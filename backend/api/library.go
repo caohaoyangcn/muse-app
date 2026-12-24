@@ -1468,6 +1468,19 @@ func (l *Library) DiscardVideoHighlightPreview(previewPath string) error {
 	return l.videos.DiscardHighlightPreview(previewPath)
 }
 
+// ---- 悬停 / 长按预览 ----
+
+// EnsureVideoPreview returns the cached hover / long-press preview state for a
+// favorite: ready with a playable path, pending while queued or generating, or
+// unavailable when no preview can be served. Both desktop hover and LAN
+// long-press call this same state machine; remote favorites are refused there.
+func (l *Library) EnsureVideoPreview(videoID int64) (*video.PreviewState, error) {
+	if l.videos == nil {
+		return nil, fmt.Errorf("视频服务未初始化")
+	}
+	return l.videos.EnsureVideoPreview(videoID)
+}
+
 // ---- Cloud sources (WebDAV) ----
 
 // ListCloudConnections returns the configured sources. It never touches the

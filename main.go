@@ -139,9 +139,10 @@ func main() {
 	thumbDir := filepath.Join(dataDir, "thumbnails")
 	highlightDir := filepath.Join(dataDir, video.HighlightsRelativeDir)
 	previewDir := filepath.Join(dataDir, video.HighlightsPreviewDir)
+	videoPreviewsDir := filepath.Join(dataDir, video.PreviewRelativeDir)
 	javCoverDir := filepath.Join(dataDir, "covers", "jav")
 	actorAvatarDir := filepath.Join(dataDir, "avatars")
-	for _, dir := range []string{dataDir, thumbDir, highlightDir, previewDir, javCoverDir, actorAvatarDir, filepath.Join(dataDir, "logs")} {
+	for _, dir := range []string{dataDir, thumbDir, highlightDir, previewDir, videoPreviewsDir, javCoverDir, actorAvatarDir, filepath.Join(dataDir, "logs")} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			log.Error("create data dir failed", "dir", dir, "err", err)
 			fatalExit(dataDir)
@@ -329,6 +330,9 @@ func main() {
 	// images. Starting it here also re-queues whatever the last process left
 	// queued or interrupted.
 	videoSvc.StartHighlights()
+	// Hover / long-press previews: one silent worker and a disposable cache.
+	// Starting it here also clears .part leftovers from a previous process.
+	videoSvc.StartVideoPreviews()
 	taskManager.Start()
 	// LAN web server: exposes the library + streaming to devices on the same
 	// network. It starts with the app so the phone URL is ready without opening
@@ -396,6 +400,7 @@ func main() {
 		// Before the thumbnail processor: both drive ffmpeg, and the highlight
 		// worker owns its own context, so stopping it first means the shrink of
 		// running commands is orderly rather than simultaneous.
+		shutdownStep{"preview worker", videoSvc.CloseVideoPreviews},
 		shutdownStep{"highlight worker", videoSvc.CloseHighlights},
 		shutdownStep{"thumbnail processor", processor.Close},
 		shutdownStep{"fingerprinter", fingerprinter.Close},
@@ -428,7 +433,7 @@ func main() {
 		WindowStartState: windowStartState,
 		AssetServer: &assetserver.Options{
 			Assets:  assets,
-			Handler: &thumbnailHandler{dir: thumbDir, coverDir: javCoverDir, avatarDir: actorAvatarDir, highlightDir: highlightDir, previewDir: previewDir},
+			Handler: &thumbnailHandler{dir: thumbDir, coverDir: javCoverDir, avatarDir: actorAvatarDir, highlightDir: highlightDir, previewDir: previewDir, videoPreviewDir: videoPreviewsDir},
 		},
 		BackgroundColour: &options.RGBA{R: 23, G: 23, B: 27, A: 255},
 		OnStartup: func(ctx context.Context) {
@@ -499,14 +504,16 @@ func runBindingGenerator() {
 
 // thumbnailHandler serves generated thumbnails to the frontend at
 // /thumbnails/<id>.jpg, since the desktop webview blocks file:// images. It
-// also serves the covers, the actor avatars and the 精彩时刻 images, which are
-// addressed by their generated file name.
+// also serves the covers, the actor avatars, the 精彩时刻 images and the
+// hover / long-press preview clips, which are addressed by their generated file
+// name.
 type thumbnailHandler struct {
-	dir          string
-	coverDir     string
-	avatarDir    string
-	highlightDir string
-	previewDir   string
+	dir             string
+	coverDir        string
+	avatarDir       string
+	highlightDir    string
+	previewDir      string
+	videoPreviewDir string
 }
 
 var thumbnailNamePattern = regexp.MustCompile(`^\d+\.jpg$`)
@@ -555,8 +562,8 @@ func (h *thumbnailHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeFile(w, r, filepath.Join(h.highlightDir, name))
 	case strings.HasPrefix(r.URL.Path, "/preview/"):
-		// A not-yet-saved preview. Desktop only: the phone cannot add a
-		// highlight, so the LAN server has no route for these files.
+		// A not-yet-saved highlight preview. Desktop only: the phone cannot add
+		// a highlight, so the LAN server has no route for these files.
 		name := path.Base(r.URL.Path)
 		if !video.ValidHighlightPreviewFileName(name) {
 			http.NotFound(w, r)
@@ -564,6 +571,17 @@ func (h *thumbnailHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeFile(w, r, filepath.Join(h.previewDir, name))
+	case strings.HasPrefix(r.URL.Path, "/previews/"):
+		// Cached hover / long-press preview clips. The generated-file shape is
+		// the whole guard: only pv-<id>.mp4 is served, never .part or other
+		// files in previews/.
+		name := path.Base(r.URL.Path)
+		if !video.ValidPreviewFileName(name) {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeFile(w, r, filepath.Join(h.videoPreviewDir, name))
 	default:
 		http.NotFound(w, r)
 	}

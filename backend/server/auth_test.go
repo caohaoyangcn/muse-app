@@ -112,6 +112,7 @@ func TestLANAuthRejectsMissingKey(t *testing.T) {
 		"/covers/jav/1.jpg",
 		"/avatars/abc.jpg",
 		"/highlights/h-1-2-3.jpg",
+		"/previews/pv-1.mp4",
 	}
 	for _, path := range paths {
 		t.Run(path, func(t *testing.T) {
@@ -331,5 +332,59 @@ func TestLANAuthRejectsCrossSiteWrites(t *testing.T) {
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusForbidden {
 		t.Fatalf("cross-site write = %d, want 403", res.StatusCode)
+	}
+}
+
+// 悬停 / 长按预览: both the media file and the long-press trigger require the
+// key. The POST is idempotent and returns the shared PreviewState.
+func TestLANAuthProtectsPreviewRoutes(t *testing.T) {
+	_, base := newAuthTestServer(t, testAccessKey)
+
+	req, err := http.NewRequest(http.MethodPost, base+"/api/videos/1/preview", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unkeyed preview trigger = %d, want 401", res.StatusCode)
+	}
+
+	req, err = http.NewRequest(http.MethodPost, base+"/api/videos/1/preview", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+testAccessKey)
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("keyed preview trigger = %d, want 200", res.StatusCode)
+	}
+	var state video.PreviewState
+	if err := json.NewDecoder(res.Body).Decode(&state); err != nil {
+		t.Fatalf("decode preview state: %v", err)
+	}
+	// The fixture favorite has no duration yet, so no preview can be served.
+	if state.Status != video.PreviewStatusUnavailable {
+		t.Errorf("status = %q, want unavailable", state.Status)
+	}
+
+	status, _, _ := getStatusAndBody(t, base+"/previews/pv-1.mp4", func(r *http.Request) {
+		r.Header.Set("Authorization", "Bearer "+testAccessKey)
+	})
+	if status != http.StatusNotFound {
+		t.Errorf("authorized missing preview file = %d, want 404 (not 401)", status)
+	}
+	status, _, _ = getStatusAndBody(t, base+"/previews/pv-1.mp4.part", func(r *http.Request) {
+		r.Header.Set("Authorization", "Bearer "+testAccessKey)
+	})
+	if status != http.StatusNotFound {
+		t.Errorf("preview .part route = %d, want 404", status)
 	}
 }

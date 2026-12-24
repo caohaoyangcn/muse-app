@@ -1550,6 +1550,22 @@ export namespace video {
 	        this.fps = source["fps"];
 	    }
 	}
+	export class PreviewState {
+	    status: string;
+	    mediaPath?: string;
+	    updatedAt?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new PreviewState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = source["status"];
+	        this.mediaPath = source["mediaPath"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
 	export class Service {
 	
 	
