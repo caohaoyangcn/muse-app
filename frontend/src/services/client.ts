@@ -25,6 +25,7 @@ import type {
   JavTask,
   JavTaskOverview,
   Playlist,
+  PreviewState,
   SimilarVideo,
   TaskCenterDetail,
   TaskCenterPage,
@@ -53,6 +54,11 @@ export interface MuseClient {
    * 入口，用 `mobileVisibleHighlights` 自己过滤掉 failed。
    */
   listVideoHighlights(videoId: number): Promise<Highlight[]>;
+  /**
+   * 确保一部影片的悬停 / 长按预览片可用：缓存命中立即返回 ready，否则入队并返回
+   * pending，由调用方按需轮询。属于静默内存队列，不进入统一任务中心。
+   */
+  ensureVideoPreview(videoId: number): Promise<PreviewState>;
 
   // ---- scrape reads ----
   videoJav(id: number): Promise<JavDetail | null>;
@@ -139,6 +145,7 @@ export const client: MuseClient = {
   actorProfile: (name) => bound().actorProfile(name),
   listHighlights: () => bound().listHighlights(),
   listVideoHighlights: (videoId) => bound().listVideoHighlights(videoId),
+  ensureVideoPreview: (videoId) => bound().ensureVideoPreview(videoId),
 
   videoJav: (id) => bound().videoJav(id),
   videoJavTask: (id) => bound().videoJavTask(id),

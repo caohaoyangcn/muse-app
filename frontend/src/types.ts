@@ -6,6 +6,8 @@ export type Video = video.Video;
 /** 一个片单：内置置顶的稍后再看（id 0）或用户自定义片单。 */
 export type Playlist = playlist.Playlist;
 export type AddVideoResult = video.AddVideoResult;
+/** 按需生成的悬停 / 长按预览片状态；`mediaPath` 只在 ready 时有值。 */
+export type PreviewState = video.PreviewState;
 /** 一条精彩时刻：时刻截图或时间段循环 GIF，含排队/生成中/完成/失败状态。 */
 export type Highlight = video.Highlight;
 /** 聚合精彩时刻视图的一条记录：已生成的截图/循环片段及其所属影片。 */

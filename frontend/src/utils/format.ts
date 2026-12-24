@@ -1,4 +1,4 @@
-import type { ActorProfile, Highlight, HighlightPreview, Video } from "../types";
+import type { ActorProfile, Highlight, HighlightPreview, PreviewState, Video } from "../types";
 
 /** 7423420 -> "2:03:43"; returns "" when duration is unknown. */
 export function formatDuration(ms: number): string {
@@ -51,6 +51,18 @@ export function videoCoverURL(v: Video): string {
  */
 export function highlightURL(h: Highlight): string {
   return `/${h.mediaPath}?v=${h.updatedAt || h.createdAt}`;
+}
+
+/**
+ * 悬停 / 长按预览片的地址。
+ *
+ * 预览文件名固定为 `previews/pv-<videoId>.mp4`，源文件变化后会被重新生成并覆盖，
+ * 所以和正式精彩时刻一样带上 `updatedAt` 防止 WebView 继续播放旧文件。只在 `ready`
+ * 时调用。
+ */
+export function videoPreviewURL(state: PreviewState): string {
+  if (!state.mediaPath) return "";
+  return `/${state.mediaPath}?v=${state.updatedAt || ""}`;
 }
 
 /**

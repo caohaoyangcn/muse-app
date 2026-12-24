@@ -168,6 +168,15 @@ type VideoRepository interface {
 	// DeleteHighlight removes one row. It is a no-op when the row is already
 	// gone, so a stale client still sees success.
 	DeleteHighlight(videoID, id int64) error
+
+	// ---- 悬停 / 长按预览缓存 ----
+	//
+	// Previews are a derived, disposable cache: only ready and failed rows are
+	// stored, keyed by video id, with the source fingerprint that invalidates
+	// them. SaveVideoPreview refuses to write for a favorite that no longer
+	// exists and reports whether the row was written.
+	GetVideoPreview(videoID int64) (*VideoPreview, error)
+	SaveVideoPreview(p *VideoPreview) (bool, error)
 }
 
 type sqliteRepository struct {
@@ -410,6 +419,9 @@ func (r *sqliteRepository) Delete(id int64) error {
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.Exec(`DELETE FROM video_highlights WHERE video_id = ?`, id); err != nil {
 		return fmt.Errorf("delete video highlights: %w", err)
+	}
+	if _, err := tx.Exec(`DELETE FROM video_previews WHERE video_id = ?`, id); err != nil {
+		return fmt.Errorf("delete video preview: %w", err)
 	}
 	if _, err := tx.Exec(`DELETE FROM videos WHERE id = ?`, id); err != nil {
 		return fmt.Errorf("delete video: %w", err)

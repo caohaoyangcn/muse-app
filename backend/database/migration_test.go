@@ -1616,10 +1616,47 @@ func TestV37AddsWatchLaterToExistingVideos(t *testing.T) {
 	}
 }
 
-// TestV38CreatesPlaylistTables proves upgrading an existing library adds the
+// TestV38AddsVideoPreviewsTable proves upgrading an existing library adds the
+// preview cache table and that it accepts a ready row for an existing favorite.
+func TestV38AddsVideoPreviewsTable(t *testing.T) {
+	db := openMigrated(t)
+	if _, err := db.Exec(schemaV1); err != nil {
+		t.Fatalf("create base schema: %v", err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO videos (path, file_name, file_size, created_at, updated_at, status)
+		VALUES ('D:\\preview.mp4', 'preview.mp4', 42, 10, 10, 'available')`); err != nil {
+		t.Fatalf("insert favorite: %v", err)
+	}
+	if _, err := db.Exec(`PRAGMA user_version = 37`); err != nil {
+		t.Fatalf("rewind to v37: %v", err)
+	}
+
+	res, err := Migrate(db)
+	if err != nil {
+		t.Fatalf("migrate v37 -> current: %v", err)
+	}
+	if res.SchemaVersion != currentSchemaVersion {
+		t.Fatalf("schema version = %d, want %d", res.SchemaVersion, currentSchemaVersion)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO video_previews (video_id, media_path, source_size, source_mtime, bytes, status, error, updated_at)
+		VALUES (1, 'previews/pv-1.mp4', 42, 99, 400, 'ready', '', 20)`); err != nil {
+		t.Fatalf("insert preview row after v38: %v", err)
+	}
+	var status, mediaPath string
+	if err := db.QueryRow(`SELECT status, media_path FROM video_previews WHERE video_id = 1`).Scan(&status, &mediaPath); err != nil {
+		t.Fatalf("read preview row: %v", err)
+	}
+	if status != "ready" || mediaPath != "previews/pv-1.mp4" {
+		t.Errorf("preview row = %q %q", status, mediaPath)
+	}
+}
+
+// TestV39CreatesPlaylistTables proves upgrading an existing library adds the
 // playlist tables without touching existing favorites, and that 稍后再看 stays
 // a built-in view rather than a backfilled row.
-func TestV38CreatesPlaylistTables(t *testing.T) {
+func TestV39CreatesPlaylistTables(t *testing.T) {
 	db := openMigrated(t)
 	if _, err := db.Exec(schemaV1); err != nil {
 		t.Fatalf("create base schema: %v", err)
@@ -1635,7 +1672,7 @@ func TestV38CreatesPlaylistTables(t *testing.T) {
 
 	res, err := Migrate(db)
 	if err != nil {
-		t.Fatalf("migrate v37 -> v38: %v", err)
+		t.Fatalf("migrate v37 -> current: %v", err)
 	}
 	if res.SchemaVersion != currentSchemaVersion {
 		t.Fatalf("schema version = %d, want %d", res.SchemaVersion, currentSchemaVersion)

@@ -15,6 +15,7 @@ import {
   CopyPath,
   DeleteVideoPermanently,
   EmptyTrash as EmptyTrashBinding,
+  EnsureVideoPreview,
   GetTrashRetentionDays,
   GetServerPort,
   GetScrapeProxy,
@@ -155,6 +156,7 @@ import type {
   Highlight,
   HighlightItem,
   HighlightPreview,
+  PreviewState,
   TaskCenterDetail,
   TaskCenterPage,
   TaskQuery,
@@ -244,6 +246,10 @@ export const listHighlights = (): Promise<HighlightItem[]> => ListHighlights();
  */
 export const listVideoHighlights = (videoId: number): Promise<Highlight[]> =>
   ListVideoHighlights(videoId);
+
+/** 确保本地影片的悬停 / 长按预览片存在；需要时排队生成，立即返回当前状态。 */
+export const ensureVideoPreview = (videoId: number): Promise<PreviewState> =>
+  EnsureVideoPreview(videoId);
 
 /**
  * 新增一条精彩时刻：`endMs` 传 0 表示时刻截图，否则生成该时间段的循环 GIF。

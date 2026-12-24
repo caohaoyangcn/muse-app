@@ -70,6 +70,9 @@ type Service struct {
 	// highlights is the 精彩时刻 generator: one worker, the database as the
 	// durable truth, in-memory progress counters (see highlights.go).
 	highlights highlightState
+	// previews is the hover / long-press preview cache: one worker, a bounded
+	// in-memory queue and the video_previews table (see preview.go).
+	previews previewState
 }
 
 func NewService(repo VideoRepository, processor *Processor, dataDir string, log *slog.Logger,
@@ -101,6 +104,7 @@ func NewService(repo VideoRepository, processor *Processor, dataDir string, log 
 		}
 		return info.Size(), nil
 	}
+	s.initPreviewState()
 	return s
 }
 
@@ -401,6 +405,7 @@ func (s *Service) Remove(id int64) error {
 		return err
 	}
 	s.cancelHighlights(pendingHighlights)
+	s.removePreviewFiles(id)
 	s.removeThumbnail(v)
 	// A worker that was downloading this favorite's cover may write it back
 	// after the deletion (see removeThumbnail): asset cleanup is therefore a

@@ -313,3 +313,11 @@ func TestHighlightsGalleryEndpoint(t *testing.T) {
 		t.Errorf("video = %+v, want owning video attached", items[0].Video)
 	}
 }
+
+func (r *stubVideoRepo) GetVideoPreview(videoID int64) (*video.VideoPreview, error) {
+	return nil, video.ErrNotFound
+}
+
+func (r *stubVideoRepo) SaveVideoPreview(p *video.VideoPreview) (bool, error) {
+	return true, nil
+}

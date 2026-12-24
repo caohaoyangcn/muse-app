@@ -126,6 +126,10 @@ export function EnableCloudConnection(arg1) {
   return window['go']['main']['App']['EnableCloudConnection'](arg1);
 }
 
+export function EnsureVideoPreview(arg1) {
+  return window['go']['main']['App']['EnsureVideoPreview'](arg1);
+}
+
 export function EventContext() {
   return window['go']['main']['App']['EventContext']();
 }

@@ -80,6 +80,15 @@ func (s *Service) RemoveOrphanedImages() (ImageSweepResult, error) {
 	result.Scanned += highlights.Scanned
 	result.Removed += highlights.Removed
 	result.Bytes += highlights.Bytes
+
+	// Previews are addressed by video id (previews/pv-<id>.mp4), so ownership
+	// is the set of video rows that still exist. In-progress .part files are
+	// deliberately left alone here: a periodic sweep may run while ffmpeg is
+	// writing one; startup cleans those before the worker begins.
+	previews := s.sweepPreviewFiles(live)
+	result.Scanned += previews.Scanned
+	result.Removed += previews.Removed
+	result.Bytes += previews.Bytes
 	return result, nil
 }
 
@@ -177,6 +186,52 @@ func (s *Service) sweepHighlightFiles(kept map[string]struct{}) ImageSweepResult
 	}
 	if result.Removed > 0 {
 		s.log.Info("orphaned highlights removed", "files", result.Removed, "bytes", result.Bytes)
+	}
+	return result
+}
+
+// sweepPreviewFiles is the preview cache half of the sweep: it walks previews/
+// and deletes every pv-<id>.mp4 whose video row no longer exists. Only exact
+// generator names are candidates, so anything else in the folder is untouched.
+func (s *Service) sweepPreviewFiles(live map[int64]struct{}) ImageSweepResult {
+	var result ImageSweepResult
+	dir := filepath.Join(s.dataDir, PreviewRelativeDir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			s.log.Warn("sweep previews: read dir failed", "dir", dir, "err", err)
+		}
+		return result
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		result.Scanned++
+		id, ok := previewIDFromName(entry.Name())
+		if !ok {
+			continue
+		}
+		if _, exists := live[id]; exists {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		info, statErr := entry.Info()
+		if err := os.Remove(path); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			s.log.Warn("sweep previews: remove failed", "path", path, "err", err)
+			continue
+		}
+		result.Removed++
+		if statErr == nil {
+			result.Bytes += info.Size()
+		}
+		s.log.Debug("swept orphaned preview", "path", path)
+	}
+	if result.Removed > 0 {
+		s.log.Info("orphaned previews removed", "files", result.Removed, "bytes", result.Bytes)
 	}
 	return result
 }

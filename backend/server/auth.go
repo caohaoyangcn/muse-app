@@ -92,7 +92,7 @@ func requiresAccessKey(path string) bool {
 	if strings.HasPrefix(path, extensionPairPrefix) {
 		return false
 	}
-	for _, prefix := range []string{"/api/", "/stream/", "/thumbnails/", "/covers/", "/avatars/", "/highlights/"} {
+	for _, prefix := range []string{"/api/", "/stream/", "/thumbnails/", "/covers/", "/avatars/", "/highlights/", "/previews/"} {
 		if strings.HasPrefix(path, prefix) {
 			return true
 		}

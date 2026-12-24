@@ -21,6 +21,7 @@ export const httpClient: MuseClient = {
   },
   listHighlights: () => http.listHighlights(),
   listVideoHighlights: (videoId) => http.listVideoHighlights(videoId),
+  ensureVideoPreview: (videoId) => http.ensureVideoPreview(videoId),
 
   videoJav: (id) => http.javDetail(id),
   videoJavTask: (id) => http.javTask(id),

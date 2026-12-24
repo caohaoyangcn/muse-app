@@ -73,3 +73,15 @@ textarea {
 .filter-scroll::-webkit-scrollbar {
   display: none;
 }
+
+/* Long-press preview: the ring appears at 120ms and fills until the 400ms
+   trigger. Only rendered for previewable cards. */
+.press-progress-bar {
+  animation: press-fill 0.28s linear forwards;
+}
+
+@keyframes press-fill {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
