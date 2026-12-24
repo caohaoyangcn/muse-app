@@ -219,6 +219,8 @@ export const mockClient: MuseClient = {
     afterWrite(patch(id, { title, notes })),
   likeVideo: (id) => afterWrite(patch(id, { likeCount: byId(id).likeCount + 1 })),
   clearVideoLikes: (id) => afterWrite(patch(id, { likeCount: 0 })),
+  setVideoWatchLater: (id, watchLater) =>
+    afterWrite(patch(id, { watchLaterAt: watchLater ? (byId(id).watchLaterAt || Date.now()) : 0 })),
   removeVideo: (id) => {
     patch(id, { deletedAt: Date.now() });
     return afterWrite(undefined);

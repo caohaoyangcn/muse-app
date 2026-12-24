@@ -4,6 +4,7 @@ import { Icon as AstryxIcon, registerIcons, type IconSize } from "@astryxdesign/
 import { cn } from "../lib/utils";
 import {
   ArchiveIcon,
+  ClockIcon,
   DuplicateIcon,
   FolderIcon,
   FolderOpenIcon,
@@ -35,6 +36,7 @@ import {
  */
 registerIcons({
   "muse:archive": <ArchiveIcon />,
+  "muse:clock": <ClockIcon />,
   "muse:duplicate": <DuplicateIcon />,
   "muse:folder": <FolderIcon />,
   "muse:folder-open": <FolderOpenIcon />,
@@ -73,6 +75,7 @@ const BUILTIN = {
 export type MuseIconName =
   | keyof typeof BUILTIN
   | "archive"
+  | "clock"
   | "duplicate"
   | "folder"
   | "folder-open"

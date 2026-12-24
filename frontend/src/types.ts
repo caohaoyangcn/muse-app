@@ -100,6 +100,7 @@ export const STATUS_MISSING: VideoStatus = "missing";
 // is not a filter — it opens as its own workspace tab.
 export type ViewFilter =
   | { kind: "all" }
+  | { kind: "watchLater" }
   | { kind: "highlights" }
   | { kind: "recent" }
   | { kind: "tasks" }

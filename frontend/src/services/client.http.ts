@@ -43,6 +43,7 @@ export const httpClient: MuseClient = {
   updateVideoInfo: (id, title, notes) => http.updateVideoInfo(id, title, notes),
   likeVideo: (id) => http.likeVideo(id),
   clearVideoLikes: (id) => http.clearVideoLikes(id),
+  setVideoWatchLater: (id, watchLater) => http.setVideoWatchLater(id, watchLater),
   removeVideo: (id) => http.removeVideo(id),
   restoreVideo: (id) => http.restoreVideo(id),
   deleteVideoPermanently: (id) => http.deleteVideoPermanently(id),

@@ -25,6 +25,7 @@ export function makeVideo(overrides: Partial<Video> = {}): Video {
     createdAt: 1_700_000_000_000,
     updatedAt: 1_700_000_000_000,
     lastOpenedAt: 0,
+    watchLaterAt: 0,
     status: "available",
     volumeOffline: false,
     volumeRoot: "D:\\",

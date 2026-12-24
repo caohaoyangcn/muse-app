@@ -37,6 +37,7 @@ export const wailsClient: MuseClient = {
   updateVideoInfo: (id, title, notes) => api.updateVideoInfo(id, title, notes),
   likeVideo: (id) => api.likeVideo(id),
   clearVideoLikes: (id) => api.clearVideoLikes(id),
+  setVideoWatchLater: (id, watchLater) => api.setVideoWatchLater(id, watchLater),
   removeVideo: (id) => api.removeVideo(id),
   restoreVideo: (id) => api.restoreVideo(id),
   deleteVideoPermanently: (id) => api.deleteVideoPermanently(id),

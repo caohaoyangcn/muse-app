@@ -303,6 +303,10 @@ export function clearVideoLikes(id: number): Promise<Video> {
   return jsonRequest<Video>(`${API}/videos/${id}/likes`, "DELETE");
 }
 
+export function setVideoWatchLater(id: number, watchLater: boolean): Promise<Video> {
+  return jsonRequest<Video>(`${API}/videos/${id}/watch-later`, "PUT", { watchLater });
+}
+
 /**
  * 最佳努力地记录一次播放：实际播放已交给 Infuse / VLC 或 OpenList，服务端
  * 只更新时间戳。`keepalive` 让请求在 `window.location.href` 跳转后仍能发出；

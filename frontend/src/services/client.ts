@@ -80,6 +80,7 @@ export interface MuseClient {
   updateVideoInfo(id: number, title: string, notes: string): Promise<Video>;
   likeVideo(id: number): Promise<Video>;
   clearVideoLikes(id: number): Promise<Video>;
+  setVideoWatchLater(id: number, watchLater: boolean): Promise<Video>;
   removeVideo(id: number): Promise<void>;
   restoreVideo(id: number): Promise<void>;
   deleteVideoPermanently(id: number): Promise<void>;
@@ -146,6 +147,7 @@ export const client: MuseClient = {
   updateVideoInfo: (id, title, notes) => bound().updateVideoInfo(id, title, notes),
   likeVideo: (id) => bound().likeVideo(id),
   clearVideoLikes: (id) => bound().clearVideoLikes(id),
+  setVideoWatchLater: (id, watchLater) => bound().setVideoWatchLater(id, watchLater),
   removeVideo: (id) => bound().removeVideo(id),
   restoreVideo: (id) => bound().restoreVideo(id),
   deleteVideoPermanently: (id) => bound().deleteVideoPermanently(id),

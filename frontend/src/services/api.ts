@@ -50,6 +50,7 @@ import {
   RotateLanAccessKey,
   SearchVideos,
   ServerStatus,
+  SetVideoWatchLater,
   SetServerPort,
   SetScrapeProxy,
   SetHiddenTags,
@@ -381,6 +382,10 @@ export const likeVideo = (id: number): Promise<Video> => LikeVideo(id);
 
 /** 清空某视频的点赞数（编辑信息窗口内）。 */
 export const clearVideoLikes = (id: number): Promise<Video> => ClearVideoLikes(id);
+
+/** 加入或移出稍后再看；加入时间由后端记录并决定队列顺序。 */
+export const setVideoWatchLater = (id: number, watchLater: boolean): Promise<Video> =>
+  SetVideoWatchLater(id, watchLater);
 
 export const openVideo = (id: number): Promise<void> => OpenVideo(id);
 

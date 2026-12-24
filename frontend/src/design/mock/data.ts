@@ -302,6 +302,7 @@ function makeVideo(seed: Seed, index: number): Video {
     createdAt,
     updatedAt: createdAt + 30_000,
     lastOpenedAt: opened,
+    watchLaterAt: 0,
     status: seed.status === "missing" ? "missing" : "available",
     volumeOffline: seed.volumeOffline === true,
     volumeRoot: remote ? "" : "D:\\",
