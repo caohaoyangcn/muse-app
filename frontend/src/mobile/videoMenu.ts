@@ -1,11 +1,15 @@
+import { createElement } from "react";
+
 import type { Video } from "../types";
 import type { DropdownMenuOption } from "../ui/astryx";
+import { Icon } from "../ui/icon";
 
 /** What the shell does with a card's overflow-menu action. */
 export interface VideoMenuActions {
   onPlay: (video: Video) => void;
   onChoosePlayer: (video: Video) => void;
   onDetails: (video: Video) => void;
+  onToggleWatchLater: (video: Video) => void;
   onLike: (video: Video) => void;
   onEdit: (video: Video) => void;
   onRemove: (video: Video) => void;
@@ -44,6 +48,11 @@ export function videoMenuItems(video: Video, actions: VideoMenuActions): Dropdow
       onClick: () => actions.onChoosePlayer(video),
     },
     { label: "查看详情", onClick: () => actions.onDetails(video) },
+    {
+      label: video.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看",
+      icon: createElement(Icon, { name: "clock" }),
+      onClick: () => actions.onToggleWatchLater(video),
+    },
     {
       label: video.likeCount > 0 ? `点赞（${video.likeCount} 次）` : "点赞",
       onClick: () => actions.onLike(video),

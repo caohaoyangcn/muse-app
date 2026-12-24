@@ -15,7 +15,14 @@
 // strings (CJK, punctuation, even "/") and a "/" would be split by the browser
 // before this module could decode the segment.
 
-export type Tab = "library" | "highlights" | "actors" | "scrape" | "duplicates" | "trash";
+export type Tab =
+  | "library"
+  | "watchLater"
+  | "highlights"
+  | "actors"
+  | "scrape"
+  | "duplicates"
+  | "trash";
 
 export type Route =
   | { kind: "tab"; tab: Tab }
@@ -25,6 +32,7 @@ export type Route =
 
 const TAB_PATHS: Record<Tab, string> = {
   library: "/",
+  watchLater: "/watch-later",
   highlights: "/highlights",
   actors: "/actors",
   scrape: "/scrape",
@@ -45,6 +53,8 @@ export function parseRoute(pathname: string, search = ""): Route {
     switch (segments[0]) {
       case "library":
         return { kind: "tab", tab: "library" };
+      case "watch-later":
+        return { kind: "tab", tab: "watchLater" };
       case "highlights":
         return { kind: "tab", tab: "highlights" };
       case "actors":

@@ -6,6 +6,7 @@ import { Badge, ClickableCard, Text, compactBadgeClass } from "../../ui/astryx";
 import { BottomSheet } from "../../ui/sheet";
 import { CoverImage } from "../../ui/cover";
 import { Icon } from "../../ui/icon";
+import { Button } from "../../ui/button";
 
 type CollectionItem = Extract<LibraryItem, { kind: "collection" }>;
 
@@ -21,10 +22,12 @@ export function CollectionSheet({
   item,
   onClose,
   onOpen,
+  onToggleWatchLater,
 }: {
   item: CollectionItem | null;
   onClose: () => void;
   onOpen: (video: Video) => void;
+  onToggleWatchLater: (id: number) => void;
 }) {
   const totals = item ? collectionTotals(item.members) : null;
   return (
@@ -42,7 +45,12 @@ export function CollectionSheet({
               .join(" · ")}
           </div>
           {item.members.map((video) => (
-            <MemberRow key={video.id} onOpen={onOpen} video={video} />
+            <MemberRow
+              key={video.id}
+              onOpen={onOpen}
+              onToggleWatchLater={onToggleWatchLater}
+              video={video}
+            />
           ))}
         </div>
       ) : null}
@@ -50,7 +58,15 @@ export function CollectionSheet({
   );
 }
 
-function MemberRow({ video, onOpen }: { video: Video; onOpen: (video: Video) => void }) {
+function MemberRow({
+  video,
+  onOpen,
+  onToggleWatchLater,
+}: {
+  video: Video;
+  onOpen: (video: Video) => void;
+  onToggleWatchLater: (id: number) => void;
+}) {
   const offline = video.volumeOffline === true;
   const missing = !offline && video.status === "missing";
   const sourceOffline = video.sourceId > 0 && video.sourceOffline === true;
@@ -99,7 +115,22 @@ function MemberRow({ video, onOpen }: { video: Video; onOpen: (video: Video) => 
           </span>
           <span className="truncate text-[11px] leading-4 text-[var(--muted)]">{meta}</span>
         </span>
-        <Icon className="size-3.5 shrink-0 text-[var(--muted)]" name="chevron-right" />
+        <Button
+          aria-label={video.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看"}
+          className={
+            video.watchLaterAt > 0
+              ? "size-8 shrink-0 rounded-full bg-[rgba(124,92,255,0.14)] text-[var(--accent-text)]"
+              : "size-8 shrink-0 rounded-full text-[var(--muted)]"
+          }
+          icon={<Icon className="size-3.5" name="clock" />}
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggleWatchLater(video.id);
+          }}
+          size="sm"
+          tooltip={video.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看"}
+          variant="ghost"
+        />
       </div>
     </ClickableCard>
   );

@@ -14,3 +14,11 @@ describe("task detail route", () => {
     expect(parseRoute("/tasks/nope")).toEqual({ kind: "tab", tab: "library" });
   });
 });
+
+describe("watch later route", () => {
+  it("round-trips the watch later queue through the URL", () => {
+    const route = parseRoute("/watch-later");
+    expect(route).toEqual({ kind: "tab", tab: "watchLater" });
+    expect(routeHref(route)).toBe("/watch-later");
+  });
+});

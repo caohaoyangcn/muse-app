@@ -45,11 +45,19 @@ export function ActorFilmsView({
   const [openCollection, setOpenCollection] = useState<
     Extract<LibraryItem, { kind: "collection" }> | null
   >(null);
+  const liveCollection = useMemo(
+    () =>
+      openCollection
+        ? items.find(
+            (item): item is Extract<LibraryItem, { kind: "collection" }> =>
+              item.kind === "collection" && item.key === openCollection.key,
+          ) ?? null
+        : null,
+    [openCollection, items],
+  );
   useEffect(() => {
-    if (openCollection && !items.some((item) => item.key === openCollection.key)) {
-      setOpenCollection(null);
-    }
-  }, [openCollection, items]);
+    if (openCollection && !liveCollection) setOpenCollection(null);
+  }, [openCollection, liveCollection]);
 
   // A new keyword is a new paged list and starts at the top; the first render
   // is skipped so a history restore is not overridden.
@@ -127,9 +135,13 @@ export function ActorFilmsView({
       </div>
 
       <CollectionSheet
-        item={openCollection}
+        item={liveCollection}
         onClose={() => setOpenCollection(null)}
         onOpen={onOpenVideo}
+        onToggleWatchLater={(id) => {
+          const video = shown.find((candidate) => candidate.id === id);
+          if (video) actions.onToggleWatchLater(video);
+        }}
       />
     </div>
   );

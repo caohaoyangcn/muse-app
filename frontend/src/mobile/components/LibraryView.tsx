@@ -44,6 +44,7 @@ import type { VideoMenuActions } from "../videoMenu";
 import { EmptyState, Spinner } from "../../ui/astryx";
 import { FilterChips } from "../../views/library/FilterChips";
 import { useRandomPick } from "../../views/random/useRandomPick";
+import { watchLaterVideos } from "../../utils/watchLater";
 
 const collator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
 
@@ -61,21 +62,25 @@ const NO_VIDEOS: Video[] = [];
  * selection.
  */
 export function LibraryView({
+  scope = "all",
   keyword,
   filters,
   onFiltersChange,
   filterOpen,
   onFilterOpenChange,
+  onOpenLibrary,
   onOpenVideo,
   actions,
   openMenuId,
   onMenuOpenChange,
 }: {
+  scope?: "all" | "watchLater";
   keyword: string;
   filters: LibraryFilters;
   onFiltersChange: (next: LibraryFilters) => void;
   filterOpen: boolean;
   onFilterOpenChange: (open: boolean) => void;
+  onOpenLibrary: () => void;
   onOpenVideo: (v: Video) => void;
   actions: VideoMenuActions;
   openMenuId: number | null;
@@ -93,12 +98,19 @@ export function LibraryView({
     return keyword ? client.searchVideos(keyword) : client.listVideos();
   }, [keyword]);
 
-  const { data, loading, error, reload } = useLiveQuery(fetchLibrary, `library:${keyword}`, {
-    keepPreviousData: true,
-  });
-  const baseVideos = data ?? NO_VIDEOS;
+  const { data, loading, error, reload } = useLiveQuery(
+    fetchLibrary,
+    `library:${scope}:${keyword}`,
+    { keepPreviousData: true },
+  );
+  const rawVideos = data ?? NO_VIDEOS;
+  const baseVideos = useMemo(
+    () => (scope === "watchLater" ? watchLaterVideos(rawVideos) : rawVideos),
+    [rawVideos, scope],
+  );
 
   const sorted = useMemo(() => {
+    if (scope === "watchLater") return baseVideos;
     const copy = [...baseVideos];
     const dir = sortDir === "asc" ? 1 : -1;
     copy.sort((a, b) => {
@@ -123,7 +135,7 @@ export function LibraryView({
       return cmp * dir;
     });
     return copy;
-  }, [baseVideos, sortKey, sortDir]);
+  }, [baseVideos, scope, sortKey, sortDir]);
 
   // Identity of the list the paging depth belongs to. A different filter, sort
   // or keyword is a different list, and each one remembers how far it was
@@ -132,6 +144,7 @@ export function LibraryView({
   const listKey = useMemo(
     () =>
       [
+        scope,
         sortKey,
         sortDir,
         keyword,
@@ -139,7 +152,7 @@ export function LibraryView({
         filters.actors.join(","),
         filters.disks.join(","),
       ].join("|"),
-    [sortKey, sortDir, keyword, filters.tags, filters.actors, filters.disks],
+    [scope, sortKey, sortDir, keyword, filters.tags, filters.actors, filters.disks],
   );
 
   const tagOptions = useMemo(
@@ -156,8 +169,11 @@ export function LibraryView({
   );
   const shown = useMemo(() => filterVideos(sorted, filters), [sorted, filters]);
   const drawPool = useMemo(
-    () => shown.filter((video) => video.status !== "missing" && video.volumeOffline !== true),
-    [shown],
+    () =>
+      scope === "watchLater"
+        ? []
+        : shown.filter((video) => video.status !== "missing" && video.volumeOffline !== true),
+    [scope, shown],
   );
   const randomPick = useRandomPick(drawPool);
   // The phone wall renders cards too: a work split across several visible
@@ -167,13 +183,21 @@ export function LibraryView({
   const [openCollection, setOpenCollection] = useState<
     Extract<LibraryItem, { kind: "collection" }> | null
   >(null);
+  const liveCollection = useMemo(
+    () =>
+      openCollection
+        ? shownItems.find(
+            (item): item is Extract<LibraryItem, { kind: "collection" }> =>
+              item.kind === "collection" && item.key === openCollection.key,
+          ) ?? null
+        : null,
+    [openCollection, shownItems],
+  );
   // A refresh or a filter change can take the work off screen; the sheet must
   // not outlive its card.
   useEffect(() => {
-    if (openCollection && !shownItems.some((item) => item.key === openCollection.key)) {
-      setOpenCollection(null);
-    }
-  }, [openCollection, shownItems]);
+    if (openCollection && !liveCollection) setOpenCollection(null);
+  }, [openCollection, liveCollection]);
   const count = filterCount(filters);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   // A new filter, sort or keyword is a different list and starts at its top.
@@ -212,6 +236,17 @@ export function LibraryView({
       {/* One line at rest. The sheet holds the conditions; this bar only names
           the current ones and offers the two actions used mid-scroll. */}
       <div className="shrink-0 px-3 pb-2 pt-1.5">
+        {scope === "watchLater" ? (
+          <div className="mb-2 flex items-end justify-between gap-3 px-1 pt-1">
+            <div>
+              <h2 className="m-0 text-[17px] font-semibold leading-6 text-[var(--text)]">稍后再看</h2>
+              <p className="mb-0 mt-0.5 text-[11px] leading-4 text-[var(--muted)]">最新加入在前</p>
+            </div>
+            <span className="shrink-0 text-[11px] leading-4 text-[var(--muted)] tabular-nums">
+              {shown.length} 部
+            </span>
+          </div>
+        ) : null}
         <Toolbar
           className="px-0 py-0"
           endContent={
@@ -265,35 +300,39 @@ export function LibraryView({
                 ) : null}
               </Button>
 
-              <Button
-                aria-label={`排序：${SORT_LABELS[sortKey]} ${sortDir === "asc" ? "升序" : "降序"}，点击调整`}
-                className="h-9 min-w-0 shrink gap-1 rounded-full border-[var(--border)] bg-[var(--panel-2)] px-3 text-xs text-[var(--text)]"
-                onClick={() => setSortOpen(true)}
-                size="sm"
-                variant="ghost"
-              >
-                <span className="truncate">{SORT_LABELS[sortKey]}</span>
-                <Icon
-                  className={cn("size-3 shrink-0", sortDir === "asc" && "rotate-180")}
-                  name="chevron-down"
-                />
-              </Button>
+              {scope === "watchLater" ? null : (
+                <>
+                  <Button
+                    aria-label={`排序：${SORT_LABELS[sortKey]} ${sortDir === "asc" ? "升序" : "降序"}，点击调整`}
+                    className="h-9 min-w-0 shrink gap-1 rounded-full border-[var(--border)] bg-[var(--panel-2)] px-3 text-xs text-[var(--text)]"
+                    onClick={() => setSortOpen(true)}
+                    size="sm"
+                    variant="ghost"
+                  >
+                    <span className="truncate">{SORT_LABELS[sortKey]}</span>
+                    <Icon
+                      className={cn("size-3 shrink-0", sortDir === "asc" && "rotate-180")}
+                      name="chevron-down"
+                    />
+                  </Button>
 
-              <Button
-                aria-label={
-                  drawPool.length === 0 ? "抽一部，当前筛选没有可播放的影片" : "抽一部"
-                }
-                className={cn(
-                  "h-9 shrink-0 gap-1 rounded-full border border-[rgba(124,92,255,0.55)] bg-[rgba(124,92,255,0.16)] px-3 text-xs text-[var(--text)]",
-                  drawPool.length === 0 && "opacity-[.45]",
-                )}
-                disabled={drawPool.length === 0}
-                icon={<Shuffle className="size-3.5" />}
-                onClick={() => randomPick.draw()}
-                variant="ghost"
-              >
-                抽一部
-              </Button>
+                  <Button
+                    aria-label={
+                      drawPool.length === 0 ? "抽一部，当前筛选没有可播放的影片" : "抽一部"
+                    }
+                    className={cn(
+                      "h-9 shrink-0 gap-1 rounded-full border border-[rgba(124,92,255,0.55)] bg-[rgba(124,92,255,0.16)] px-3 text-xs text-[var(--text)]",
+                      drawPool.length === 0 && "opacity-[.45]",
+                    )}
+                    disabled={drawPool.length === 0}
+                    icon={<Shuffle className="size-3.5" />}
+                    onClick={() => randomPick.draw()}
+                    variant="ghost"
+                  >
+                    抽一部
+                  </Button>
+                </>
+              )}
             </div>
           }
           variant="transparent"
@@ -313,10 +352,29 @@ export function LibraryView({
           <div className="flex items-center justify-center py-20"><Spinner size="lg" /></div>
         ) : error ? (
           <EmptyState actions={<Button onClick={reload} variant="primary">重试</Button>} description={error} title="加载失败" />
+        ) : scope === "watchLater" && sorted.length === 0 && !keyword ? (
+          <EmptyState
+            actions={
+              <Button
+                onClick={() => {
+                  resetFilters();
+                  onOpenLibrary();
+                }}
+                variant="primary"
+              >
+                去全部收藏
+              </Button>
+            }
+            description="在收藏库卡片右上角打开菜单，把想留到之后看的影片加入这里。"
+            icon={<Icon className="size-8 text-[var(--accent-text)]" name="clock" />}
+            title="还没有稍后再看的影片"
+          />
         ) : sorted.length === 0 ? (
           <EmptyState
             description={
-              keyword
+              scope === "watchLater" && keyword
+                ? "没有标题、番号或演员匹配的稍后再看影片"
+                : keyword
                 ? count > 0
                   ? "当前筛选内没有匹配的收藏，换个关键词或减少筛选"
                   : "换个关键词试试"
@@ -325,7 +383,9 @@ export function LibraryView({
                   : "在桌面端添加收藏后会出现在这里"
             }
             title={
-              keyword
+              scope === "watchLater" && keyword
+                ? "没有匹配的影片"
+                : keyword
                 ? "没有匹配的视频"
                 : count > 0
                   ? "当前筛选没有视频"
@@ -358,9 +418,13 @@ export function LibraryView({
       </div>
 
       <CollectionSheet
-        item={openCollection}
+        item={liveCollection}
         onClose={() => setOpenCollection(null)}
         onOpen={onOpenVideo}
+        onToggleWatchLater={(id) => {
+          const video = shown.find((candidate) => candidate.id === id);
+          if (video) actions.onToggleWatchLater(video);
+        }}
       />
 
       <RandomPickSheet
@@ -389,14 +453,16 @@ export function LibraryView({
         tags={tagOptions}
       />
 
-      <SortSheet
-        onClose={() => setSortOpen(false)}
-        onSortDir={setDir}
-        onSortKey={setSort}
-        open={sortOpen}
-        sortDir={sortDir}
-        sortKey={sortKey}
-      />
+      {scope === "watchLater" ? null : (
+        <SortSheet
+          onClose={() => setSortOpen(false)}
+          onSortDir={setDir}
+          onSortKey={setSort}
+          open={sortOpen}
+          sortDir={sortDir}
+          sortKey={sortKey}
+        />
+      )}
     </div>
   );
 }

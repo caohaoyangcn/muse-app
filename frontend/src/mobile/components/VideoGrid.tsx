@@ -82,8 +82,16 @@ function OverlayMeta({ v }: { v: Video }) {
       : [formatDuration(v.durationMs), formatFileSize(v.fileSize)].filter(Boolean).join(" · ");
   return (
     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/70 to-transparent px-2.5 pb-2.5 pt-10">
-      {v.mosaicRestored || v.backedUp ? (
+      {v.watchLaterAt > 0 || v.mosaicRestored || v.backedUp ? (
         <div className="mb-1 flex flex-wrap gap-1">
+          {v.watchLaterAt > 0 ? (
+            <Badge
+              className={compactBadgeClass}
+              icon={<Icon className="size-2.5" name="clock" />}
+              label="稍后"
+              variant="purple"
+            />
+          ) : null}
           {v.mosaicRestored ? <Badge className={compactBadgeClass} label="马赛克破解" variant="purple" /> : null}
           {v.backedUp ? <Badge className={compactBadgeClass} label="已备份" variant="success" /> : null}
         </div>
@@ -219,6 +227,7 @@ function CollectionPoster({
   const meta = [`${item.members.length} 集`, formatDuration(totals.durationMs)]
     .filter(Boolean)
     .join(" · ");
+  const watchLaterCount = item.members.filter((video) => video.watchLaterAt > 0).length;
   return (
     <ClickableCard
       className="relative isolate overflow-hidden border border-white/[0.07] bg-[#101013]"
@@ -249,6 +258,15 @@ function CollectionPoster({
             label={`合集 · ${item.members.length} 集`}
           />
         </span>
+        {watchLaterCount > 0 ? (
+          <span className="absolute right-2 top-2 z-10">
+            <Badge
+              className="border-transparent bg-[rgba(42,38,66,0.92)] text-[var(--accent-text)]"
+              icon={<Icon className="size-3" name="clock" />}
+              label={`${watchLaterCount} 集`}
+            />
+          </span>
+        ) : null}
       </div>
     </ClickableCard>
   );
@@ -289,6 +307,11 @@ export function VideoList({
           const collection = item.kind === "collection" ? item : null;
           const v = item.kind === "collection" ? item.members[0] : item.video;
           const totals = collection ? collectionTotals(collection.members) : null;
+          const watchLaterCount = collection
+            ? collection.members.filter((member) => member.watchLaterAt > 0).length
+            : v.watchLaterAt > 0
+              ? 1
+              : 0;
           const meta = totals
             ? [
                 `${item.kind === "collection" ? item.members.length : 0} 集`,
@@ -329,6 +352,14 @@ export function VideoList({
                   </span>
                   <span className="mt-1 flex h-4 min-w-0 items-center gap-1 text-[11px] text-[var(--muted)]">
                     <span className="truncate">{meta}</span>
+                    {watchLaterCount > 0 ? (
+                      <Badge
+                        className={compactBadgeClass}
+                        icon={<Icon className="size-2.5" name="clock" />}
+                        label={collection ? `${watchLaterCount} 集已加入` : "稍后再看"}
+                        variant="purple"
+                      />
+                    ) : null}
                     {v.mosaicRestored ? <Badge className={compactBadgeClass} label="马赛克破解" variant="purple" /> : null}
                     {v.backedUp ? <Badge className={compactBadgeClass} label="已备份" variant="success" /> : null}
                   </span>

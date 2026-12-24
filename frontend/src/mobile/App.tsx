@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Video } from "../types";
+import { useLiveQuery } from "../hooks/useLiveQuery";
 import { NO_FILTERS, type LibraryFilters } from "../utils/libraryFilter";
+import { watchLaterVideos } from "../utils/watchLater";
 import ErrorBoundary from "../ui/error-boundary";
 import { Drawer, DrawerHeader, DrawerRow, DrawerSection } from "../ui/drawer";
 import { IconButton } from "../ui/astryx";
@@ -69,6 +71,7 @@ const NAV_ITEMS: {
   section: "browse" | "tools";
 }[] = [
   { tab: "library", label: "全部收藏", icon: "star", section: "browse" },
+  { tab: "watchLater", label: "稍后再看", icon: "clock", section: "browse" },
   { tab: "highlights", label: "精彩时刻", icon: "sparkles", section: "browse" },
   { tab: "actors", label: "演员", icon: "users", section: "browse" },
   { tab: "scrape", label: "任务", icon: "list-checks", section: "tools" },
@@ -115,6 +118,15 @@ export default function App() {
   // The slide-out drawer is an overlay like the sheets: open while the user is
   // choosing a section, closed by a tap outside, Escape, or the back gesture.
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // The drawer's counters are refreshed every time it opens, instead of keeping
+  // a second copy of the list synchronized for the whole session.
+  const drawerQuery = useLiveQuery(() => client.listVideos(), "mobile:drawer-counts", {
+    enabled: drawerOpen,
+  });
+  const drawerTotal = drawerQuery.data?.length;
+  const drawerWatchLater = drawerQuery.data
+    ? watchLaterVideos(drawerQuery.data).length
+    : undefined;
 
   const [playerVideo, setPlayerVideo] = useState<Video | null>(null);
   const [playerNotice, setPlayerNotice] = useState<string | undefined>();
@@ -150,7 +162,9 @@ export default function App() {
   // library list is on screen. The actor views carry their own keyword box, and
   // leaving the library search visible there would present a second, inert
   // field right above it.
-  const showSearch = route.kind === "tab" && (route.tab === "library" || route.tab === "highlights");
+  const showSearch =
+    route.kind === "tab" &&
+    (route.tab === "library" || route.tab === "watchLater" || route.tab === "highlights");
 
   /** Writes a route to the address bar and the UI in one step. */
   const navigate = useCallback((next: Route, options?: { replace?: boolean }) => {
@@ -473,6 +487,20 @@ export default function App() {
     [toast],
   );
 
+  const toggleWatchLater = useCallback(
+    async (video: Video) => {
+      const next = !(video.watchLaterAt > 0);
+      try {
+        await client.setVideoWatchLater(video.id, next);
+        toast(next ? "已加入稍后再看" : "已移出稍后再看");
+        invalidate();
+      } catch (e) {
+        toast(e instanceof ApiError ? e.message : "更新稍后再看失败", "error");
+      }
+    },
+    [toast],
+  );
+
   // The card overflow menu. MoreMenu lives on each card, so the shell only
   // tracks which one is open: that keeps the Android back gesture closing the
   // sheet through the same history entry as the other overlays.
@@ -489,6 +517,10 @@ export default function App() {
     onDetails: (video) => {
       setMenuVideo(null);
       openVideo(video);
+    },
+    onToggleWatchLater: (video) => {
+      setMenuVideo(null);
+      void toggleWatchLater(video);
     },
     onLike: (video) => {
       setMenuVideo(null);
@@ -560,7 +592,13 @@ export default function App() {
             <Input
               aria-label="搜索"
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={activeTab === "highlights" ? "搜索精彩时刻" : "搜索"}
+              placeholder={
+                activeTab === "highlights"
+                  ? "搜索精彩时刻"
+                  : activeTab === "watchLater"
+                    ? "搜索稍后再看"
+                    : "搜索"
+              }
               type="search"
               value={search}
             />
@@ -582,6 +620,7 @@ export default function App() {
           onEdit={setEditVideo}
           onOpenVideo={openVideo}
           onPlay={requestPlay}
+          onToggleWatchLater={toggleWatchLater}
           onSelectActor={openActor}
           videoId={route.videoId}
         />
@@ -608,7 +647,7 @@ export default function App() {
           onOpenVideo={openVideo}
           selectedTaskId={route.taskId}
         />
-      ) : activeTab === "library" ? (
+      ) : activeTab === "library" || activeTab === "watchLater" ? (
         <LibraryView
           filterOpen={filterOpen}
           filters={filters}
@@ -617,8 +656,10 @@ export default function App() {
           onFilterOpenChange={setFilterOpen}
           onFiltersChange={setFilters}
           onMenuOpenChange={handleMenuOpenChange}
+          onOpenLibrary={() => selectTab("library")}
           onOpenVideo={openVideo}
           openMenuId={menuVideo?.id ?? null}
+          scope={activeTab === "watchLater" ? "watchLater" : "all"}
         />
       ) : activeTab === "highlights" ? (
         <HighlightsGalleryView
@@ -686,6 +727,13 @@ export default function App() {
           {BROWSE_ITEMS.map((item) => (
             <DrawerRow
               active={activeTab === item.tab}
+              hint={
+                item.tab === "library"
+                  ? drawerTotal
+                  : item.tab === "watchLater"
+                    ? drawerWatchLater
+                    : undefined
+              }
               icon={<Icon name={item.icon} />}
               key={item.tab}
               label={item.label}

@@ -83,6 +83,7 @@ export function VideoDetailView({
   onBack,
   onPlay,
   onChoosePlayer,
+  onToggleWatchLater,
   onSelectActor,
   onOpenVideo,
   onEdit,
@@ -91,6 +92,7 @@ export function VideoDetailView({
   onBack: () => void;
   onPlay: (v: Video) => void;
   onChoosePlayer: (v: Video) => void;
+  onToggleWatchLater: (v: Video) => void;
   onSelectActor: (name: string) => void;
   /** Open a 类似影片 recommendation: the shell pushes that detail screen. */
   onOpenVideo: (v: Video) => void;
@@ -232,6 +234,18 @@ export function VideoDetailView({
                 variant="default"
               >
                 {v.likeCount > 0 ? v.likeCount : "点赞"}
+              </Button>
+              <Button
+                className={
+                  v.watchLaterAt > 0
+                    ? "border-[rgba(179,162,255,0.36)] bg-[var(--accent-bg)] text-[var(--accent-text)]"
+                    : undefined
+                }
+                icon={<Icon className="size-4" name="clock" />}
+                onClick={() => onToggleWatchLater(v)}
+                tooltip={v.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看"}
+              >
+                {v.watchLaterAt > 0 ? "已加入" : "稍后"}
               </Button>
             </div>
             {v.volumeOffline ? (
