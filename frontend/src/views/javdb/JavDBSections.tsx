@@ -38,7 +38,7 @@ function stateCopy(
         text:
           platform === "mobile"
             ? "请在已登录 JavDB 的桌面浏览器中打开这部作品的 JavDB 详情页，采集后这里会自动更新。"
-            : "在浏览器中打开这部作品的 JavDB 详情页时会自动采集；也可以点右上角「重新同步」标记待刷新。",
+            : "在浏览器中打开这部作品的 JavDB 详情页时会自动采集并更新；也可以点右上角「重新同步」标记待刷新。",
       };
     case "pending":
       return {

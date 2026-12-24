@@ -123,10 +123,11 @@ func (l *Library) QueueJavDBSync(videoID int64, trigger tasks.Trigger) (tasks.Ta
 
 // RecordJavDBVisit handles data parsed from a JavDB detail page the user has
 // actually opened in their browser. There is no background fetch: Muse matches
-// the page's 番号 against live favorites and only queues work for a favorite
-// that has not been collected yet (or for one with an active refresh). A
-// favorite that already succeeded is left alone until the user explicitly asks
-// for a refresh from the detail panel.
+// the page's 番号 against live favorites and submits the latest data. Ratings
+// and comments can change between visits, so a successful visit always
+// re-queues and overwrites an already-succeeded favorite instead of skipping
+// it. A failed visit never replaces a successful snapshot and never creates
+// work for a favorite that has not been collected yet.
 func (l *Library) RecordJavDBVisit(visit javdb.Visit) (int, error) {
 	if l.javdb == nil {
 		return 0, fmt.Errorf("JavDB 同步服务未初始化")
@@ -169,15 +170,15 @@ func (l *Library) RecordJavDBVisit(visit javdb.Visit) (int, error) {
 		if err != nil {
 			return updated, err
 		}
-		if snapshot != nil && snapshot.SyncStatus == javdb.JobSucceeded {
+		// A failed page visit must not downgrade an existing successful
+		// snapshot or create work for a favorite that has never been queued.
+		if result != javdb.ResultOK &&
+			(snapshot == nil || snapshot.SyncStatus == javdb.JobSucceeded) {
 			continue
 		}
-		// A failed page visit must not create work for a favorite that has
-		// never been queued; there is no task the user asked for.
-		if result != javdb.ResultOK && snapshot == nil {
-			continue
-		}
-		if snapshot == nil || snapshot.SyncStatus == javdb.JobFailed {
+		if snapshot == nil ||
+			snapshot.SyncStatus == javdb.JobSucceeded ||
+			snapshot.SyncStatus == javdb.JobFailed {
 			if _, _, err := l.QueueJavDBSync(match.VideoID, tasks.TriggerRule); err != nil {
 				return updated, err
 			}

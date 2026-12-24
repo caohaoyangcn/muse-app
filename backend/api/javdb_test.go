@@ -78,7 +78,7 @@ func newVisitTestLibrary(t *testing.T) (*Library, *javdb.Service, *tasks.Manager
 	return lib, svc, manager, videoID
 }
 
-func TestRecordJavDBVisitCollectsUnratedFavoriteThenSkipsIt(t *testing.T) {
+func TestRecordJavDBVisitOverwritesSucceededFavoriteOnRepeatVisit(t *testing.T) {
 	lib, svc, _, videoID := newVisitTestLibrary(t)
 	visit := javdb.Visit{
 		Code: "IPX-633", Result: javdb.ResultOK, Rating: 4.43, RatingCount: 2302,
@@ -91,7 +91,7 @@ func TestRecordJavDBVisitCollectsUnratedFavoriteThenSkipsIt(t *testing.T) {
 	if err != nil || updated != 1 {
 		t.Fatalf("first visit = %d, err = %v; want 1", updated, err)
 	}
-	waitForTaskItem(t, lib, func(current tasks.Task) bool {
+	first := waitForTaskItem(t, lib, func(current tasks.Task) bool {
 		return current.Type == tasks.TypeJavDBSync && current.State == tasks.StateFinished &&
 			current.Outcome == tasks.OutcomeSucceeded
 	})
@@ -103,19 +103,57 @@ func TestRecordJavDBVisitCollectsUnratedFavoriteThenSkipsIt(t *testing.T) {
 		t.Fatalf("snapshot = %+v, want rating 4.43 with one comment", snapshot)
 	}
 
-	// Re-opening the same page must not rerun filtering or LLM review for a
-	// favorite that already has a successful snapshot.
+	// Re-opening the same page must overwrite the existing snapshot: ratings
+	// and comments can change between visits.
 	visit.Rating = 4.9
-	updated, err = lib.RecordJavDBVisit(visit)
-	if err != nil || updated != 0 {
-		t.Fatalf("repeat visit = %d, err = %v; want 0", updated, err)
+	visit.RatingCount = 2500
+	visit.Candidates = []javdb.Candidate{
+		{Author: "owl", Content: "剧情完整，角色塑造有说服力。", UsefulCount: 86},
 	}
+	updated, err = lib.RecordJavDBVisit(visit)
+	if err != nil || updated != 1 {
+		t.Fatalf("repeat visit = %d, err = %v; want 1", updated, err)
+	}
+	waitForTaskItem(t, lib, func(current tasks.Task) bool {
+		return current.ID > first.Task.ID && current.Type == tasks.TypeJavDBSync &&
+			current.State == tasks.StateFinished && current.Outcome == tasks.OutcomeSucceeded
+	})
 	snapshot, err = svc.Snapshot(videoID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snapshot == nil || snapshot.Rating != 4.43 {
-		t.Fatalf("snapshot after repeat visit = %+v, want previous 4.43", snapshot)
+	if snapshot == nil || snapshot.Rating != 4.9 || snapshot.RatingCount != 2500 {
+		t.Fatalf("snapshot after repeat visit = %+v, want rating 4.9 / 2500", snapshot)
+	}
+	if len(snapshot.Comments) != 1 || snapshot.Comments[0].Author != "owl" {
+		t.Fatalf("comments after repeat visit = %+v, want the latest visit's comment", snapshot.Comments)
+	}
+}
+
+func TestRecordJavDBVisitFailedVisitKeepsSucceededSnapshot(t *testing.T) {
+	lib, svc, _, videoID := newVisitTestLibrary(t)
+	if _, err := lib.RecordJavDBVisit(javdb.Visit{
+		Code: "IPX-633", Result: javdb.ResultOK, Rating: 4.43, RatingCount: 2302,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitForTaskItem(t, lib, func(current tasks.Task) bool {
+		return current.Type == tasks.TypeJavDBSync && current.State == tasks.StateFinished &&
+			current.Outcome == tasks.OutcomeSucceeded
+	})
+
+	updated, err := lib.RecordJavDBVisit(javdb.Visit{
+		Code: "IPX-633", Result: javdb.ResultBlocked, Message: "JavDB 触发了验证",
+	})
+	if err != nil || updated != 0 {
+		t.Fatalf("blocked visit = %d, err = %v; want 0", updated, err)
+	}
+	snapshot, err := svc.Snapshot(videoID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot == nil || snapshot.SyncStatus != javdb.JobSucceeded || snapshot.Rating != 4.43 {
+		t.Fatalf("snapshot after blocked visit = %+v, want previous successful snapshot", snapshot)
 	}
 }
 
