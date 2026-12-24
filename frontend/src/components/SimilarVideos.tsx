@@ -27,7 +27,7 @@ export default function SimilarVideos({
   if (!loading && items.length === 0) return null;
 
   return (
-    <section className="flex flex-col gap-2.5">
+    <section className="flex min-w-0 flex-col gap-2.5">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold">类似影片</h3>
         <span className="text-[11px] text-[var(--faint)]">按番号、演员与标签推荐</span>
@@ -38,7 +38,7 @@ export default function SimilarVideos({
           <Spinner label="正在挑选类似影片…" />
         </div>
       ) : (
-        <div className="flex gap-2.5 overflow-x-auto pb-1">
+        <div className="flex min-w-0 max-w-full gap-2.5 overflow-x-auto pb-1">
           {items.map((item) => (
             <ClickableCard
               className="w-[179px] shrink-0 overflow-hidden"

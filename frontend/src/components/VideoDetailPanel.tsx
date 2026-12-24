@@ -72,12 +72,12 @@ function FactCard({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3.5 py-3">
+    <section className="min-w-0 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3.5 py-3">
       <div className="flex items-baseline gap-2">
         <h3 className="text-[11px] font-semibold text-[var(--faint)]">{title}</h3>
         {meta && <span className="text-[11px] text-[var(--faint)]">{meta}</span>}
       </div>
-      <div className="mt-2">{children}</div>
+      <div className="mt-2 min-w-0">{children}</div>
     </section>
   );
 }
@@ -361,7 +361,7 @@ export default function VideoDetailPanel({
   return (
     <section
       aria-label="视频详情"
-      className="@container flex min-h-full w-full select-text flex-col pb-8"
+      className="@container flex min-h-full w-full min-w-0 select-text flex-col pb-8"
     >
       <header className="flex flex-col gap-2.5 border-b border-[var(--border)] pb-4">
         <div className="flex flex-wrap items-center gap-2">
@@ -374,7 +374,7 @@ export default function VideoDetailPanel({
           <h2 className="min-w-0 break-words text-2xl leading-8 font-semibold">
             {videoDisplayName(video)}
           </h2>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-2">
             {onPlay && (
               <Button
                 disabled={playBlocked}
@@ -441,10 +441,10 @@ export default function VideoDetailPanel({
           <Spinner label="加载详情中…" size="lg" />
         </div>
       ) : (
-        <div className="mt-4 grid gap-4 @min-[1152px]:grid-cols-[minmax(0,1fr)_372px] @min-[1152px]:gap-6">
+        <div className="mt-4 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @min-[1152px]:grid-cols-[minmax(0,1fr)_372px] @min-[1152px]:gap-6">
           {/* 左栏（宽屏）/ 单列里的看片区块（窄屏，order 决定方案 B 的顺序） */}
-          <div className="contents @min-[1152px]:flex @min-[1152px]:flex-col @min-[1152px]:gap-3">
-            <figure className="order-[1] m-0">
+          <div className="contents min-w-0 @min-[1152px]:flex @min-[1152px]:flex-col @min-[1152px]:gap-3">
+            <figure className="order-[1] m-0 min-w-0">
               <ClickableCard
                 className="mx-auto block w-fit"
                 label="查看封面大图"
@@ -461,7 +461,7 @@ export default function VideoDetailPanel({
               </figcaption>
             </figure>
 
-            <div className="order-[3] grid gap-3 sm:grid-cols-2">
+            <div className="order-[3] grid min-w-0 gap-3 sm:grid-cols-2">
               <FactCard meta={actors.length > 0 ? `${actors.length}` : undefined} title="演员">
                 {actors.length > 0 ? (
                   <div className="flex flex-wrap gap-1.5">
@@ -500,18 +500,18 @@ export default function VideoDetailPanel({
               </FactCard>
             </div>
 
-            <div className="order-[5]">
+            <div className="order-[5] min-w-0">
               <HighlightMomentsSection video={video} />
             </div>
 
-            <div className="order-[9]">
+            <div className="order-[9] min-w-0">
               <SimilarVideos onOpen={onOpen} videoId={video.id} />
             </div>
           </div>
 
           {/* 右栏（宽屏）/ 单列里的状态与设置（窄屏排在最前、精彩时刻之后） */}
-          <div className="contents @min-[1152px]:flex @min-[1152px]:flex-col @min-[1152px]:gap-3">
-            <section className="order-[0]">
+          <div className="contents min-w-0 @min-[1152px]:flex @min-[1152px]:flex-col @min-[1152px]:gap-3">
+            <section className="order-[0] min-w-0">
               <StatusLine
                 endContent={
                   <Badge
@@ -563,7 +563,7 @@ export default function VideoDetailPanel({
               </div>
             </section>
 
-            <div className="order-[2] flex flex-col gap-2">
+            <div className="order-[2] flex min-w-0 flex-col gap-2">
               <JavDBRatingCard snapshot={javdb} />
               <JavDBCommentsCard
                 onOpenSettings={onOpenSettings}
@@ -577,7 +577,7 @@ export default function VideoDetailPanel({
               ) : null}
             </div>
 
-            <section className="order-[4] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3.5 py-3">
+            <section className="order-[4] min-w-0 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3.5 py-3">
               <h3 className="text-xs font-semibold">更多信息</h3>
               <div className="mt-2 flex flex-col gap-1.5">
                 <MetaRow label="中文译名">{titleZhLabel}</MetaRow>
@@ -613,7 +613,7 @@ export default function VideoDetailPanel({
               )}
             </section>
 
-            <section className="order-[6] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3.5 py-3">
+            <section className="order-[6] min-w-0 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3.5 py-3">
               <h3 className="text-xs font-semibold">文件信息</h3>
               <div className="mt-2 flex flex-col gap-1">
                 {fileRows.map(([label, value]) => (
@@ -644,14 +644,14 @@ export default function VideoDetailPanel({
               </p>
             </section>
 
-            <section className="order-[6] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3.5 py-3">
+            <section className="order-[6] min-w-0 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3.5 py-3">
               <h3 className="text-xs font-semibold">队列规则</h3>
               <p className="mt-1.5 text-[11px] leading-[1.7] text-[var(--muted)]">
                 稍后再看只记录用户主动选择的影片，不保存播放进度，也不会在播放后自动移除。移入回收站后隐藏，恢复收藏时状态仍在。
               </p>
             </section>
 
-            <div className="order-[7]">
+            <div className="order-[7] min-w-0">
               <Disclosure
                 label="番号与刮削模式"
                 onOpenChange={setOverrideOpen}

@@ -113,7 +113,7 @@ export default function HighlightMomentsSection({ video }: { video: Video }) {
   };
 
   return (
-    <section className="flex flex-col gap-2.5">
+    <section className="flex min-w-0 flex-col gap-2.5">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold">精彩时刻</h3>
         <span className="text-[11px] text-[var(--faint)]">
@@ -158,7 +158,7 @@ export default function HighlightMomentsSection({ video }: { video: Video }) {
       ) : items.length === 0 ? (
         error ? null : <p className="text-sm text-[var(--muted)]">还没有精彩时刻</p>
       ) : (
-        <div className="flex gap-2.5 overflow-x-auto pb-1">
+        <div className="flex min-w-0 max-w-full gap-2.5 overflow-x-auto pb-1">
           {items.map((h) => (
             <div
               className="flex w-[320px] shrink-0 items-center gap-2.5 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-2"

@@ -1673,13 +1673,7 @@ export default function Library({
           />
         ) : null}
 
-        <main
-          ref={mainRef}
-          className={cn(
-            "min-w-0 flex-1 overflow-y-auto px-5 pb-8 pt-0",
-            verticalTabs && "@container",
-          )}
-        >
+        <main ref={mainRef} className="min-w-0 flex-1 overflow-y-auto px-5 pb-8 pt-0 @container">
           {/* Nothing outside this boundary (sidebar, tabs, dialogs, toasts)
               should disappear because one panel failed to render. */}
           <ErrorBoundary scope="当前页面" resetKey={contentKey} variant="region">
