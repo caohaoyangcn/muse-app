@@ -1,10 +1,17 @@
+import { useEffect, useState } from "react";
+
 import type { Video } from "../types";
 import { VideoMetadataHoverCard } from "./MetadataPopup";
+import { useHoverPreview } from "./useHoverPreview";
+import { useHoverPreviewPref } from "../hooks/useHoverPreviewPref";
+import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { formatDuration, formatFileSize, videoCoverURL, videoResolution } from "../utils/format";
+import { videoPreviewEligible } from "../utils/preview";
 import { videoDisplayName } from "../utils/videoName";
 import { cn } from "../lib/utils";
 import { Badge, ClickableCard, Spinner, Text, compactBadgeClass } from "../ui/astryx";
 import { Button } from "../ui/button";
+import { LoopingClip } from "../ui/clip";
 import { CoverImage } from "../ui/cover";
 import { Icon } from "../ui/icon";
 
@@ -47,6 +54,21 @@ export default function VideoCard({
   const duration = formatDuration(video.durationMs);
   const meta = [videoResolution(video), formatFileSize(video.fileSize)].filter(Boolean).join(" · ");
 
+  const previewEligible = videoPreviewEligible(video);
+  const hoverPreviewEnabled = useHoverPreviewPref();
+  const reducedMotion = usePrefersReducedMotion();
+  const preview = useHoverPreview(
+    video.id,
+    previewEligible,
+    hoverPreviewEnabled && !reducedMotion,
+  );
+  const [previewBlocked, setPreviewBlocked] = useState(false);
+  useEffect(() => {
+    if (preview.phase !== "ready") setPreviewBlocked(false);
+  }, [preview.phase]);
+  const previewLoading = preview.phase === "loading";
+  const previewPlaying = preview.phase === "ready" && !previewBlocked;
+
   return (
     <VideoMetadataHoverCard video={video}>
       <ClickableCard
@@ -61,6 +83,8 @@ export default function VideoCard({
         onClick={() => onOpen(video)}
         onContextMenu={(event) => onContextMenu(event, video)}
         onDoubleClick={() => onPlay(video)}
+        onMouseEnter={preview.onMouseEnter}
+        onMouseLeave={preview.onMouseLeave}
         padding={0}
       >
         <div className="relative aspect-video w-full bg-[var(--media)]">
@@ -76,11 +100,37 @@ export default function VideoCard({
             </div>
           )}
 
-          {/* ▶ 浮层：只在悬停/键盘聚焦时出现，不抢封面的第一眼。 */}
+          {/* 预览片整帧铺满封面；只在 ready 时淡入，离开或松手淡出后回到封面。 */}
+          {preview.mediaURL ? (
+            <div
+              aria-hidden="true"
+              className={cn(
+                "pointer-events-none absolute inset-0 z-[1] overflow-hidden bg-[#111114] transition-opacity duration-[180ms] ease-out",
+                previewPlaying ? "opacity-100" : "opacity-0",
+              )}
+            >
+              <LoopingClip
+                active={previewPlaying}
+                aspect={null}
+                className="size-full"
+                fit="cover"
+                label={`${videoDisplayName(video)} 预览`}
+                onBlockedChange={setPreviewBlocked}
+                showPlayButton={false}
+                src={preview.mediaURL}
+              />
+            </div>
+          ) : null}
+
+          {/* ▶ 浮层：只在悬停/键盘聚焦时出现；加载或播放预览时让位。 */}
           {!missing && (
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 grid place-items-center bg-black/20 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+              className={cn(
+                "pointer-events-none absolute inset-0 z-[6] grid place-items-center bg-black/20 opacity-0 transition-opacity",
+                !previewLoading && !previewPlaying &&
+                  "group-hover:opacity-100 group-focus-visible:opacity-100",
+              )}
             >
               <span className="grid size-10 place-items-center rounded-full bg-black/60 pl-0.5">
                 <span className="size-0 border-y-[7px] border-l-[11px] border-y-transparent border-l-white" />
@@ -88,7 +138,21 @@ export default function VideoCard({
             </span>
           )}
 
-          <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1">
+          {previewLoading ? (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[7] flex flex-col items-center justify-center gap-2 bg-black/35"
+            >
+              <span className="grid size-10 place-items-center rounded-full bg-black/60">
+                <Spinner shade="onMedia" size="lg" />
+              </span>
+              <span className="text-[11px] font-medium leading-none text-white/90">
+                正在生成预览…
+              </span>
+            </span>
+          ) : null}
+
+          <div className="absolute bottom-1.5 right-1.5 z-10 flex items-center gap-1">
             {duration ? (
               <Badge
                 className={cn(compactBadgeClass, "border-transparent bg-black/75 text-white")}
@@ -117,13 +181,13 @@ export default function VideoCard({
             </span>
           ) : null}
           {missing ? (
-            <span className={video.javdbRating > 0 ? "absolute left-2 top-9" : "absolute left-2 top-2"}>
+            <span className={cn("z-10", video.javdbRating > 0 ? "absolute left-2 top-9" : "absolute left-2 top-2")}>
               <Badge label="文件缺失" variant="error" />
             </span>
           ) : null}
           {remote ? (
             <Badge
-              className={cn(compactBadgeClass, "absolute bottom-1.5 left-1.5 max-w-[calc(100%-16px)]")}
+              className={cn(compactBadgeClass, "absolute bottom-1.5 left-1.5 z-10 max-w-[calc(100%-16px)]")}
               label={sourceOffline ? "网盘离线" : `${video.sourceName || "网盘"}`}
               variant={sourceOffline ? "warning" : "neutral"}
             />

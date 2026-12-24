@@ -16,6 +16,8 @@ import { CheckboxInput, Switch } from "../ui/astryx";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { useLiveQuery } from "../hooks/useLiveQuery";
+import { useHoverPreviewPref } from "../hooks/useHoverPreviewPref";
+import { writeHoverPreviewEnabled } from "../utils/hoverPreviewPref";
 import { cn } from "../lib/utils";
 import { ArrowRight, Check, Cloud, Compass, Cookie, FolderSearch, Globe, Keyboard, Languages, LayoutPanelLeft, Puzzle, Server, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -200,6 +202,8 @@ function AppearanceSection({
   railWidth: number;
   onOrientationChange: (orientation: WorkspaceTabsOrientation) => void;
 }) {
+  const hoverPreviewEnabled = useHoverPreviewPref();
+
   return (
     <section className="max-w-[820px]">
       <h2 className="m-0 text-[17px] font-semibold leading-6">界面</h2>
@@ -240,6 +244,40 @@ function AppearanceSection({
 
         <p className="mb-0 mt-3.5 border-t border-[var(--border)] pt-3 text-[11px] leading-[18px] text-[var(--muted)]">
           垂直模式下侧边栏固定为 56px 图标栏，悬停或键盘聚焦时显示标签名与计数。标签栏右侧分隔线可拖拽（{WORKSPACE_RAIL_WIDTH.min}–{WORKSPACE_RAIL_WIDTH.max}px），主区域网格列数随宽度实时调整；当前栏宽 {railWidth}px。此设置与栏宽保存在本机，不随局域网访问发送到移动端。
+        </p>
+      </div>
+
+      <div className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-5">
+        <div className="flex items-start justify-between gap-6">
+          <div>
+            <div className="flex items-center gap-2">
+              <h3 className="m-0 text-[14px] font-semibold leading-5">悬停自动预览</h3>
+              <span
+                className={cn(
+                  "inline-flex h-[22px] items-center rounded-full px-2 text-[11px] leading-none",
+                  hoverPreviewEnabled
+                    ? "bg-[rgba(122,217,162,0.12)] text-[var(--success)]"
+                    : "bg-[rgba(155,155,165,0.14)] text-[var(--muted)]",
+                )}
+              >
+                {hoverPreviewEnabled ? "已开启" : "已关闭"}
+              </span>
+            </div>
+            <p className="mb-0 mt-1 max-w-[560px] text-[12px] leading-5 text-[var(--muted)]">
+              鼠标在收藏库卡片上停留 0.25 秒后，自动播放约 15 秒的静音循环预览；首次悬停需要生成，之后直接命中缓存。
+            </p>
+          </div>
+          <Switch
+            className="shrink-0"
+            isLabelHidden
+            label="悬停自动预览"
+            onChange={writeHoverPreviewEnabled}
+            size="md"
+            value={hoverPreviewEnabled}
+          />
+        </div>
+        <p className="mb-0 mt-3.5 border-t border-[var(--border)] pt-3 text-[11px] leading-[18px] text-[var(--muted)]">
+          预览片是本地生成的派生文件，位于数据目录 <code className="rounded bg-[var(--panel-2)] px-1 py-0.5 font-mono text-[10.5px] text-[var(--text)]">previews/</code>，只读取源视频，不会改动源文件。关闭后悬停只保留封面、▶ 与现有元信息浮层；系统开启「减少动态效果」时也不会自动播放。此设置只保存在本机，不影响局域网移动端；移动端长按封面预览不受此开关影响。
         </p>
       </div>
     </section>
