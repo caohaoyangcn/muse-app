@@ -1,3 +1,4 @@
+import type React from "react";
 import type { Video } from "../types";
 import {
   formatBitrate,
@@ -7,7 +8,32 @@ import {
   videoResolution,
 } from "../utils/format";
 import { videoDisplayName } from "../utils/videoName";
-import { Badge } from "../ui/astryx";
+import { Badge, HoverCard } from "../ui/astryx";
+
+/**
+ * Shared hover wrapper for any video card so the single-video grid and the
+ * expanded collection members expose the same metadata popup.
+ */
+export function VideoMetadataHoverCard({
+  video,
+  children,
+}: {
+  video: Video;
+  children: React.ReactNode;
+}) {
+  return (
+    <HoverCard
+      content={<MetadataPopup video={video} />}
+      delay={300}
+      hideDelay={0}
+      label="视频信息"
+      placement="below"
+      touchTrigger="none"
+    >
+      {children}
+    </HoverCard>
+  );
+}
 
 /**
  * Hover tooltip that shows a video file's metadata.

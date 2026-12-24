@@ -1,9 +1,9 @@
 import type { Video } from "../types";
-import MetadataPopup from "./MetadataPopup";
+import { VideoMetadataHoverCard } from "./MetadataPopup";
 import { formatDuration, formatFileSize, videoCoverURL, videoResolution } from "../utils/format";
 import { videoDisplayName } from "../utils/videoName";
 import { cn } from "../lib/utils";
-import { Badge, ClickableCard, HoverCard, Spinner, Text, compactBadgeClass } from "../ui/astryx";
+import { Badge, ClickableCard, Spinner, Text, compactBadgeClass } from "../ui/astryx";
 import { Button } from "../ui/button";
 import { CoverImage } from "../ui/cover";
 import { Icon } from "../ui/icon";
@@ -48,14 +48,7 @@ export default function VideoCard({
   const meta = [videoResolution(video), formatFileSize(video.fileSize)].filter(Boolean).join(" · ");
 
   return (
-    <HoverCard
-      content={<MetadataPopup video={video} />}
-      delay={300}
-      hideDelay={0}
-      label="视频信息"
-      placement="below"
-      touchTrigger="none"
-    >
+    <VideoMetadataHoverCard video={video}>
       <ClickableCard
         className={cn(
           "group relative isolate overflow-hidden transition-colors",
@@ -190,6 +183,6 @@ export default function VideoCard({
           </div>
         </div>
       </ClickableCard>
-    </HoverCard>
+    </VideoMetadataHoverCard>
   );
 }

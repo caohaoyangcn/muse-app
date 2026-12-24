@@ -1,4 +1,5 @@
 import type { Video } from "../types";
+import { VideoMetadataHoverCard } from "./MetadataPopup";
 import { collectionTotals, partLabel, type LibraryItem } from "../utils/collections";
 import { formatDuration, formatFileSize, videoCoverURL } from "../utils/format";
 import { videoDisplayName } from "../utils/videoName";
@@ -138,68 +139,70 @@ function MemberCard({
           : null;
 
   return (
-    <ClickableCard
-      className={cn(
-        "group relative overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--card)]",
-        missing && "opacity-90",
-      )}
-      label={videoDisplayName(video)}
-      onContextMenu={(event) => onContextMenu(event, video)}
-      onDoubleClick={() => onPlay(video)}
-      onClick={() => onOpen(video)}
-      padding={0}
-    >
-      <div className="relative aspect-video w-full bg-[var(--media)]">
-        {hasThumb ? (
-          <CoverImage className="block size-full" src={videoCoverURL(video)} variant="landscape" />
-        ) : (
-          <div className="flex size-full items-center justify-center">
-            <Icon className={cn("size-6", missing ? "text-[var(--danger)]" : "text-[var(--muted)]")} name="alert" />
-          </div>
+    <VideoMetadataHoverCard video={video}>
+      <ClickableCard
+        className={cn(
+          "group relative overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--card)]",
+          missing && "opacity-90",
         )}
-        <span className="absolute left-2 top-2">
-          <Badge
-            className="border-transparent bg-[var(--color-accent-muted)] text-[var(--accent-text)]"
-            label={partLabel(video.collectionPart ?? "")}
-          />
-        </span>
-        {status ? (
-          <span className="absolute right-2 top-2">
-            <Badge label={status.label} variant={status.variant} />
+        label={videoDisplayName(video)}
+        onContextMenu={(event) => onContextMenu(event, video)}
+        onDoubleClick={() => onPlay(video)}
+        onClick={() => onOpen(video)}
+        padding={0}
+      >
+        <div className="relative aspect-video w-full bg-[var(--media)]">
+          {hasThumb ? (
+            <CoverImage className="block size-full" src={videoCoverURL(video)} variant="landscape" />
+          ) : (
+            <div className="flex size-full items-center justify-center">
+              <Icon className={cn("size-6", missing ? "text-[var(--danger)]" : "text-[var(--muted)]")} name="alert" />
+            </div>
+          )}
+          <span className="absolute left-2 top-2">
+            <Badge
+              className="border-transparent bg-[var(--color-accent-muted)] text-[var(--accent-text)]"
+              label={partLabel(video.collectionPart ?? "")}
+            />
           </span>
-        ) : null}
-        {missing ? (
-          <span className="absolute inset-0 grid place-items-center bg-black/45 text-[11px] font-semibold text-white">
-            文件缺失
-          </span>
-        ) : null}
-      </div>
-      <div className="px-3 pb-2.5 pt-2">
-        <div className="min-w-0 text-[13px] leading-[18px]">
-          <Text color="inherit" maxLines={1} type="inherit">
-            {videoDisplayName(video)}
-          </Text>
+          {status ? (
+            <span className="absolute right-2 top-2">
+              <Badge label={status.label} variant={status.variant} />
+            </span>
+          ) : null}
+          {missing ? (
+            <span className="absolute inset-0 grid place-items-center bg-black/45 text-[11px] font-semibold text-white">
+              文件缺失
+            </span>
+          ) : null}
         </div>
-        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-4 text-[var(--muted)]">
-          <span className="min-w-0 flex-1 truncate">{meta}</span>
-          <Button
-            aria-label={video.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看"}
-            className={
-              video.watchLaterAt > 0
-                ? "h-5 shrink-0 rounded bg-[rgba(124,92,255,0.14)] px-1 text-[var(--accent-text)]"
-                : "h-5 shrink-0 px-1 text-[var(--muted)]"
-            }
-            icon={<Icon className="size-3" name="clock" />}
-            onClick={(event) => {
-              event.stopPropagation();
-              onToggleWatchLater(video.id);
-            }}
-            size="sm"
-            tooltip={video.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看"}
-            variant="ghost"
-          />
+        <div className="px-3 pb-2.5 pt-2">
+          <div className="min-w-0 text-[13px] leading-[18px]">
+            <Text color="inherit" maxLines={1} type="inherit">
+              {videoDisplayName(video)}
+            </Text>
+          </div>
+          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-4 text-[var(--muted)]">
+            <span className="min-w-0 flex-1 truncate">{meta}</span>
+            <Button
+              aria-label={video.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看"}
+              className={
+                video.watchLaterAt > 0
+                  ? "h-5 shrink-0 rounded bg-[rgba(124,92,255,0.14)] px-1 text-[var(--accent-text)]"
+                  : "h-5 shrink-0 px-1 text-[var(--muted)]"
+              }
+              icon={<Icon className="size-3" name="clock" />}
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggleWatchLater(video.id);
+              }}
+              size="sm"
+              tooltip={video.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看"}
+              variant="ghost"
+            />
+          </div>
         </div>
-      </div>
-    </ClickableCard>
+      </ClickableCard>
+    </VideoMetadataHoverCard>
   );
 }
