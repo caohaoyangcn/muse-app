@@ -161,6 +161,8 @@ function GuideSection({ onStartTour }: { onStartTour: () => void }) {
         </h3>
         <dl className="m-0 grid gap-2 text-[12px]">
           <Shortcut keys="Ctrl + F" action="把光标放进搜索框" />
+          <Shortcut keys="Ctrl + + / -" action="缩放整个界面（Ctrl + 0 重置）" />
+          <Shortcut keys="Alt + 滚轮" action="在宫格上放大 / 缩小卡片" />
           <Shortcut keys="Enter" action="打开当前卡片的详情" />
           <Shortcut keys="空格" action="编辑当前卡片的信息" />
           <Shortcut keys="Alt + ← / →" action="后退 / 前进（在工作区标签之间切换）" />

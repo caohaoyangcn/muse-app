@@ -13,11 +13,6 @@ export const WORKSPACE_RAIL_WIDTH = {
   defaultValue: 280,
 } as const;
 
-// The compact vertical layout fits four cards at the default 1440px window
-// while still leaving enough room for the tab labels. Horizontal mode keeps
-// VideoGrid's existing 262px minimum.
-export const VERTICAL_GRID_MIN_CARD_WIDTH = 226;
-
 /** Round and clamp a rail width; malformed input falls back to 280. */
 export function clampWorkspaceRailWidth(width: number): number {
   if (!Number.isFinite(width)) return WORKSPACE_RAIL_WIDTH.defaultValue;

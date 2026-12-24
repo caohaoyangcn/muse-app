@@ -13,6 +13,13 @@ import {
   writeWorkspaceRailWidth,
 } from "./utils/workspacePrefs";
 import { applyZoom, readZoom, stepZoom, writeZoom, type ZoomLevel } from "./utils/zoom";
+import {
+  applyGridZoom,
+  readGridZoom,
+  stepGridZoom,
+  writeGridZoom,
+  type GridZoomLevel,
+} from "./utils/gridZoom";
 
 export default function App() {
   // Top-level view switch: the library or the Settings page (left submenu /
@@ -22,6 +29,10 @@ export default function App() {
   // so the library, settings and overlays scale together.
   const [zoom, setZoom] = useState<ZoomLevel>(readZoom);
   const [zoomNotice, setZoomNotice] = useState<ZoomLevel | null>(null);
+  // Card-grid scale is independent from the whole-shell UI zoom above: Ctrl
+  // still scales the shell, while Alt+wheel on a grid steps this value.
+  const [gridZoom, setGridZoom] = useState<GridZoomLevel>(readGridZoom);
+  const [gridZoomNotice, setGridZoomNotice] = useState<GridZoomLevel | null>(null);
   // Desktop workspace layout, shared by the library and Settings. Both pieces
   // live in localStorage so switching between the two views preserves them.
   const [workspaceOrientation, setWorkspaceOrientation] =
@@ -29,7 +40,10 @@ export default function App() {
   const [workspaceRailWidth, setWorkspaceRailWidth] = useState(readWorkspaceRailWidth);
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
+  const gridZoomRef = useRef(gridZoom);
+  gridZoomRef.current = gridZoom;
   const noticeTimer = useRef<number | null>(null);
+  const gridNoticeTimer = useRef<number | null>(null);
   // Which Settings submenu is open. Owned here so the tour can take the user
   // to 目录监控 / 网络代理 and leave the page usable afterwards. The gear keeps
   // its old default (服务器); a first run lands on the orientation page and the
@@ -54,12 +68,26 @@ export default function App() {
     writeZoom(zoom);
   }, [zoom]);
 
+  useEffect(() => {
+    applyGridZoom(gridZoom);
+    writeGridZoom(gridZoom);
+  }, [gridZoom]);
+
   const announceZoom = useCallback((level: ZoomLevel) => {
     setZoomNotice(level);
     if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
     noticeTimer.current = window.setTimeout(() => {
       setZoomNotice(null);
       noticeTimer.current = null;
+    }, 900);
+  }, []);
+
+  const announceGridZoom = useCallback((level: GridZoomLevel) => {
+    setGridZoomNotice(level);
+    if (gridNoticeTimer.current !== null) window.clearTimeout(gridNoticeTimer.current);
+    gridNoticeTimer.current = window.setTimeout(() => {
+      setGridZoomNotice(null);
+      gridNoticeTimer.current = null;
     }, 900);
   }, []);
 
@@ -92,9 +120,29 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [announceZoom]);
 
+  // Alt+wheel is deliberately scoped to a rendered card grid. The wheel
+  // listener is non-passive because the browser's own Alt+wheel horizontal
+  // scrolling must be suppressed while resizing cards.
+  useEffect(() => {
+    const onWheel = (e: WheelEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target || !target.closest("[data-video-grid]")) return;
+      if (Math.abs(e.deltaY) < 1) return;
+      e.preventDefault();
+      const next = stepGridZoom(gridZoomRef.current, e.deltaY < 0 ? 1 : -1);
+      if (next === gridZoomRef.current) return;
+      setGridZoom(next);
+      announceGridZoom(next);
+    };
+    window.addEventListener("wheel", onWheel, { passive: false });
+    return () => window.removeEventListener("wheel", onWheel);
+  }, [announceGridZoom]);
+
   useEffect(
     () => () => {
       if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
+      if (gridNoticeTimer.current !== null) window.clearTimeout(gridNoticeTimer.current);
     },
     [],
   );
@@ -171,9 +219,18 @@ export default function App() {
           <GuidedTour {...tourProps} />
         </>
       )}
-      {zoomNotice != null && (
-        <div className="pointer-events-none fixed bottom-6 left-1/2 z-[500] -translate-x-1/2 rounded-full border border-[var(--border)] bg-[rgba(30,30,37,0.95)] px-3 py-1 text-xs text-[var(--text)] shadow-[0_6px_20px_rgba(0,0,0,0.4)]">
-          {Math.round(zoomNotice * 100)}%
+      {(zoomNotice != null || gridZoomNotice != null) && (
+        <div className="pointer-events-none fixed bottom-6 left-1/2 z-[500] flex -translate-x-1/2 flex-col items-center gap-2">
+          {zoomNotice != null && (
+            <div className="rounded-full border border-[var(--border)] bg-[rgba(30,30,37,0.95)] px-3 py-1 text-xs text-[var(--text)] shadow-[0_6px_20px_rgba(0,0,0,0.4)]">
+              {Math.round(zoomNotice * 100)}%
+            </div>
+          )}
+          {gridZoomNotice != null && (
+            <div className="rounded-full border border-[var(--border)] bg-[rgba(30,30,37,0.95)] px-3 py-1 text-xs text-[var(--text)] shadow-[0_6px_20px_rgba(0,0,0,0.4)]">
+              宫格 {Math.round(gridZoomNotice * 100)}%
+            </div>
+          )}
         </div>
       )}
     </>

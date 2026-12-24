@@ -1,0 +1,976 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>宫格缩放 · 桌面 App · 本地 UI 稿</title>
+    <link rel="icon" href="data:," />
+    <style>
+      @font-face {
+        font-family: "Sarasa UI SC";
+        src: url("../../../../frontend/src/assets/fonts/SarasaUiSC-Regular.woff2") format("woff2");
+        font-weight: 400;
+        font-display: block;
+      }
+
+      :root {
+        --bg: #17171b;
+        --panel: #1d1d23;
+        --panel-2: #232329;
+        --card: #26262d;
+        --border: #32323a;
+        --text: #e9e9ec;
+        --muted: #9b9ba5;
+        --faint: #75757f;
+        --accent: #7c5cff;
+        --accent-text: #b3a2ff;
+        --accent-bg: #2a2642;
+        --media: #111114;
+        --review-bg: #0f0f13;
+        --review-border: #292932;
+        --font: "Sarasa UI SC", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+      }
+
+      * { box-sizing: border-box; }
+
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background: var(--review-bg);
+        color: var(--text);
+        font-family: var(--font);
+        font-size: 13px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      button, input { font: inherit; color: inherit; }
+      button { cursor: pointer; }
+
+      .review-bar {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px 22px;
+        padding: 12px 24px;
+        border-bottom: 1px solid var(--review-border);
+        background: rgba(15, 15, 19, 0.96);
+        backdrop-filter: blur(14px);
+      }
+
+      .review-title {
+        display: flex;
+        flex: 1 1 280px;
+        align-items: center;
+        gap: 11px;
+        min-width: 250px;
+      }
+
+      .review-mark {
+        display: grid;
+        width: 30px;
+        height: 30px;
+        flex: 0 0 30px;
+        place-items: center;
+        border: 1px solid rgba(124, 92, 255, 0.42);
+        border-radius: 9px;
+        background: rgba(124, 92, 255, 0.14);
+        color: var(--accent-text);
+      }
+
+      .review-title h1 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 1.35;
+      }
+
+      .review-title p {
+        margin: 1px 0 0;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.4;
+      }
+
+      .control-group,
+      .segmented {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+
+      .control-label {
+        color: var(--faint);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .segmented {
+        gap: 2px;
+        padding: 3px;
+        border: 1px solid var(--review-border);
+        border-radius: 8px;
+        background: #15151a;
+      }
+
+      .segmented button {
+        height: 26px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .segmented button:hover { color: var(--text); }
+      .segmented button.active { background: var(--accent-bg); color: var(--accent-text); }
+
+      .stage-shell { padding: 22px 22px 34px; }
+
+      .stage-head {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 16px;
+        max-width: 1440px;
+        margin: 0 auto 12px;
+      }
+
+      .stage-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
+
+      .stage-head p {
+        max-width: 720px;
+        margin: 3px 0 0;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.55;
+      }
+
+      .state-chip {
+        flex: 0 0 auto;
+        padding: 4px 9px;
+        border: 1px solid rgba(124, 92, 255, 0.35);
+        border-radius: 999px;
+        background: rgba(124, 92, 255, 0.1);
+        color: var(--accent-text);
+        font-size: 11px;
+      }
+
+      .stage-scroll { max-width: 1440px; margin: 0 auto; }
+      .stage-fit { position: relative; margin: 0 auto; }
+
+      .device-frame {
+        position: absolute;
+        top: 0;
+        left: 0;
+        overflow: hidden;
+        border: 1px solid #3a3a45;
+        border-radius: 12px;
+        background: var(--bg);
+        box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45);
+        transform-origin: top left;
+      }
+
+      .app {
+        display: flex;
+        width: 100%;
+        height: 100%;
+        min-width: 0;
+        background: var(--bg);
+      }
+
+      .sidebar {
+        display: flex;
+        width: 240px;
+        flex: 0 0 240px;
+        flex-direction: column;
+        border-right: 1px solid var(--border);
+        background: var(--panel);
+      }
+
+      .brand {
+        display: flex;
+        height: 48px;
+        flex: 0 0 48px;
+        align-items: center;
+        gap: 9px;
+        padding: 0 14px;
+        border-bottom: 1px solid var(--border);
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .brand-mark {
+        display: grid;
+        width: 26px;
+        height: 26px;
+        place-items: center;
+        border-radius: 8px;
+        background: var(--accent);
+        color: #fff;
+        font-weight: 700;
+      }
+
+      .side-nav {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 10px 8px;
+      }
+
+      .app.vertical .sidebar {
+        width: 56px;
+        flex-basis: 56px;
+      }
+
+      .app.vertical .brand {
+        justify-content: center;
+        padding: 0;
+      }
+
+      .app.vertical .brand > span:last-child,
+      .app.vertical .side-row > span:not(.side-dot) {
+        display: none;
+      }
+
+      .app.vertical .side-row {
+        justify-content: center;
+        padding: 0;
+      }
+
+      .rail {
+        position: relative;
+        width: var(--rail-w, 280px);
+        flex: 0 0 var(--rail-w, 280px);
+        overflow: hidden;
+        border-right: 1px solid var(--border);
+        background: var(--panel);
+      }
+
+      .rail-list {
+        display: flex;
+        height: 100%;
+        flex-direction: column;
+        gap: 4px;
+        overflow: hidden;
+        padding: 12px 10px;
+      }
+
+      .rail-tab {
+        display: flex;
+        min-height: 36px;
+        align-items: center;
+        gap: 8px;
+        padding: 0 10px;
+        border-radius: 8px;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 16px;
+      }
+
+      .rail-tab.active {
+        background: var(--accent-bg);
+        color: var(--accent-text);
+      }
+
+      .rail-tab .dot {
+        width: 7px;
+        height: 7px;
+        flex: 0 0 7px;
+        border-radius: 999px;
+        background: var(--accent);
+      }
+
+      .rail-handle {
+        position: absolute;
+        inset: 0 -4px 0 auto;
+        z-index: 20;
+        display: flex;
+        width: 8px;
+        align-items: center;
+        justify-content: center;
+        cursor: col-resize;
+        touch-action: none;
+      }
+
+      .rail-handle::before {
+        width: 3px;
+        height: 36px;
+        border-radius: 999px;
+        background: #464653;
+        content: "";
+      }
+
+      .rail-handle:hover::before,
+      .rail-handle:active::before {
+        background: var(--accent);
+      }
+
+      .rail-width-badge {
+        position: absolute;
+        top: 12px;
+        right: 8px;
+        padding: 4px 7px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: rgba(15, 15, 19, 0.92);
+        color: var(--text);
+        font-size: 10px;
+        white-space: nowrap;
+      }
+
+      .side-row {
+        display: flex;
+        height: 34px;
+        align-items: center;
+        gap: 9px;
+        padding: 0 9px;
+        border-radius: 7px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .side-row.active { background: var(--accent-bg); color: var(--accent-text); }
+      .side-row .count { margin-left: auto; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+      .side-row.active .count { color: var(--accent-text); }
+
+      .side-dot {
+        width: 14px;
+        height: 14px;
+        flex: 0 0 14px;
+        border: 1.5px solid currentColor;
+        border-radius: 4px;
+        opacity: 0.72;
+      }
+
+      .workspace { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+
+      .topbar {
+        display: flex;
+        height: 48px;
+        flex: 0 0 48px;
+        align-items: center;
+        gap: 10px;
+        padding: 0 16px;
+        border-bottom: 1px solid var(--border);
+        background: var(--panel);
+      }
+
+      .top-title { font-size: 13px; font-weight: 600; }
+      .top-spacer { flex: 1; }
+
+      .top-search {
+        display: flex;
+        width: 220px;
+        height: 30px;
+        align-items: center;
+        gap: 7px;
+        padding: 0 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--panel-2);
+        color: var(--faint);
+        font-size: 11px;
+      }
+
+      .top-icon {
+        display: grid;
+        width: 30px;
+        height: 30px;
+        place-items: center;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--panel-2);
+        color: var(--muted);
+      }
+
+      .tabs {
+        display: flex;
+        height: 38px;
+        flex: 0 0 38px;
+        align-items: flex-end;
+        gap: 4px;
+        padding: 0 16px;
+        border-bottom: 1px solid var(--border);
+        background: var(--panel);
+      }
+
+      .tab {
+        height: 30px;
+        padding: 0 12px;
+        border: 1px solid transparent;
+        border-bottom: 0;
+        border-radius: 8px 8px 0 0;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 30px;
+      }
+
+      .tab.active { border-color: var(--border); background: var(--bg); color: var(--text); }
+      .main { min-height: 0; flex: 1; overflow: hidden; padding: 16px 20px 0; }
+
+      .toolbar {
+        display: flex;
+        height: 44px;
+        align-items: center;
+        gap: 10px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .toolbar h2 { margin: 0; font-size: 15px; font-weight: 600; }
+      .toolbar .count { color: var(--muted); font-size: 11px; }
+
+      .toolbar .search {
+        width: 190px;
+        height: 30px;
+        margin-left: auto;
+        padding: 0 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--panel-2);
+        color: var(--faint);
+        font-size: 11px;
+        line-height: 30px;
+      }
+
+      .toolbar-btn {
+        height: 30px;
+        padding: 0 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--panel-2);
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 28px;
+      }
+
+      .toolbar-btn.active { border-color: rgba(124, 92, 255, 0.45); background: var(--accent-bg); color: var(--accent-text); }
+      .grid-wrap { height: calc(100% - 44px); overflow: hidden; padding: 16px 0 24px; }
+
+      /* Fixed-width tracks make every shortcut step visibly change the cards. */
+      .video-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, min(var(--grid-card-width, 340px), 100%));
+        justify-content: center;
+        column-gap: var(--grid-gap, 16px);
+        row-gap: var(--grid-gap, 16px);
+      }
+
+      .card { overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+
+      .thumb {
+        position: relative;
+        aspect-ratio: 16 / 9;
+        overflow: hidden;
+        background:
+          radial-gradient(circle at 72% 28%, rgba(255, 255, 255, 0.24), transparent 24%),
+          linear-gradient(135deg, var(--tone-a), var(--tone-b));
+      }
+
+      .thumb::before,
+      .thumb::after {
+        position: absolute;
+        content: "";
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.12);
+      }
+
+      .thumb::before { right: -10%; bottom: -42%; width: 70%; height: 86%; }
+      .thumb::after { left: 8%; bottom: 14%; width: 24%; height: 9%; }
+
+      .duration,
+      .rating {
+        position: absolute;
+        padding: 2px 6px;
+        font-size: 10px;
+        line-height: 1.4;
+      }
+
+      .duration { right: 7px; bottom: 7px; border-radius: 5px; background: rgba(0, 0, 0, 0.75); color: #fff; font-variant-numeric: tabular-nums; }
+      .rating { top: 7px; left: 7px; border-radius: 999px; background: rgba(0, 0, 0, 0.72); color: #f2c94c; font-weight: 600; }
+      .card-body { padding: 9px 10px 10px; }
+      .card-title { overflow: hidden; font-size: 13px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+      .card-meta { display: flex; align-items: center; gap: 7px; margin-top: 3px; color: var(--muted); font-size: 11px; line-height: 16px; }
+      .card-meta .likes { margin-left: auto; white-space: nowrap; }
+
+      .list { display: grid; gap: 8px; padding-top: 16px; }
+      .list-row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); }
+      .list-thumb { width: 96px; height: 54px; flex: 0 0 96px; border-radius: 6px; background: linear-gradient(135deg, var(--tone-a), var(--tone-b)); }
+      .list-copy { min-width: 0; flex: 1; }
+      .list-copy .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .list-copy .meta { margin-top: 2px; color: var(--muted); font-size: 11px; }
+
+      .toast {
+        position: absolute;
+        bottom: 22px;
+        left: 50%;
+        z-index: 20;
+        padding: 6px 12px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: rgba(30, 30, 37, 0.96);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+        color: var(--text);
+        font-size: 11px;
+        opacity: 0;
+        pointer-events: none;
+        transform: translate(-50%, 5px);
+        transition: opacity 120ms ease, transform 120ms ease;
+      }
+
+      .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+      .touch-note {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 12px;
+        padding: 8px 10px;
+        border: 1px solid var(--review-border);
+        border-radius: 8px;
+        background: #141419;
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .touch-note strong { color: var(--text); font-weight: 600; }
+
+      .drag-note {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 8px;
+      }
+
+      .drag-note div {
+        padding: 8px 10px;
+        border: 1px solid var(--review-border);
+        border-radius: 8px;
+        background: #141419;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.5;
+      }
+
+      .drag-note strong {
+        display: block;
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      @media (max-width: 920px) {
+        .review-bar { position: static; }
+        .stage-head { align-items: flex-start; flex-direction: column; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="review-bar">
+      <div class="review-title">
+        <span class="review-mark" aria-hidden="true">＋</span>
+        <div>
+          <h1>宫格缩放 · 桌面 App</h1>
+          <p>2026-12-24 · v1 · 鼠标位于宫格上时用 <code>Alt + 滚轮</code> 调整卡片大小；Ctrl/Cmd + <code>+</code> / <code>-</code> 继续缩放整个界面</p>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <span class="control-label">状态</span>
+        <div class="segmented" id="stateControl" role="group" aria-label="宫格状态"></div>
+      </div>
+
+      <div class="control-group">
+        <span class="control-label">视口</span>
+        <div class="segmented" id="viewportControl" role="group" aria-label="视口宽度"></div>
+      </div>
+
+      <div class="control-group">
+        <span class="control-label">布局</span>
+        <div class="segmented" id="layoutControl" role="group" aria-label="标签栏布局"></div>
+      </div>
+    </header>
+
+    <main class="stage-shell">
+      <div class="stage-head">
+        <div>
+          <h2 id="stageTitle">收藏库 · 默认 100%</h2>
+          <p id="stageDescription">默认卡宽 340px、间距 16px；将鼠标放在宫格上并按住 Alt 滚动滚轮，按 80 / 90 / 100 / 110 / 125 / 150% 档位缩放。缩放比例只保存在本机，不随局域网访问同步。</p>
+        </div>
+        <span class="state-chip" id="stateChip">100%</span>
+      </div>
+
+      <div class="stage-scroll" id="stageScroll">
+        <div class="stage-fit" id="stageFit">
+          <div class="device-frame" id="deviceFrame"></div>
+        </div>
+      </div>
+
+      <div class="touch-note">
+        <strong>范围说明</strong>
+        本次只改桌面 App 的收藏库、最近播放与演员作品卡片宫格；只有鼠标落在宫格上时 Alt + 滚轮才会生效，不会拦截侧栏或工具栏的正常滚动。局域网移动壳没有鼠标快捷键，继续使用现有的手机自适应列数；列表视图保持不变。
+      </div>
+
+      <div class="drag-note">
+        <div><strong>垂直标签 · 280px</strong>1440 窗口主区约 1064px，默认 100% 下三列 340px 卡片；切换垂直标签后保持同一宫格比例。</div>
+        <div><strong>拖拽至 420px</strong>拖拽右侧分隔线时，主区宽度实时变化，网格通过 CSS 自动重排为两列；不需要重建缩放状态。</div>
+        <div><strong>边界与窄窗</strong>卡宽使用 min(当前卡宽, 100%) 约束，拖到最窄或 150% 档位时最多降为一列，不产生横向滚动。</div>
+      </div>
+    </main>
+
+    <script>
+      (() => {
+        const LEVELS = [0.8, 0.9, 1, 1.1, 1.25, 1.5];
+        const BASE_CARD = 340;
+        const BASE_GAP = 16;
+
+        const state = {
+          zoom: 1,
+          view: "grid",
+          viewport: "1440",
+          layout: "horizontal",
+          railWidth: 280,
+          toast: "",
+        };
+
+        const deviceFrame = document.getElementById("deviceFrame");
+        const stageFit = document.getElementById("stageFit");
+        const stageScroll = document.getElementById("stageScroll");
+        const stateControl = document.getElementById("stateControl");
+        const viewportControl = document.getElementById("viewportControl");
+        const layoutControl = document.getElementById("layoutControl");
+        const stageTitle = document.getElementById("stageTitle");
+        const stageDescription = document.getElementById("stageDescription");
+        const stateChip = document.getElementById("stateChip");
+        let toastTimer = null;
+
+        const SAMPLE_CARDS = [
+          ["ABP-920", "雨夜电车 · 完整收藏版", "1080p · 1.42 GB", "01:58:14", "4.76", ["#3b315f", "#181a2d"]],
+          ["SSIS-842", "海边的午后", "2160p · 3.08 GB", "02:11:06", "4.62", ["#204b5b", "#162228"]],
+          ["MIDV-631", "旧唱片店", "1080p · 1.77 GB", "01:46:30", "4.51", ["#6b3c3c", "#24191c"]],
+          ["IPZZ-318", "夏末 Editorial", "1080p · 1.25 GB", "01:52:09", "4.80", ["#51462b", "#201d16"]],
+          ["PRED-558", "玻璃温室", "2160p · 2.76 GB", "02:03:40", "4.58", ["#2e5b47", "#14231c"]],
+          ["SONE-204", "月台尽头", "1080p · 1.63 GB", "01:39:22", "4.69", ["#3b4a7a", "#171b2c"]],
+          ["START-271", "深夜放映室", "1080p · 1.55 GB", "02:07:18", "4.44", ["#633b58", "#211725"]],
+          ["FSDSS-791", "白昼航线", "2160p · 3.31 GB", "01:57:52", "4.73", ["#36586a", "#152027"]],
+          ["JUQ-855", "雪国来信", "1080p · 1.88 GB", "02:15:04", "4.66", ["#4c4a60", "#1b1a24"]],
+        ];
+
+        function renderSegmented(container, buttons, activeValue, onPick) {
+          container.innerHTML = "";
+          for (const [value, label] of buttons) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = label;
+            button.classList.toggle("active", value === activeValue);
+            button.setAttribute("aria-pressed", String(value === activeValue));
+            button.addEventListener("click", () => onPick(value));
+            container.appendChild(button);
+          }
+        }
+
+        function activeStateKey() {
+          if (state.view === "list") return "list";
+          if (state.zoom === 0.8) return "shrink";
+          if (state.zoom === 1.25) return "grow";
+          if (state.zoom === 1.5) return "max";
+          return "default";
+        }
+
+        function renderControls() {
+          renderSegmented(
+            stateControl,
+            [
+              ["default", "默认 100%"],
+              ["shrink", "缩小 80%"],
+              ["grow", "放大 125%"],
+              ["max", "最大 150%"],
+              ["list", "列表视图"],
+            ],
+            activeStateKey(),
+            (value) => {
+              state.view = value === "list" ? "list" : "grid";
+              if (value === "default") setZoom(1);
+              else if (value === "shrink") setZoom(0.8);
+              else if (value === "grow") setZoom(1.25);
+              else if (value === "max") setZoom(1.5);
+              else render();
+            },
+          );
+
+          renderSegmented(
+            viewportControl,
+            [
+              ["1440", "1440×900"],
+              ["1100", "1100×760"],
+            ],
+            state.viewport,
+            (value) => {
+              state.viewport = value;
+              render();
+            },
+          );
+
+          renderSegmented(
+            layoutControl,
+            [
+              ["horizontal", "水平标签"],
+              ["vertical", "垂直标签"],
+            ],
+            state.layout,
+            (value) => {
+              state.layout = value;
+              state.railWidth = 280;
+              render();
+            },
+          );
+        }
+
+        function renderCards() {
+          return SAMPLE_CARDS.map(
+            ([code, title, meta, duration, rating, tones]) => `
+              <article class="card">
+                <div class="thumb" style="--tone-a:${tones[0]};--tone-b:${tones[1]}">
+                  <span class="rating">★ ${rating}</span>
+                  <span class="duration">${duration}</span>
+                </div>
+                <div class="card-body">
+                  <div class="card-title">${code} ${title}</div>
+                  <div class="card-meta"><span>${meta}</span><span class="likes">♡ 12</span></div>
+                </div>
+              </article>
+            `,
+          ).join("");
+        }
+
+        function renderList() {
+          return SAMPLE_CARDS.map(
+            ([code, title, meta, duration, , tones]) => `
+              <div class="list-row">
+                <div class="list-thumb" style="--tone-a:${tones[0]};--tone-b:${tones[1]}"></div>
+                <div class="list-copy">
+                  <div class="title">${code} ${title}</div>
+                  <div class="meta">${meta} · ${duration}</div>
+                </div>
+                <span class="card-meta"><span class="likes">♡ 12</span></span>
+              </div>
+            `,
+          ).join("");
+        }
+
+        function renderAppShell() {
+          const cardWidth = Math.round(BASE_CARD * state.zoom);
+          const gap = Math.round(BASE_GAP * state.zoom);
+          const vertical = state.layout === "vertical";
+          const gridOrList =
+            state.view === "grid"
+              ? `<div class="video-grid" style="--grid-card-width:${cardWidth}px;--grid-gap:${gap}px">${renderCards()}</div>`
+              : `<div class="list">${renderList()}</div>`;
+
+          const rail = vertical
+            ? `
+              <aside class="rail" aria-label="工作区标签">
+                <div class="rail-list" role="tablist" aria-orientation="vertical">
+                  <div class="rail-tab active"><span class="dot"></span><span>全部收藏</span></div>
+                  <div class="rail-tab"><span class="dot"></span><span>ABP-920 雨夜电车</span></div>
+                  <div class="rail-tab"><span class="dot"></span><span>演员 · 三上悠亚</span></div>
+                </div>
+                <div class="rail-handle" role="separator" aria-orientation="vertical" aria-label="调整标签栏宽度" aria-valuemin="220" aria-valuemax="420" aria-valuenow="${state.railWidth}" tabindex="0" data-rail-handle>
+                  <span class="rail-width-badge">${state.railWidth}px</span>
+                </div>
+              </aside>
+            `
+            : "";
+
+          deviceFrame.innerHTML = `
+            <div class="app ${vertical ? "vertical" : ""}" style="--rail-w:${state.railWidth}px">
+              <aside class="sidebar">
+                <div class="brand"><span class="brand-mark">M</span><span>Muse Video</span></div>
+                <nav class="side-nav" aria-label="收藏分类">
+                  <div class="side-row active"><span class="side-dot"></span><span>全部收藏</span><span class="count">1,284</span></div>
+                  <div class="side-row"><span class="side-dot"></span><span>最近播放</span><span class="count">96</span></div>
+                  <div class="side-row"><span class="side-dot"></span><span>稍后再看</span><span class="count">18</span></div>
+                  <div class="side-row"><span class="side-dot"></span><span>精彩时刻</span><span class="count">42</span></div>
+                  <div class="side-row"><span class="side-dot"></span><span>演员</span><span class="count">312</span></div>
+                  <div class="side-row"><span class="side-dot"></span><span>刮削任务</span><span class="count">3</span></div>
+                </nav>
+              </aside>
+              ${rail}
+              <div class="workspace">
+                <header class="topbar">
+                  <span class="top-title">Muse Video</span>
+                  <span class="top-spacer"></span>
+                  <span class="top-search">⌕ 搜索片名、番号或演员</span>
+                  <span class="top-icon">⚙</span>
+                </header>
+                <div class="tabs">
+                  <div class="tab active">全部收藏</div>
+                  <div class="tab">ABP-920</div>
+                  <div class="tab">演员 · 三上悠亚</div>
+                </div>
+                <main class="main">
+                  <div class="toolbar">
+                    <h2>全部收藏</h2>
+                    <span class="count">匹配 1,284 个视频</span>
+                    <span class="search">筛选当前收藏</span>
+                    <span class="toolbar-btn">排序 ▾</span>
+                    <span class="toolbar-btn ${state.view === "grid" ? "active" : ""}">▦ 网格</span>
+                    <span class="toolbar-btn ${state.view === "list" ? "active" : ""}">☰ 列表</span>
+                  </div>
+                  <div class="grid-wrap">${gridOrList}</div>
+                </main>
+              </div>
+            </div>
+            <div class="toast ${state.toast ? "show" : ""}" role="status">${state.toast || `宫格 ${Math.round(state.zoom * 100)}%`}</div>
+          `;
+        }
+
+        function layoutFrame() {
+          const size = state.viewport === "1440" ? [1440, 900] : [1100, 760];
+          const available = Math.max(320, stageScroll.clientWidth - 44);
+          const scale = Math.min(1, available / size[0]);
+          deviceFrame.style.width = `${size[0]}px`;
+          deviceFrame.style.height = `${size[1]}px`;
+          deviceFrame.style.transform = `scale(${scale})`;
+          stageFit.style.width = `${Math.round(size[0] * scale)}px`;
+          stageFit.style.height = `${Math.round(size[1] * scale)}px`;
+        }
+
+        function announce(level) {
+          state.toast = `宫格 ${Math.round(level * 100)}%`;
+          if (toastTimer) clearTimeout(toastTimer);
+          toastTimer = setTimeout(() => {
+            state.toast = "";
+            const toast = deviceFrame.querySelector(".toast");
+            if (toast) toast.classList.remove("show");
+          }, 1100);
+        }
+
+        function setZoom(next, withToast = true) {
+          state.zoom = next;
+          if (withToast) announce(next);
+          render();
+        }
+
+        function step(direction) {
+          let index = LEVELS.indexOf(state.zoom);
+          if (index < 0) index = LEVELS.indexOf(1);
+          setZoom(LEVELS[Math.max(0, Math.min(LEVELS.length - 1, index + direction))]);
+        }
+
+        function copyForState() {
+          if (state.view === "list") {
+            return {
+              title: "收藏库 · 列表视图",
+             description: "列表行高与封面保持现有规格；Alt + 滚轮只在宫格上响应，列表视图不会改变宫格比例。",
+            };
+          }
+          const width = Math.round(BASE_CARD * state.zoom);
+          const gap = Math.round(BASE_GAP * state.zoom);
+          const layoutSuffix =
+            state.layout === "vertical"
+              ? `垂直标签栏 ${state.railWidth}px，主区随拖拽实时重排。`
+              : "";
+          const withLayout = (text) => (layoutSuffix ? `${text} ${layoutSuffix}` : text);
+          if (state.zoom === 0.8) {
+            return {
+              title: "收藏库 · 缩小 80%",
+              description: withLayout(`最小档：卡宽 ${width}px、间距 ${gap}px，适合一次浏览更多收藏；每次向下滚动一格都会减小档位，到 80% 后停止。`),
+            };
+          }
+          if (state.zoom === 1) {
+            return {
+              title: "收藏库 · 默认 100%",
+              description: withLayout(`默认卡宽 ${width}px、间距 ${gap}px；比现有 262px 最小卡宽更大，1440 窗口从四列改为三列，缩略图和标题更易读。`),
+            };
+          }
+          if (state.zoom === 1.25) {
+            return {
+              title: "收藏库 · 放大 125%",
+              description: withLayout(`卡宽 ${width}px、间距 ${gap}px，缩略图与文字区域更醒目；每按一次快捷键都按档位平滑变化。`),
+            };
+          }
+          if (state.zoom === 1.5) {
+            return {
+              title: "收藏库 · 最大 150%",
+              description: withLayout(`最大档：卡宽 ${width}px、间距 ${gap}px，适合在大屏上精看封面；窄窗口会自动降为更少列，不会横向溢出。`),
+            };
+          }
+          return {
+            title: `收藏库 · ${Math.round(state.zoom * 100)}%`,
+            description: withLayout(`卡宽 ${width}px、间距 ${gap}px。`),
+          };
+        }
+
+        function render() {
+          renderAppShell();
+          renderControls();
+          const copy = copyForState();
+          stageTitle.textContent = copy.title;
+          stageDescription.textContent = copy.description;
+          stateChip.textContent =
+            state.view === "list"
+              ? "列表"
+              : state.layout === "vertical"
+                ? `垂直 ${state.railWidth}px · ${Math.round(state.zoom * 100)}%`
+                : `${Math.round(state.zoom * 100)}%`;
+          requestAnimationFrame(layoutFrame);
+        }
+
+        window.addEventListener(
+          "wheel",
+          (event) => {
+            if (!event.altKey || event.ctrlKey || event.metaKey) return;
+            const target = event.target instanceof Element ? event.target : null;
+            if (!target || !target.closest(".video-grid")) return;
+            if (Math.abs(event.deltaY) < 1) return;
+            event.preventDefault();
+            step(event.deltaY < 0 ? 1 : -1);
+          },
+          { passive: false },
+        );
+
+        window.addEventListener("resize", layoutFrame);
+
+        let railDrag = null;
+
+        deviceFrame.addEventListener("pointerdown", (event) => {
+          const handle = event.target instanceof Element ? event.target.closest("[data-rail-handle]") : null;
+          if (!handle || state.layout !== "vertical") return;
+          railDrag = { pointerId: event.pointerId, startX: event.clientX, startWidth: state.railWidth };
+          handle.setPointerCapture(event.pointerId);
+          event.preventDefault();
+        });
+
+        deviceFrame.addEventListener("pointermove", (event) => {
+          if (!railDrag || event.pointerId !== railDrag.pointerId) return;
+          const scaleMatch = deviceFrame.style.transform.match(/scale\(([^)]+)\)/);
+          const scale = scaleMatch ? Number(scaleMatch[1]) : 1;
+          const raw = railDrag.startWidth + (event.clientX - railDrag.startX) / scale;
+          state.railWidth = Math.max(220, Math.min(420, Math.round(raw)));
+          const app = deviceFrame.querySelector(".app");
+          if (app) app.style.setProperty("--rail-w", `${state.railWidth}px`);
+          const badge = deviceFrame.querySelector(".rail-width-badge");
+          if (badge) badge.textContent = `${state.railWidth}px`;
+          const chip = document.getElementById("stateChip");
+          if (chip) chip.textContent = `垂直 ${state.railWidth}px · ${Math.round(state.zoom * 100)}%`;
+        });
+
+        const endRailDrag = (event) => {
+          if (!railDrag || event.pointerId !== railDrag.pointerId) return;
+          railDrag = null;
+          render();
+        };
+        deviceFrame.addEventListener("pointerup", endRailDrag);
+        deviceFrame.addEventListener("pointercancel", endRailDrag);
+
+        render();
+      })();
+    </script>
+  </body>
+</html>

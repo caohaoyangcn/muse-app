@@ -10,12 +10,13 @@ import CollectionCard from "./CollectionCard";
 import VideoCard from "./VideoCard";
 
 /**
- * 卡片网格：列数由宽度决定（画布要求 1440 四列、1100 三列）。
+ * 卡片网格：卡宽来自桌面壳发布的 `--grid-card-width`（默认 340px），列数随
+ * 主区宽度自动排布。
  *
- * 用 `repeat(auto-fill, minmax(var(--grid-card-min, 262px), 1fr))` 而不是固定的
- * 列数 + 密度滑杆：水平模式沿用画布上的 262px，1440 窗口的内容区正好排 4 列、
- * 1100 窗口排 3 列；垂直标签栏模式在 <main> 上覆盖成更紧凑的 226px，拖拽导航栏
- * 时由 CSS 自动重排列数，不需要 JS 量宽度。
+ * 用固定卡宽轨道而不是 `1fr`：Alt+滚轮每换一个档位，卡片宽度都会立即变化，
+ * 不会等到列数跨阈值才跳变。`min(卡宽, 100%)` 让窄主区和垂直标签栏拖到最宽时
+ * 自动降为一列且不横向溢出；`auto-fill` 让拖拽标签栏宽度时由 CSS 实时重排，
+ * 不需要 JS 量宽度。缩放值挂在根节点，因此最近播放和演员作品网格也继承同一比例。
  *
  * 渲染单位是「卡位」而不是视频：一部多段作品在这里是一个卡位（画布 `合集 · 01`）。
  */
@@ -74,8 +75,14 @@ export default function VideoGrid({
   return (
     <div className="scroll-mt-28" ref={listRef}>
       <div
-        className="grid gap-4"
-        style={{ gridTemplateColumns: "repeat(auto-fill, minmax(var(--grid-card-min, 262px), 1fr))" }}
+        className="grid"
+        data-video-grid="true"
+        style={{
+          gridTemplateColumns: "repeat(auto-fill, min(var(--grid-card-width, 340px), 100%))",
+          justifyContent: "center",
+          columnGap: "var(--grid-gap, 16px)",
+          rowGap: "var(--grid-gap, 16px)",
+        }}
       >
         {visibleItems.map((item) =>
           item.kind === "collection" ? (

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EventsOn, OnFileDrop, OnFileDropOff } from "../../wailsjs/runtime";
 import ActorFilmsView from "../components/ActorFilmsView";
 import AddSourceDialog from "../components/AddSourceDialog";
@@ -86,7 +86,6 @@ import {
 import { Button } from "../ui/button";
 import { Icon } from "../ui/icon";
 import { watchLaterVideos } from "../utils/watchLater";
-import { VERTICAL_GRID_MIN_CARD_WIDTH } from "../utils/workspacePrefs";
 
 
 // Upper bound on the browser-style visit history, so a long session cannot grow
@@ -1680,11 +1679,6 @@ export default function Library({
             "min-w-0 flex-1 overflow-y-auto px-5 pb-8 pt-0",
             verticalTabs && "@container",
           )}
-          style={
-            verticalTabs
-              ? ({ "--grid-card-min": `${VERTICAL_GRID_MIN_CARD_WIDTH}px` } as CSSProperties)
-              : undefined
-          }
         >
           {/* Nothing outside this boundary (sidebar, tabs, dialogs, toasts)
               should disappear because one panel failed to render. */}

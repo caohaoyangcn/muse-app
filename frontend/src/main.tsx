@@ -2,6 +2,7 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import './style.css'
 import { applyZoom, readZoom } from './utils/zoom'
+import { applyGridZoom, readGridZoom } from './utils/gridZoom'
 import { configureClient } from './services/client'
 import { wailsClient } from './services/client.wails'
 import App from './App'
@@ -12,9 +13,10 @@ import { AppTheme } from './ui/theme'
 // services/client.ts, so they never touch the generated bindings directly.
 configureClient(wailsClient)
 
-// Apply the saved UI scale before the first paint so a remembered zoom does
-// not flash at 100%.
+// Apply the saved UI and grid scales before the first paint so remembered
+// zoom levels do not flash at 100%.
 applyZoom(readZoom())
+applyGridZoom(readGridZoom())
 
 const container = document.getElementById('root')
 
