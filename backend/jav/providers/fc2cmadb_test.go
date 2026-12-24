@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"muse-app/backend/jav"
+	"muse-app/backend/scrape"
 )
 
 func TestFC2CMADBLookupParsesArticleAndSendsCookie(t *testing.T) {
@@ -133,7 +134,9 @@ func TestFC2CMADBCoverDoesNotAcceptForeignHost(t *testing.T) {
 }
 
 func newTestFC2CMADB(client *http.Client, baseURL string, config FC2CMADBConfig) *FC2CMADB {
-	return newFC2CMADBWithLimiter(client, baseURL, config, newIntervalLimiter(0))
+	config.HTTP.HTTPClient = client
+	config.HTTP.Limiter = scrape.NoLimit
+	return NewFC2CMADB(baseURL, config)
 }
 
 func lookupErrKindFC2(err error) string {

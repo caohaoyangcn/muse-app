@@ -103,8 +103,13 @@ func newFC2CMADBProvider(log *slog.Logger, storedCookie string, proxy *netproxy.
 		cookie = strings.TrimSpace(storedCookie)
 	}
 	transport := proxy.Transport()
-	client := &http.Client{Transport: transport, Timeout: 20 * time.Second}
-	provider := providers.NewFC2CMADBWithLogger(client, defaultFC2BaseURL, providers.FC2CMADBConfig{Cookie: cookie}, log)
+	provider := providers.NewFC2CMADBWithLogger(defaultFC2BaseURL, providers.FC2CMADBConfig{
+		Cookie: cookie,
+		HTTP: scrape.Config{
+			Transport: transport,
+			Timeout:   20 * time.Second,
+		},
+	}, log)
 	if log != nil {
 		log.Info("jav provider configured", "provider", provider.Name(), "host", "fc2cmadb.com", "cookieConfigured", cookie != "")
 	}

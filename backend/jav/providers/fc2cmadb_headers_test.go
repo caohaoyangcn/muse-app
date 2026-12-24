@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"muse-app/backend/scrape"
 )
 
 func TestFC2CMADBUsesBrowserNavigationHeaders(t *testing.T) {
@@ -20,14 +22,15 @@ func TestFC2CMADBUsesBrowserNavigationHeaders(t *testing.T) {
 	if _, err := provider.Lookup(context.Background(), "FC2-4970405"); err != nil {
 		t.Fatal(err)
 	}
+	profile := scrape.DefaultProfile()
 	want := map[string]string{
-		"Accept-Language":           fc2CMADBAcceptLanguage,
+		"Accept-Language":           profile.AcceptLanguage,
+		"Accept-Encoding":           profile.AcceptEncoding,
 		"Cache-Control":             "max-age=0",
-		"DNT":                       "1",
-		"Priority":                  fc2CMADBPriority,
-		"Sec-CH-UA":                 fc2CMADBSecCHUA,
-		"Sec-CH-UA-Mobile":          "?0",
-		"Sec-CH-UA-Platform":        fc2CMADBSecCHPlatform,
+		"Priority":                  "u=0, i",
+		"Sec-CH-UA":                 profile.SecCHUA,
+		"Sec-CH-UA-Mobile":          profile.SecCHUAMobile,
+		"Sec-CH-UA-Platform":        profile.SecCHUAPlatform,
 		"Sec-Fetch-Dest":            "document",
 		"Sec-Fetch-Mode":            "navigate",
 		"Sec-Fetch-Site":            "same-origin",
@@ -39,7 +42,10 @@ func TestFC2CMADBUsesBrowserNavigationHeaders(t *testing.T) {
 			t.Fatalf("header %s=%q want=%q", key, got.Get(key), value)
 		}
 	}
-	if got.Get("User-Agent") != fc2CMADBUserAgent || got.Get("Accept") != fc2CMADBAccept {
+	if got.Get("User-Agent") != profile.UserAgent || got.Get("Accept") != "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7" {
 		t.Fatalf("browser headers not reproduced")
+	}
+	if got.Get("DNT") != "" {
+		t.Fatalf("DNT = %q, want omitted", got.Get("DNT"))
 	}
 }
