@@ -591,6 +591,7 @@ export default function App() {
           <div className="relative ml-auto min-w-0 flex-1">
             <Input
               aria-label="搜索"
+              hasClear
               onChange={(e) => setSearch(e.target.value)}
               placeholder={
                 activeTab === "highlights"

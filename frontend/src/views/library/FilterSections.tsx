@@ -148,6 +148,7 @@ export function FilterSections({
 
       <Input
         aria-label={`搜索${SEGMENT_LABELS[segment] ?? ""}`}
+        hasClear
         onChange={(event) => {
           setKeyword(event.target.value);
           setLimit(OPTION_PAGE_SIZE);

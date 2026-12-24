@@ -105,6 +105,7 @@ export function ActorFilmsView({
         <div className="w-[9.5rem] shrink-0">
           <Input
             aria-label="筛选影片"
+            hasClear
             onChange={(e) => setFilter(e.target.value)}
             placeholder="筛选影片"
             type="search"

@@ -22,6 +22,8 @@ export interface InputProps extends React.ComponentProps<"input"> {
   label?: string;
   /** Hide the Astryx label (default when `label` is omitted). */
   isLabelHidden?: boolean;
+  /** Show the built-in clear button on the trailing edge while a value is set. */
+  hasClear?: boolean;
 }
 
 /** The input types Astryx's TextInput renders; anything else falls back to text. */
@@ -52,6 +54,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
       inputMode,
       label: labelProp,
       isLabelHidden,
+      hasClear,
       "aria-label": ariaLabel,
       "aria-labelledby": ariaLabelledBy,
     },
@@ -84,6 +87,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
           onChange?.(event);
         }}
         placeholder={placeholder}
+        hasClear={hasClear}
         isDisabled={disabled}
         isReadOnly={readOnly}
         hasAutoFocus={autoFocus}

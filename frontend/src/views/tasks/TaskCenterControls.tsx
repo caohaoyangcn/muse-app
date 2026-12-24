@@ -39,6 +39,7 @@ export function TaskSearchField({
         aria-label="搜索任务关联影片"
         autoComplete="off"
         className="min-w-0 flex-1 border-0 bg-transparent text-[12px]"
+        hasClear
         onChange={(event) => onChange(event.target.value)}
         placeholder="搜索番号、片名或任务"
         spellCheck={false}

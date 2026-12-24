@@ -61,6 +61,7 @@ export function ActorIndexView({ onSelect }: { onSelect: (name: string) => void 
       <div className="py-2">
         <Input
           aria-label="筛选演员"
+          hasClear
           onChange={(event) => setFilter(event.target.value)}
           placeholder="筛选演员"
           type="search"

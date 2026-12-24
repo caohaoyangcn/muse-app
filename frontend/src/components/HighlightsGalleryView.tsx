@@ -125,6 +125,7 @@ export default function HighlightsGalleryView({
           <Input
             aria-label="搜索精彩时刻"
             className="min-w-0 flex-1 border-0 bg-transparent text-[12px] text-[var(--text)]"
+            hasClear
             onChange={(event) => onKeywordChange(event.target.value)}
             placeholder="搜索片名、番号或演员"
             type="search"

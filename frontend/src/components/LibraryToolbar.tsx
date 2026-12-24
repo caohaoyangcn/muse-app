@@ -87,6 +87,7 @@ export default function LibraryToolbar({
           ref={searchInputRef}
           aria-label="搜索视频"
           className="min-w-0 flex-1 border-0 bg-transparent text-[12px] text-[var(--text)]"
+          hasClear
           onChange={(event) => onKeyword(event.target.value)}
           placeholder={queueMode ? "搜索稍后再看" : "搜索标题、番号或演员"}
           type="search"
