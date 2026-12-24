@@ -5,6 +5,13 @@ import GuidedTour from "./components/GuidedTour";
 import { attachBackendEvents } from "./services/events";
 import { getTourSeen, setTourSeen } from "./services/desktop";
 import { useTour } from "./hooks/useTour";
+import type { WorkspaceTabsOrientation } from "./types";
+import {
+  readWorkspaceOrientation,
+  readWorkspaceRailWidth,
+  writeWorkspaceOrientation,
+  writeWorkspaceRailWidth,
+} from "./utils/workspacePrefs";
 import { applyZoom, readZoom, stepZoom, writeZoom, type ZoomLevel } from "./utils/zoom";
 
 export default function App() {
@@ -15,6 +22,11 @@ export default function App() {
   // so the library, settings and overlays scale together.
   const [zoom, setZoom] = useState<ZoomLevel>(readZoom);
   const [zoomNotice, setZoomNotice] = useState<ZoomLevel | null>(null);
+  // Desktop workspace layout, shared by the library and Settings. Both pieces
+  // live in localStorage so switching between the two views preserves them.
+  const [workspaceOrientation, setWorkspaceOrientation] =
+    useState<WorkspaceTabsOrientation>(readWorkspaceOrientation);
+  const [workspaceRailWidth, setWorkspaceRailWidth] = useState(readWorkspaceRailWidth);
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   const noticeTimer = useRef<number | null>(null);
@@ -49,6 +61,16 @@ export default function App() {
       setZoomNotice(null);
       noticeTimer.current = null;
     }, 900);
+  }, []);
+
+  const changeWorkspaceOrientation = useCallback((next: WorkspaceTabsOrientation) => {
+    setWorkspaceOrientation(next);
+    writeWorkspaceOrientation(next);
+  }, []);
+
+  const changeWorkspaceRailWidth = useCallback((next: number) => {
+    setWorkspaceRailWidth(next);
+    writeWorkspaceRailWidth(next);
   }, []);
 
   // Ctrl/Cmd + = / + / - / 0. Browsers own these shortcuts; the WebView has no
@@ -130,14 +152,22 @@ export default function App() {
           <Settings
             onClose={closeSettings}
             onStartTour={start}
+            onWorkspaceOrientationChange={changeWorkspaceOrientation}
             section={settingsSection}
             onSectionChange={setSettingsSection}
+            workspaceOrientation={workspaceOrientation}
+            workspaceRailWidth={workspaceRailWidth}
           />
           <GuidedTour {...tourProps} />
         </>
       ) : (
         <>
-          <Library onOpenSettings={openSettings} />
+          <Library
+            onOpenSettings={openSettings}
+            onWorkspaceRailWidthChange={changeWorkspaceRailWidth}
+            workspaceOrientation={workspaceOrientation}
+            workspaceRailWidth={workspaceRailWidth}
+          />
           <GuidedTour {...tourProps} />
         </>
       )}

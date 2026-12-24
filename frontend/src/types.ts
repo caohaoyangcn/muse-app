@@ -140,6 +140,10 @@ export type SortDir = "asc" | "desc";
 // rows. The choice is a UI preference persisted in localStorage.
 export type ViewMode = "grid" | "list";
 
+// Desktop workspace tab placement. The horizontal strip is the existing
+// layout; vertical moves the strip between the icon sidebar and the main pane.
+export type WorkspaceTabsOrientation = "horizontal" | "vertical";
+
 // Card size is the target card width in CSS pixels, shared by both view modes:
 // the grid renders fixed-width tracks and the list derives its row thumbnail,
 // title size and padding from it. The usable range and default are per client

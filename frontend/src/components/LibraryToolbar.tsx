@@ -25,8 +25,9 @@ const SORT_KEYS: SortKey[] = ["javdbRating", "createdAt", "lastOpenedAt", "fileS
  * 收藏库的工具栏（画布 `01 · 收藏库`：48 高、**一行**）。
  *
  * 从左到右：标题 + 计数 · 搜索 · 筛选 · 排序 ▾ · 自适应留白 · 网格|列表 · ⋯。
- * 密度滑杆撤掉了——卡片宽由网格的 `minmax(262px, 1fr)` 决定，窗口多宽就排几列，
- * 再给一个手动密度只会让"默认窗口 1 列"的旧问题以另一种形式回来。
+ * 密度滑杆撤掉了——卡片宽由网格的 `minmax(...)` 决定，窗口多宽就排几列，
+ * 再给一个手动密度只会让"默认窗口 1 列"的旧问题以另一种形式回来。垂直标签栏
+ * 把主区压到 640px 以下时，筛选/排序/抽一部折到第二行；水平模式不受影响。
  *
  * 排序从"一排 chip"收成一个下拉：五种排序 × 两个方向共十种组合，铺开就是 10 个按钮，
  * 高于一行的预算；方向用点同一项切换，和文件管理器一致。
@@ -72,7 +73,7 @@ export default function LibraryToolbar({
 }) {
   return (
     <div
-      className="sticky top-0 z-[5] -mx-5 mb-2 flex h-12 items-center gap-2 border-b border-[var(--border)] bg-[var(--bg)] px-5"
+      className="sticky top-0 z-[5] -mx-5 mb-2 flex h-12 items-center gap-2 border-b border-[var(--border)] bg-[var(--bg)] px-5 @max-[640px]:h-auto @max-[640px]:flex-wrap @max-[640px]:gap-y-1.5 @max-[640px]:py-2"
       data-tour="library-toolbar"
     >
       <h2 className="m-0 shrink-0 text-[15px] font-semibold leading-6 text-[var(--text)]">{title}</h2>
@@ -93,53 +94,61 @@ export default function LibraryToolbar({
         />
       </div>
 
-      {/* 图标走 `icon` 槽、文字单独一个孩子：Astryx 的 Button 在窄宽度下会把
-          "多个孩子"竖排，图标和文字就叠成了上下两行。 */}
-      <Button
-        aria-label={filterCount === 0 ? "筛选" : `筛选，已选 ${filterCount} 个条件`}
-        className="h-8 shrink-0 gap-1.5 whitespace-nowrap px-2.5 text-[12px]"
-        icon={<SlidersHorizontal className="size-3.5" />}
-        onClick={onOpenFilters}
-        variant={filterCount > 0 ? "primary" : "default"}
+      <div
+        className="flex shrink-0 items-center gap-2 @max-[640px]:order-5 @max-[640px]:basis-full"
+        data-toolbar-actions
       >
-        <span className="whitespace-nowrap">
-          筛选
-          {filterCount > 0 ? <span className="ml-1 tabular-nums">{filterCount}</span> : null}
-        </span>
-      </Button>
+        {/* 图标走 `icon` 槽、文字单独一个孩子：Astryx 的 Button 在窄宽度下会把
+            "多个孩子"竖排，图标和文字就叠成了上下两行。 */}
+        <Button
+          aria-label={filterCount === 0 ? "筛选" : `筛选，已选 ${filterCount} 个条件`}
+          className="h-8 shrink-0 gap-1.5 whitespace-nowrap px-2.5 text-[12px]"
+          icon={<SlidersHorizontal className="size-3.5" />}
+          onClick={onOpenFilters}
+          variant={filterCount > 0 ? "primary" : "default"}
+        >
+          <span className="whitespace-nowrap">
+            筛选
+            {filterCount > 0 ? <span className="ml-1 tabular-nums">{filterCount}</span> : null}
+          </span>
+        </Button>
 
-      {queueMode ? (
-        <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-[var(--muted)]">
-          <Icon className="size-3.5 text-[var(--accent-text)]" name="clock" />
-          固定队列顺序
-        </span>
-      ) : (
-        <>
-          <SortAndView
-            onSortChange={onSortChange}
-            onViewChange={onViewChange}
-            sortBy={sortBy}
-            sortDir={sortDir}
-            view={view}
-            withView={false}
-          />
+        {queueMode ? (
+          <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-[var(--muted)]">
+            <Icon className="size-3.5 text-[var(--accent-text)]" name="clock" />
+            固定队列顺序
+          </span>
+        ) : (
+          <>
+            <SortAndView
+              onSortChange={onSortChange}
+              onViewChange={onViewChange}
+              sortBy={sortBy}
+              sortDir={sortDir}
+              view={view}
+              withView={false}
+            />
 
-          <Button
-            aria-label={canDraw ? "抽一部" : "抽一部，当前筛选没有可播放的影片"}
-            className={cn(
-              "h-8 w-20 shrink-0 gap-1.5 whitespace-nowrap border-[rgba(124,92,255,0.55)] px-0 text-[12px]",
-              !canDraw && "opacity-[.45]",
-            )}
-            disabled={!canDraw}
-            icon={<Shuffle className="size-3.5" />}
-            onClick={onDraw}
-          >
-            <span className="whitespace-nowrap">抽一部</span>
-          </Button>
-        </>
-      )}
+            <Button
+              aria-label={canDraw ? "抽一部" : "抽一部，当前筛选没有可播放的影片"}
+              className={cn(
+                "h-8 w-20 shrink-0 gap-1.5 whitespace-nowrap border-[rgba(124,92,255,0.55)] px-0 text-[12px]",
+                !canDraw && "opacity-[.45]",
+              )}
+              disabled={!canDraw}
+              icon={<Shuffle className="size-3.5" />}
+              onClick={onDraw}
+            >
+              <span className="whitespace-nowrap">抽一部</span>
+            </Button>
+          </>
+        )}
+      </div>
 
-      <div className="ml-auto flex items-center gap-1.5">
+      <div
+        className="ml-auto flex items-center gap-1.5 @max-[640px]:order-4"
+        data-toolbar-end
+      >
         <ViewToggle onViewChange={onViewChange} view={view} />
         <MoreMenu
           items={[

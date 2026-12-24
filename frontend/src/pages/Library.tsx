@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { EventsOn, OnFileDrop, OnFileDropOff } from "../../wailsjs/runtime";
 import ActorFilmsView from "../components/ActorFilmsView";
 import AddSourceDialog from "../components/AddSourceDialog";
@@ -28,10 +28,14 @@ import VideoGrid from "../components/VideoGrid";
 import VideoList from "../components/VideoList";
 import VideoDetailPanel, { type DetailAction } from "../components/VideoDetailPanel";
 import RecentlyPlayedView from "../components/RecentlyPlayedView";
-import WorkspaceTabs, { type WorkspaceTabItem } from "../components/WorkspaceTabs";
+import WorkspaceTabs, {
+  VerticalWorkspaceTabs,
+  type WorkspaceTabItem,
+} from "../components/WorkspaceTabs";
 import { client, addVideos, addWatchDir, copyPath, getHiddenTags, listCloudConnections, openContainingFolder, openCloudPage, openVideo, pickVideoFiles, pickWatchDir, refreshStatus, refreshVolumes, setHiddenTags as saveHiddenTags } from "../services/desktop";
 import { invalidate } from "../services/live";
 import { useLiveQuery } from "../hooks/useLiveQuery";
+import { cn } from "../lib/utils";
 import type {
   AddVideoResult,
   SortDir,
@@ -40,6 +44,7 @@ import type {
   ViewFilter,
   ViewMode,
   WorkspaceTab,
+  WorkspaceTabsOrientation,
 } from "../types";
 import type { HighlightKindFilter } from "../views/highlights/useHighlightGallery";
 import { actorTabID, actorTabName } from "../types";
@@ -81,6 +86,7 @@ import {
 import { Button } from "../ui/button";
 import { Icon } from "../ui/icon";
 import { watchLaterVideos } from "../utils/watchLater";
+import { VERTICAL_GRID_MIN_CARD_WIDTH } from "../utils/workspacePrefs";
 
 
 // Upper bound on the browser-style visit history, so a long session cannot grow
@@ -103,11 +109,18 @@ const NO_HIDDEN_TAGS: string[] = [];
 
 export default function Library({
   onOpenSettings,
+  onWorkspaceRailWidthChange,
+  workspaceOrientation,
+  workspaceRailWidth,
 }: {
   /** `section` opens Settings directly on that submenu (the tour replay lives
    *  under 新手引导). */
   onOpenSettings: (section?: string) => void;
+  onWorkspaceRailWidthChange: (width: number) => void;
+  workspaceOrientation: WorkspaceTabsOrientation;
+  workspaceRailWidth: number;
 }) {
+  const verticalTabs = workspaceOrientation === "vertical";
   const [keyword, setKeyword] = useState("");
   // What the list actually queries. Debounced so typing does not issue a read
   // per keystroke; cleared instantly.
@@ -1595,7 +1608,7 @@ export default function Library({
     : undefined;
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full flex-col" data-workspace-orientation={workspaceOrientation}>
       <TopBar
         canGoBack={backStack.length > 0}
         canGoForward={forwardStack.length > 0}
@@ -1612,25 +1625,28 @@ export default function Library({
         </div>
       ) : null}
 
-      <WorkspaceTabs
-        tabs={tabStrip}
-        active={activeTab}
-        onSelect={selectTab}
-        onClose={(tab) => {
-          const name = actorTabName(tab);
-          if (name != null) closeActor(name);
-          else closeDetail(tab as number);
-        }}
-        onContextMenu={(e, tab) => {
-          e.preventDefault();
-          e.stopPropagation();
-          setTabMenu({ x: e.clientX, y: e.clientY, tab });
-        }}
-      />
+      {!verticalTabs ? (
+        <WorkspaceTabs
+          tabs={tabStrip}
+          active={activeTab}
+          onSelect={selectTab}
+          onClose={(tab) => {
+            const name = actorTabName(tab);
+            if (name != null) closeActor(name);
+            else closeDetail(tab as number);
+          }}
+          onContextMenu={(e, tab) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setTabMenu({ x: e.clientX, y: e.clientY, tab });
+          }}
+        />
+      ) : null}
 
-      <div className="flex min-h-0 flex-1">
+      <div className={cn("flex min-h-0 flex-1", verticalTabs && "workspace-vertical")}>
         <Sidebar
           actorCount={libraryTotals.actors}
+          collapsed={verticalTabs}
           filter={filter}
           footNote={sideFootNote}
           onSelect={selectFilter}
@@ -1638,9 +1654,37 @@ export default function Library({
           watchLaterCount={libraryTotals.watchLater}
         />
 
+        {verticalTabs ? (
+          <VerticalWorkspaceTabs
+            active={activeTab}
+            onClose={(tab) => {
+              const name = actorTabName(tab);
+              if (name != null) closeActor(name);
+              else closeDetail(tab as number);
+            }}
+            onContextMenu={(e, tab) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setTabMenu({ x: e.clientX, y: e.clientY, tab });
+            }}
+            onSelect={selectTab}
+            onWidthChange={onWorkspaceRailWidthChange}
+            tabs={tabStrip}
+            width={workspaceRailWidth}
+          />
+        ) : null}
+
         <main
-            ref={mainRef}
-            className="min-w-0 flex-1 overflow-y-auto px-5 pb-8 pt-0"
+          ref={mainRef}
+          className={cn(
+            "min-w-0 flex-1 overflow-y-auto px-5 pb-8 pt-0",
+            verticalTabs && "@container",
+          )}
+          style={
+            verticalTabs
+              ? ({ "--grid-card-min": `${VERTICAL_GRID_MIN_CARD_WIDTH}px` } as CSSProperties)
+              : undefined
+          }
         >
           {/* Nothing outside this boundary (sidebar, tabs, dialogs, toasts)
               should disappear because one panel failed to render. */}

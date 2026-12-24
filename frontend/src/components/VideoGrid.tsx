@@ -12,9 +12,10 @@ import VideoCard from "./VideoCard";
 /**
  * 卡片网格：列数由宽度决定（画布要求 1440 四列、1100 三列）。
  *
- * 用 `repeat(auto-fill, minmax(262px, 1fr))` 而不是固定的列数 + 密度滑杆：
- * 262 是画布上的卡片宽，1440 窗口的内容区（1200）正好排 4 列、1100 窗口（860）排 3 列，
- * 中间的宽度自动摊平，不需要 JS 量宽度，也不会再出现"默认窗口只有 1 列"。
+ * 用 `repeat(auto-fill, minmax(var(--grid-card-min, 262px), 1fr))` 而不是固定的
+ * 列数 + 密度滑杆：水平模式沿用画布上的 262px，1440 窗口的内容区正好排 4 列、
+ * 1100 窗口排 3 列；垂直标签栏模式在 <main> 上覆盖成更紧凑的 226px，拖拽导航栏
+ * 时由 CSS 自动重排列数，不需要 JS 量宽度。
  *
  * 渲染单位是「卡位」而不是视频：一部多段作品在这里是一个卡位（画布 `合集 · 01`）。
  */
@@ -74,7 +75,7 @@ export default function VideoGrid({
     <div className="scroll-mt-28" ref={listRef}>
       <div
         className="grid gap-4"
-        style={{ gridTemplateColumns: "repeat(auto-fill, minmax(262px, 1fr))" }}
+        style={{ gridTemplateColumns: "repeat(auto-fill, minmax(var(--grid-card-min, 262px), 1fr))" }}
       >
         {visibleItems.map((item) =>
           item.kind === "collection" ? (

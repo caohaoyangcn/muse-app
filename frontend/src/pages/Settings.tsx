@@ -6,6 +6,7 @@ import type {
   CloudTestResult,
   JavDBExtensionInfo,
   JavDBSettings,
+  WorkspaceTabsOrientation,
   WatchedDir,
 } from "../types";
 import { BrowserOpenURL } from "../../wailsjs/runtime";
@@ -16,10 +17,11 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { useLiveQuery } from "../hooks/useLiveQuery";
 import { cn } from "../lib/utils";
-import { ArrowRight, Cloud, Compass, Cookie, FolderSearch, Globe, Keyboard, Languages, Puzzle, Server, Trash2 } from "lucide-react";
+import { ArrowRight, Check, Cloud, Compass, Cookie, FolderSearch, Globe, Keyboard, Languages, LayoutPanelLeft, Puzzle, Server, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { WORKSPACE_RAIL_WIDTH } from "../utils/workspacePrefs";
 
-type SectionKey = "guide" | "server" | "watch" | "trash" | "cloud" | "proxy" | "javbus" | "fc2" | "llm" | "extension";
+type SectionKey = "guide" | "appearance" | "server" | "watch" | "trash" | "cloud" | "proxy" | "javbus" | "fc2" | "llm" | "extension";
 
 const DEFAULT_PORT = 8899;
 const DEFAULT_TRASH_RETENTION_DAYS = 14;
@@ -29,6 +31,7 @@ const DEFAULT_TRASH_RETENTION_DAYS = 14;
 // 画布 `设置 · 通用` 的口径：分类带图标，文字 13，选中项是整行的 accent 胶囊。
 const NAV: { key: SectionKey; label: string; icon: LucideIcon }[] = [
   { key: "guide", label: "新手引导", icon: Compass },
+  { key: "appearance", label: "界面", icon: LayoutPanelLeft },
   { key: "server", label: "局域网访问", icon: Server },
   { key: "watch", label: "目录监控", icon: FolderSearch },
   { key: "trash", label: "回收站", icon: Trash2 },
@@ -51,13 +54,19 @@ const NAV: { key: SectionKey; label: string; icon: LucideIcon }[] = [
 export default function Settings({
   onClose,
   onStartTour,
+  onWorkspaceOrientationChange,
   section,
   onSectionChange,
+  workspaceOrientation,
+  workspaceRailWidth,
 }: {
   onClose: () => void;
   onStartTour: () => void;
+  onWorkspaceOrientationChange: (orientation: WorkspaceTabsOrientation) => void;
   section: string;
   onSectionChange: (section: string) => void;
+  workspaceOrientation: WorkspaceTabsOrientation;
+  workspaceRailWidth: number;
 }) {
   // A section name from outside this page (the tour, a future deep link) is
   // only trusted when it is one this page can render; anything else lands on
@@ -101,6 +110,13 @@ export default function Settings({
         </nav>
         <main className="min-w-0 flex-1 overflow-y-auto p-6 pb-8">
           {active === "guide" && <GuideSection onStartTour={onStartTour} />}
+          {active === "appearance" && (
+            <AppearanceSection
+              onOrientationChange={onWorkspaceOrientationChange}
+              orientation={workspaceOrientation}
+              railWidth={workspaceRailWidth}
+            />
+          )}
           {active === "server" && <ServerSection />}
           {active === "watch" && <WatchSection />}
           {active === "trash" && <TrashSection />}
@@ -169,6 +185,147 @@ function Shortcut({ keys, action }: { keys: string; action: string }) {
       </dt>
       <dd className="m-0 text-[var(--muted)]">{action}</dd>
     </div>
+  );
+}
+
+/** Settings → 界面: desktop workspace tab direction, saved per device. */
+function AppearanceSection({
+  orientation,
+  railWidth,
+  onOrientationChange,
+}: {
+  orientation: WorkspaceTabsOrientation;
+  railWidth: number;
+  onOrientationChange: (orientation: WorkspaceTabsOrientation) => void;
+}) {
+  return (
+    <section className="max-w-[820px]">
+      <h2 className="m-0 text-[17px] font-semibold leading-6">界面</h2>
+      <p className="mb-5 mt-1 max-w-[600px] text-[12px] leading-5 text-[var(--muted)]">
+        调整桌面端的工作区标签栏布局。设置会立即生效并保存在本机，不影响局域网移动端。
+      </p>
+
+      <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-5">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h3 className="m-0 text-[14px] font-semibold leading-5">工作区标签栏方向</h3>
+            <p className="mb-0 mt-1 max-w-[520px] text-[12px] leading-5 text-[var(--muted)]">
+              标签栏显示当前打开的影片库、影片详情与演员页。选择垂直可在侧边栏与主界面之间显示更宽的两行标题。
+            </p>
+          </div>
+          <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-[rgba(122,217,162,0.12)] px-2 text-[11px] text-[var(--success)]">
+            <Check aria-hidden="true" className="size-3" />
+            已保存
+          </span>
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <OrientationOption
+            description="位于顶栏下方，与现有布局一致；侧边栏保持 240px 完整宽度，标签标题单行显示。"
+            onSelect={onOrientationChange}
+            selected={orientation === "horizontal"}
+            title="水平（默认）"
+            value="horizontal"
+          />
+          <OrientationOption
+            description="位于侧边栏与主界面之间；侧边栏固定为 56px 图标栏（不提供展开）；标签栏默认 280px，可拖拽右边线调宽。"
+            onSelect={onOrientationChange}
+            selected={orientation === "vertical"}
+            title="垂直（新）"
+            value="vertical"
+          />
+        </div>
+
+        <p className="mb-0 mt-3.5 border-t border-[var(--border)] pt-3 text-[11px] leading-[18px] text-[var(--muted)]">
+          垂直模式下侧边栏固定为 56px 图标栏，悬停或键盘聚焦时显示标签名与计数。标签栏右侧分隔线可拖拽（{WORKSPACE_RAIL_WIDTH.min}–{WORKSPACE_RAIL_WIDTH.max}px），主区域网格列数随宽度实时调整；当前栏宽 {railWidth}px。此设置与栏宽保存在本机，不随局域网访问发送到移动端。
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function OrientationOption({
+  value,
+  title,
+  description,
+  selected,
+  onSelect,
+}: {
+  value: WorkspaceTabsOrientation;
+  title: string;
+  description: string;
+  selected: boolean;
+  onSelect: (orientation: WorkspaceTabsOrientation) => void;
+}) {
+  return (
+    <Button
+      aria-label={title}
+      aria-pressed={selected}
+      className={cn(
+        "h-auto w-full justify-start whitespace-normal rounded-[var(--radius)] border px-3 py-3 text-left",
+        selected
+          ? "border-[var(--accent)] bg-[rgba(124,92,255,0.08)] shadow-[0_0_0_1px_rgba(124,92,255,0.32)]"
+          : "border-[var(--border)] bg-[var(--bg)] hover:border-[#43434f]",
+      )}
+      onClick={() => onSelect(value)}
+      variant="ghost"
+    >
+      <span className="flex w-full flex-col items-stretch text-left">
+        <OrientationPreview orientation={value} />
+        <span className="mt-2.5 flex items-center gap-1.5 text-[13px] font-medium text-[var(--text)]">
+          <span
+            className={cn(
+              "grid size-3.5 shrink-0 place-items-center rounded-full border-[1.5px]",
+              selected ? "border-[var(--accent)]" : "border-[#595964]",
+            )}
+          >
+            {selected ? <span className="size-2 rounded-full bg-[var(--accent)]" /> : null}
+          </span>
+          {title}
+        </span>
+        <span className="mt-1 block text-[11px] leading-[17px] text-[var(--muted)]">{description}</span>
+      </span>
+    </Button>
+  );
+}
+
+function OrientationPreview({ orientation }: { orientation: WorkspaceTabsOrientation }) {
+  const horizontal = orientation === "horizontal";
+  return (
+    <span
+      aria-hidden="true"
+      className="flex h-24 w-full flex-col overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--bg)]"
+    >
+      <span className="h-3 shrink-0 border-b border-[var(--border)] bg-[var(--panel)]" />
+      {horizontal ? (
+        <span className="flex h-2.5 shrink-0 items-center gap-1 border-b border-[var(--border)] bg-[var(--panel)] px-1.5">
+          <span className="h-[3px] w-[18px] rounded bg-[var(--accent)]" />
+          <span className="h-[3px] w-[18px] rounded bg-[var(--muted)] opacity-55" />
+          <span className="h-[3px] w-[18px] rounded bg-[var(--muted)] opacity-55" />
+        </span>
+      ) : null}
+      <span className="flex min-h-0 flex-1">
+        <span
+          className={cn(
+            "shrink-0 border-r border-[var(--border)] bg-[var(--panel)]",
+            horizontal ? "w-1/4" : "w-[13%]",
+          )}
+        />
+        {!horizontal ? (
+          <span className="flex w-[27%] shrink-0 flex-col gap-1 border-r border-[var(--border)] bg-[var(--panel)] px-1 py-1.5">
+            <span className="h-1 rounded bg-[var(--accent)] opacity-95" />
+            <span className="h-1 rounded bg-[var(--muted)] opacity-45" />
+            <span className="h-1 rounded bg-[var(--muted)] opacity-45" />
+          </span>
+        ) : null}
+        <span className="grid flex-1 grid-cols-2 content-start gap-1 p-1.5">
+          <span className="h-[22px] rounded bg-[var(--card)]" />
+          <span className="h-[22px] rounded bg-[var(--card)]" />
+          <span className="h-[22px] rounded bg-[var(--card)]" />
+          <span className="h-[22px] rounded bg-[var(--card)]" />
+        </span>
+      </span>
+    </span>
   );
 }
 
