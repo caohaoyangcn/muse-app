@@ -6,7 +6,7 @@
 
 ![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6?logo=windows&logoColor=white)
 ![macOS 13+ Apple Silicon](https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-000000?logo=apple&logoColor=white)
-![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f)
+![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-8b5cf6)
 [![Latest release](https://img.shields.io/github/v/release/caohaoyangcn/muse-app?label=release)](https://github.com/caohaoyangcn/muse-app/releases/latest)
 
 [下载 Windows 版](https://github.com/caohaoyangcn/muse-app/releases/latest) ·
@@ -215,7 +215,7 @@ npm run build:all
 
 ## 许可证
 
-本项目采用 [MIT License](LICENSE)。
+本项目采用 [MITNC-1.0（MIT + NO CLAUDE License）](LICENSE)，SPDX 标识为 `LicenseRef-MITNC-1.0`。该许可基于 MIT 条款，并排除 Anthropic 及其关联方（见许可第 2 节）；它不属于 OSI 认可的开源许可。
 
 Windows 分发包内含 FFmpeg（LGPL 许可），再分发时请保留包内的 `FFmpeg-LICENSE.txt` 与 `THIRD-PARTY-NOTICES.txt`。刮削得到的标题、封面等资料版权归原站点及权利人所有。
 
