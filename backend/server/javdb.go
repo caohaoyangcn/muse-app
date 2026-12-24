@@ -4,15 +4,14 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"muse-app/backend/javdb"
 )
 
 // handleVideoJavDB returns the extension-collected snapshot for the detail
-// page. A favorite that has never been queued yields JSON null, matching the
-// existing JavDB metadata endpoint's "nothing yet" contract.
+// page. A favorite that has never been visited on JavDB yields JSON null,
+// matching the existing JavDB metadata endpoint's "nothing yet" contract.
 func (s *Server) handleVideoJavDB(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseID(w, r.PathValue("id"))
 	if !ok {
@@ -26,59 +25,27 @@ func (s *Server) handleVideoJavDB(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, snapshot)
 }
 
-type javdbJobsResponse struct {
-	Jobs []javdb.Job `json:"jobs"`
-	// CommentsEnabled lets the collector skip review requests when the user
-	// has turned comments off. The server still enforces the switch when it
-	// builds the final snapshot.
-	CommentsEnabled bool `json:"commentsEnabled"`
-	// BackgroundSync is the desktop switch for the extension's scheduled poll.
-	// Opening a JavDB page still triggers an immediate, user-visible sync.
-	BackgroundSync bool `json:"backgroundSync"`
-}
-
-func (s *Server) handleJavDBJobs(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodOptions {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	limit := 20
-	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
-		parsed, err := strconv.Atoi(raw)
-		if err != nil || parsed < 1 {
-			httpError(w, http.StatusBadRequest, "limit 必须是正整数")
-			return
-		}
-		limit = min(parsed, 50)
-	}
-	jobs, err := s.lib.JavDBPendingJobs(limit)
-	if err != nil {
-		httpError(w, http.StatusInternalServerError, "无法读取 JavDB 待办")
-		return
-	}
-	settings, _ := s.lib.JavDBSettings()
-	writeJSON(w, javdbJobsResponse{
-		Jobs: jobs, CommentsEnabled: settings.CommentsEnabled,
-		BackgroundSync: settings.BackgroundSync,
-	})
-}
-
-func (s *Server) handleJavDBResult(w http.ResponseWriter, r *http.Request) {
+// handleJavDBVisit accepts the rating and comment candidates parsed from the
+// JavDB detail page the user has actually opened. Muse matches the 番号 against
+// live favorites and queues a task only for a movie that still needs data or
+// has an explicit refresh waiting.
+func (s *Server) handleJavDBVisit(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
-	var submission javdb.Submission
-	if err := decodeJSON(r, &submission); err != nil {
-		httpError(w, http.StatusBadRequest, "无效的 JavDB 结果")
+	var visit javdb.Visit
+	if err := decodeJSON(r, &visit); err != nil {
+		httpError(w, http.StatusBadRequest, "无效的 JavDB 采集结果")
 		return
 	}
-	if err := s.lib.JavDBSubmit(submission); err != nil {
-		httpError(w, http.StatusConflict, err.Error())
+	updated, err := s.lib.RecordJavDBVisit(visit)
+	if err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, map[string]bool{"accepted": true})
+	writeJSON(w, map[string]int{"updated": updated})
 }
 
 type javdbHeartbeatRequest struct {

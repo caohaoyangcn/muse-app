@@ -330,11 +330,9 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("POST /api/extension/check", extensionCheck)
 	mux.Handle("OPTIONS /api/extension/check", extensionCheck)
 	pairedExtension := s.withPairedExtension()
-	mux.Handle("GET /api/extension/javdb/jobs", pairedExtension(http.HandlerFunc(s.handleJavDBJobs)))
-	mux.Handle("POST /api/extension/javdb/result", pairedExtension(http.HandlerFunc(s.handleJavDBResult)))
+	mux.Handle("POST /api/extension/javdb/visit", pairedExtension(http.HandlerFunc(s.handleJavDBVisit)))
 	mux.Handle("POST /api/extension/javdb/heartbeat", pairedExtension(http.HandlerFunc(s.handleJavDBHeartbeat)))
-	mux.Handle("OPTIONS /api/extension/javdb/jobs", pairedExtension(http.HandlerFunc(s.handleJavDBJobs)))
-	mux.Handle("OPTIONS /api/extension/javdb/result", pairedExtension(http.HandlerFunc(s.handleJavDBResult)))
+	mux.Handle("OPTIONS /api/extension/javdb/visit", pairedExtension(http.HandlerFunc(s.handleJavDBVisit)))
 	mux.Handle("OPTIONS /api/extension/javdb/heartbeat", pairedExtension(http.HandlerFunc(s.handleJavDBHeartbeat)))
 
 	// Writes (API reachable; no Web front-end control).

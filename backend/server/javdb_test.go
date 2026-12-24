@@ -17,6 +17,8 @@ import (
 	"muse-app/backend/database"
 	"muse-app/backend/javdb"
 	"muse-app/backend/settings"
+	"muse-app/backend/taskexec"
+	"muse-app/backend/tasks"
 	"muse-app/backend/video"
 )
 
@@ -46,9 +48,14 @@ func newPairedExtensionServer(t *testing.T, accessKey string) (*Server, string, 
 	store := settings.New(db)
 	svc := javdb.NewService(javdb.NewSQLiteRepository(db), store, nil, log)
 	lib.SetJavDBService(svc)
-	if err := svc.EnsureTask(v.ID, "ABP-576", 77); err != nil {
+	manager := tasks.NewManager(tasks.NewSQLiteStore(db), log)
+	if err := taskexec.RegisterJavDB(manager, svc); err != nil {
 		t.Fatal(err)
 	}
+	lib.SetTaskManager(manager)
+	svc.SetTaskWake(manager.Wake)
+	manager.Start()
+	t.Cleanup(manager.Close)
 	token, err := svc.PairingToken()
 	if err != nil {
 		t.Fatal(err)
@@ -98,31 +105,34 @@ func pairedRequest(t *testing.T, method, url, body, token, origin string) (*http
 
 func TestJavDBPairedExtensionRequiresPairingToken(t *testing.T) {
 	_, base, token, _ := newPairedExtensionServer(t, testAccessKey)
-	jobs := base + "/api/extension/javdb/jobs"
+	visit := base + "/api/extension/javdb/visit"
+	body := `{"code":"ABP-576","result":"ok","rating":4.43,"ratingCount":2302}`
 
-	res, body := pairedRequest(t, http.MethodGet, jobs, "", "", "chrome-extension://abcdefghijklmnop")
+	res, responseBody := pairedRequest(t, http.MethodPost, visit, body, "", "chrome-extension://abcdefghijklmnop")
 	if res.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("missing token = %d, body = %s; want 401", res.StatusCode, body)
+		t.Fatalf("missing token = %d, body = %s; want 401", res.StatusCode, responseBody)
 	}
-	res, body = pairedRequest(t, http.MethodGet, jobs, "", "wrong-token", "chrome-extension://abcdefghijklmnop")
+	res, responseBody = pairedRequest(t, http.MethodPost, visit, body, "wrong-token", "chrome-extension://abcdefghijklmnop")
 	if res.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("wrong token = %d, body = %s; want 401", res.StatusCode, body)
+		t.Fatalf("wrong token = %d, body = %s; want 401", res.StatusCode, responseBody)
 	}
-	res, body = pairedRequest(t, http.MethodGet, jobs, "", testAccessKey, "chrome-extension://abcdefghijklmnop")
+	res, responseBody = pairedRequest(t, http.MethodPost, visit, body, testAccessKey, "chrome-extension://abcdefghijklmnop")
 	if res.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("LAN access key must not pair the extension: %d, body = %s", res.StatusCode, body)
+		t.Fatalf("LAN access key must not pair the extension: %d, body = %s", res.StatusCode, responseBody)
 	}
 
-	res, body = pairedRequest(t, http.MethodGet, jobs, "", token, "chrome-extension://abcdefghijklmnop")
+	res, responseBody = pairedRequest(t, http.MethodPost, visit, body, token, "chrome-extension://abcdefghijklmnop")
 	if res.StatusCode != http.StatusOK {
-		t.Fatalf("valid pairing = %d, body = %s; want 200", res.StatusCode, body)
+		t.Fatalf("valid pairing = %d, body = %s; want 200", res.StatusCode, responseBody)
 	}
-	var payload javdbJobsResponse
-	if err := json.Unmarshal([]byte(body), &payload); err != nil {
-		t.Fatalf("decode jobs: %v", err)
+	var payload struct {
+		Updated int `json:"updated"`
 	}
-	if len(payload.Jobs) != 1 || payload.Jobs[0].Code != "ABP-576" {
-		t.Fatalf("jobs = %#v, want one ABP-576 job", payload.Jobs)
+	if err := json.Unmarshal([]byte(responseBody), &payload); err != nil {
+		t.Fatalf("decode visit: %v", err)
+	}
+	if payload.Updated != 1 {
+		t.Fatalf("updated = %d, want 1", payload.Updated)
 	}
 }
 
@@ -139,11 +149,12 @@ func TestJavDBPairedExtensionSecurityBoundaries(t *testing.T) {
 		t.Fatalf("bad origin allow-origin = %q, want none", got)
 	}
 
-	req, err := http.NewRequest(http.MethodGet, base+"/api/extension/javdb/jobs", nil)
+	req, err := http.NewRequest(http.MethodPost, base+"/api/extension/javdb/visit", bytes.NewBufferString(`{"code":"ABP-576"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Host = "attacker.example"
+	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Origin", "chrome-extension://abcdefghijklmnop")
 	res, err = http.DefaultClient.Do(req)
@@ -166,7 +177,7 @@ func TestJavDBPairedExtensionSecurityBoundaries(t *testing.T) {
 
 func TestJavDBPairedExtensionPreflight(t *testing.T) {
 	_, base, _, _ := newPairedExtensionServer(t, testAccessKey)
-	url := base + "/api/extension/javdb/result"
+	url := base + "/api/extension/javdb/visit"
 
 	res, _ := pairedRequest(t, http.MethodOptions, url, "", "", "chrome-extension://abcdefghijklmnop")
 	if res.StatusCode != http.StatusNoContent {
@@ -217,13 +228,13 @@ func TestJavDBPairingHelpers(t *testing.T) {
 	}
 }
 
-func TestJavDBResultSubmissionAndSnapshot(t *testing.T) {
+func TestJavDBVisitSubmissionAndSnapshot(t *testing.T) {
 	_, base, token, videoID := newPairedExtensionServer(t, testAccessKey)
 	origin := "chrome-extension://abcdefghijklmnop"
-	submission := `{"videoId":` + strconv.FormatInt(videoID, 10) + `,"code":"ABP-576","result":"ok","rating":4.43,"ratingCount":2302,"candidateCount":2,"candidates":[{"author":"akari","content":"表演自然，节奏舒服。","usefulCount":128,"postedAt":"2025-09-12"},{"author":"owl","content":"画面很好。","usefulCount":86,"postedAt":"2025-09-10"}]}`
-	res, body := pairedRequest(t, http.MethodPost, base+"/api/extension/javdb/result", submission, token, origin)
+	visit := `{"code":"ABP-576","result":"ok","rating":4.43,"ratingCount":2302,"candidateCount":2,"candidates":[{"author":"akari","content":"表演自然，节奏舒服。","usefulCount":128,"postedAt":"2025-09-12"},{"author":"owl","content":"画面很好。","usefulCount":86,"postedAt":"2025-09-10"}]}`
+	res, body := pairedRequest(t, http.MethodPost, base+"/api/extension/javdb/visit", visit, token, origin)
 	if res.StatusCode != http.StatusOK {
-		t.Fatalf("submit result = %d, body = %s; want 200", res.StatusCode, body)
+		t.Fatalf("submit visit = %d, body = %s; want 200", res.StatusCode, body)
 	}
 
 	// The detail read stays behind the LAN access key; a paired extension cannot
@@ -232,24 +243,23 @@ func TestJavDBResultSubmissionAndSnapshot(t *testing.T) {
 	if res.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("detail snapshot without LAN key = %d, want 401", res.StatusCode)
 	}
-	res, body = pairedRequest(t, http.MethodGet, base+"/api/videos/"+strconv.FormatInt(videoID, 10)+"/javdb", "", testAccessKey, "")
-	if res.StatusCode != http.StatusOK {
-		t.Fatalf("detail snapshot with LAN key = %d, body = %s; want 200", res.StatusCode, body)
-	}
 
-	// Let the persisted result settle into the job so a failed wake callback cannot
-	// silently leave the queue stuck on a future implementation change.
-	deadline := time.Now().Add(time.Second)
+	// The visit creates the task and submits its result, so the executor
+	// finishes the snapshot without any background extension polling.
+	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
+		res, body = pairedRequest(t, http.MethodGet, base+"/api/videos/"+strconv.FormatInt(videoID, 10)+"/javdb", "", testAccessKey, "")
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("detail snapshot with LAN key = %d, body = %s; want 200", res.StatusCode, body)
+		}
 		var payload javdb.Snapshot
 		if err := json.Unmarshal([]byte(body), &payload); err != nil {
 			t.Fatal(err)
 		}
-		if payload.SyncStatus == javdb.JobResultReady {
+		if payload.SyncStatus == javdb.JobSucceeded && payload.Rating == 4.43 && len(payload.Comments) == 2 {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
-		_, body = pairedRequest(t, http.MethodGet, base+"/api/videos/"+strconv.FormatInt(videoID, 10)+"/javdb", "", testAccessKey, "")
 	}
-	t.Fatal("extension submission never reached result_ready")
+	t.Fatal("visit never settled into a succeeded snapshot")
 }

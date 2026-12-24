@@ -9,7 +9,9 @@
 export const DEFAULT_HOST = "127.0.0.1";
 export const DEFAULT_PORT = 8899;
 export const DEFAULT_MUSE_BASE = `http://${DEFAULT_HOST}:${DEFAULT_PORT}`;
+// How often the extension tells Muse it is alive. JavDB itself is never polled.
 export const DEFAULT_BACKGROUND_INTERVAL = 45;
+// Whether a real JavDB detail page visit submits its rendered data to Muse.
 export const DEFAULT_OPEN_ON_JAVDB = true;
 
 // The loopback hosts the extension will talk to. A remote host is refused: the

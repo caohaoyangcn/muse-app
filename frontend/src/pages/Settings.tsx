@@ -1026,10 +1026,10 @@ function ExtensionSection() {
   const statusText = !info
     ? ""
     : !connected
-      ? "安装并启用 Muse JavDB 扩展后，评分和热评会自动同步。"
+      ? "安装并启用 Muse JavDB 扩展后，打开 JavDB 详情页时会自动采集评分和热评。"
       : !loggedIn
-        ? "请在浏览器中登录 JavDB；扩展会自动检测登录态并继续同步。"
-        : "浏览器扩展在线，且已登录 JavDB。扩展每 45 秒检查待办，每分钟最多抓取 2 部影片，验证或失败退避最长 2 分钟。";
+        ? "请在浏览器中登录 JavDB；打开详情页时扩展会采集评论。"
+        : "浏览器扩展在线，且已登录 JavDB。打开 JavDB 详情页时会自动采集当前作品；扩展不会在后台搜索或请求 JavDB。";
 
   const copyValue = async (field: "endpoint" | "token", value: string) => {
     if (!value) return;
@@ -1067,7 +1067,7 @@ function ExtensionSection() {
     setError(null);
     try {
       const count = await syncJavDB();
-      setNotice(count > 0 ? `已加入 ${count} 个同步任务，扩展连接后会自动继续。` : "所有影片都已在同步队列中。");
+      setNotice(count > 0 ? `已加入 ${count} 部待同步任务；在浏览器打开对应的 JavDB 详情页时会自动采集。` : "所有影片都已在待同步队列或已同步。");
       invalidate();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -1097,7 +1097,7 @@ function ExtensionSection() {
     <section className="max-w-[720px]">
       <h2 className="m-0 text-[17px] font-semibold leading-6">JavDB 与评论</h2>
       <p className="mb-5 mt-1 max-w-[620px] text-[12px] leading-5 text-[var(--muted)]">
-        连接浏览器扩展，统一管理 JavDB 评分、热门评论与后台同步。扩展使用浏览器现有的 JavDB 登录态；Muse 不保存账号或 Cookie。
+        连接浏览器扩展，统一管理 JavDB 评分、热门评论与随浏览采集。扩展使用浏览器现有的 JavDB 登录态；Muse 不保存账号或 Cookie。
       </p>
 
       <div className="flex flex-col gap-3">
@@ -1119,14 +1119,14 @@ function ExtensionSection() {
               {statusText ? <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">{statusText}</p> : null}
               {info ? (
                 <p className="mb-0 mt-1.5 text-[11px] leading-4 text-[var(--faint)]">
-                  已同步 {info.ratedCount} / {info.totalCount} 部 · {info.waitingCount} 部等待扩展
+                  已同步 {info.ratedCount} / {info.totalCount} 部 · {info.waitingCount} 部等待打开 JavDB 页面
                   {info.version ? ` · 扩展 v${info.version}` : ""}
                 </p>
               ) : null}
             </div>
             <div className="flex flex-wrap gap-2">
               <Button disabled={syncing} onClick={() => void syncNow()} size="sm" variant="primary">
-                {syncing ? "入队中…" : "立即同步"}
+                {syncing ? "入队中…" : "全部加入待办"}
               </Button>
               <Button onClick={() => { invalidate(); infoQuery.reload(); }} size="sm">刷新状态</Button>
             </div>
@@ -1197,9 +1197,9 @@ function ExtensionSection() {
                 />
                 <Switch
                   className="w-full"
-                  description="扩展每 45 秒检查待办；每 60 秒最多抓取 2 部，验证或失败退避最长 2 分钟。"
+                  description="打开 JavDB 详情页时自动采集当前作品；关闭后扩展只显示收藏角标，不再提交评分与评论。"
                   isDisabled={savingSettings}
-                  label="扩展后台同步"
+                  label="随浏览自动采集"
                   labelPosition="start"
                   labelSpacing="spread"
                   onChange={(checked) => void updateSettings({ backgroundSync: checked })}
@@ -1248,7 +1248,7 @@ function ExtensionSection() {
           <div className="mt-3 flex flex-col gap-2 text-[12px] leading-5 text-[var(--muted)]">
             <p className="m-0"><strong className="text-[var(--text)]">Cookie 只保存在浏览器中</strong>，不会上传到 Muse 后端。</p>
             <p className="m-0">扩展只读取 JavDB 页面与评论，不评分、不评论，也不修改 JavDB 收藏；本机结果接口仅接受回环连接和配对令牌。</p>
-            <p className="m-0">抓取默认在扩展后台静默完成，不打开网页；仅失败时回退为后台标签页。全局限流每 60 秒最多抓取 2 部，验证或失败退避最长 2 分钟。</p>
+            <p className="m-0">采集只在浏览器打开 JavDB 详情页时发生：扩展读取页面已渲染的数据，并用页面同源请求获取短评首页和下一页，请求之间随机等待。扩展不会在后台搜索或轮询 JavDB。</p>
           </div>
         </div>
 
@@ -1266,8 +1266,8 @@ function ExtensionSection() {
               打开 <code>chrome://extensions</code>（Edge 为 <code>edge://extensions</code>），开启「开发者模式」，再点「加载已解压的扩展程序」选中该文件夹。
             </li>
             <li>在浏览器工具栏打开扩展「选项」，粘贴上面的 Muse 地址与配对令牌并保存。</li>
-            <li>在浏览器中登录 JavDB；扩展会复用现有登录态，每 45 秒检查一次待办，每分钟最多抓取 2 部。</li>
-            <li>打开 JavDB 页面时扩展会立即检查并同步；也可以在设置页点击「立即同步」。</li>
+            <li>在浏览器中登录 JavDB；扩展会复用现有登录态。</li>
+            <li>在浏览器中打开 JavDB 详情页时会自动采集当前作品；在 Muse 详情页点「重新同步」可标记该作品在下次打开页面时刷新。</li>
           </ol>
         </div>
       </div>

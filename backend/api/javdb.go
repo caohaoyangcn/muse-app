@@ -4,8 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
-	"sync"
-	"time"
+	"strings"
 
 	"muse-app/backend/jav"
 	"muse-app/backend/javdb"
@@ -37,13 +36,7 @@ func (l *Library) SetJavDBSettings(value settings.JavDBSyncSettings) error {
 	if l.javdb == nil {
 		return fmt.Errorf("JavDB 同步服务未初始化")
 	}
-	if err := l.javdb.SetSettings(value); err != nil {
-		return err
-	}
-	if value.BackgroundSync && value.RatingsEnabled {
-		_, _ = l.SyncJavDBMissing(tasks.TriggerRule)
-	}
-	return nil
+	return l.javdb.SetSettings(value)
 }
 
 func (l *Library) JavDBPairingToken() (string, error) {
@@ -76,20 +69,6 @@ func (l *Library) JavDBSnapshot(videoID int64) (*javdb.Snapshot, error) {
 		return nil, nil
 	}
 	return l.javdb.Snapshot(videoID)
-}
-
-func (l *Library) JavDBPendingJobs(limit int) ([]javdb.Job, error) {
-	if l.javdb == nil {
-		return nil, fmt.Errorf("JavDB 同步服务未初始化")
-	}
-	return l.javdb.PendingJobs(limit)
-}
-
-func (l *Library) JavDBSubmit(submission javdb.Submission) error {
-	if l.javdb == nil {
-		return fmt.Errorf("JavDB 同步服务未初始化")
-	}
-	return l.javdb.Submit(submission)
 }
 
 func (l *Library) JavDBHeartbeat(loggedIn bool, version string) javdb.ExtensionStatus {
@@ -142,7 +121,89 @@ func (l *Library) QueueJavDBSync(videoID int64, trigger tasks.Trigger) (tasks.Ta
 	return task, created, nil
 }
 
-// SyncJavDBAll refreshes every live favorite that has a recognizable code.
+// RecordJavDBVisit handles data parsed from a JavDB detail page the user has
+// actually opened in their browser. There is no background fetch: Muse matches
+// the page's 番号 against live favorites and only queues work for a favorite
+// that has not been collected yet (or for one with an active refresh). A
+// favorite that already succeeded is left alone until the user explicitly asks
+// for a refresh from the detail panel.
+func (l *Library) RecordJavDBVisit(visit javdb.Visit) (int, error) {
+	if l.javdb == nil {
+		return 0, fmt.Errorf("JavDB 同步服务未初始化")
+	}
+	code := jav.LookupKey(visit.Code)
+	if code == "" {
+		return 0, fmt.Errorf("缺少番号")
+	}
+	config, err := l.javdb.Settings()
+	if err != nil {
+		return 0, err
+	}
+	// The settings switch keeps its historical wire name; it now controls
+	// whether a real page visit may submit data automatically.
+	if !config.BackgroundSync || (!config.RatingsEnabled && !config.CommentsEnabled) {
+		return 0, nil
+	}
+	result := strings.TrimSpace(visit.Result)
+	if result == "" {
+		result = javdb.ResultOK
+	}
+	switch result {
+	case javdb.ResultOK, javdb.ResultAuthRequired, javdb.ResultBlocked, javdb.ResultNotFound, javdb.ResultError:
+	default:
+		return 0, fmt.Errorf("不支持的采集结果 %q", result)
+	}
+	checks, err := l.MatchJavCodes([]string{code})
+	if err != nil {
+		return 0, err
+	}
+	if len(checks) == 0 {
+		return 0, nil
+	}
+	updated := 0
+	for _, match := range checks[0].Matches {
+		if match.InTrash {
+			continue
+		}
+		snapshot, err := l.javdb.Snapshot(match.VideoID)
+		if err != nil {
+			return updated, err
+		}
+		if snapshot != nil && snapshot.SyncStatus == javdb.JobSucceeded {
+			continue
+		}
+		// A failed page visit must not create work for a favorite that has
+		// never been queued; there is no task the user asked for.
+		if result != javdb.ResultOK && snapshot == nil {
+			continue
+		}
+		if snapshot == nil || snapshot.SyncStatus == javdb.JobFailed {
+			if _, _, err := l.QueueJavDBSync(match.VideoID, tasks.TriggerRule); err != nil {
+				return updated, err
+			}
+		}
+		submission := javdb.Submission{
+			VideoID:        match.VideoID,
+			Code:           code,
+			Result:         result,
+			Rating:         visit.Rating,
+			RatingCount:    visit.RatingCount,
+			Candidates:     visit.Candidates,
+			CandidateCount: visit.CandidateCount,
+			ErrorCode:      visit.ErrorCode,
+			Message:        visit.Message,
+		}
+		if err := l.javdb.Submit(submission); err != nil {
+			return updated, err
+		}
+		updated++
+	}
+	return updated, nil
+}
+
+// SyncJavDBAll marks every live favorite that has a recognizable code for
+// collection. Nothing is fetched in the background: each movie is collected
+// the next time the user opens its JavDB detail page.
 func (l *Library) SyncJavDBAll(trigger tasks.Trigger) (int, error) {
 	videos, err := l.videos.List()
 	if err != nil {
@@ -163,100 +224,6 @@ func (l *Library) SyncJavDBAll(trigger tasks.Trigger) (int, error) {
 		}
 	}
 	return queued, nil
-}
-
-// SyncJavDBMissing queues ratings that have not been collected yet. Recent
-// failures are left alone so the periodic pass does not hammer a blocked site;
-// a manual sync or the task center retry can always override that backoff.
-func (l *Library) SyncJavDBMissing(trigger tasks.Trigger) (int, error) {
-	if l.javdb == nil {
-		return 0, nil
-	}
-	config, err := l.javdb.Settings()
-	if err != nil {
-		return 0, err
-	}
-	if !config.RatingsEnabled || (trigger != tasks.TriggerManual && !config.BackgroundSync) {
-		return 0, nil
-	}
-	videos, err := l.videos.List()
-	if err != nil {
-		return 0, err
-	}
-	l.attachReadModel(videos)
-	manager, err := l.taskManager()
-	if err != nil {
-		return 0, err
-	}
-	existing, err := manager.List(tasks.Query{Types: []tasks.Type{tasks.TypeJavDBSync}})
-	if err != nil {
-		return 0, err
-	}
-	active := make(map[int64]bool)
-	lastFinished := make(map[int64]tasks.Task)
-	for _, task := range existing {
-		switch task.State {
-		case tasks.StateQueued, tasks.StateRunning, tasks.StateWaiting, tasks.StatePaused, tasks.StateCancelling:
-			active[task.VideoID] = true
-		case tasks.StateFinished:
-			if previous, ok := lastFinished[task.VideoID]; !ok || task.UpdatedAt > previous.UpdatedAt {
-				lastFinished[task.VideoID] = task
-			}
-		}
-	}
-	now := l.now()
-	queued := 0
-	for i := range videos {
-		video := &videos[i]
-		if video.JavDBRating > 0 || active[video.ID] || javDBVideoCode(video) == "" {
-			continue
-		}
-		if previous, ok := lastFinished[video.ID]; ok && previous.Outcome != tasks.OutcomeSucceeded &&
-			now-previous.UpdatedAt < int64(6*time.Hour/time.Millisecond) {
-			continue
-		}
-		_, created, err := l.QueueJavDBSync(video.ID, trigger)
-		if err != nil {
-			return queued, err
-		}
-		if created {
-			queued++
-		}
-	}
-	return queued, nil
-}
-
-// StartJavDBBackfill runs a missing-rating pass now and then periodically.
-// The extension remains the only component that talks to JavDB; this loop only
-// keeps durable work available for it to collect.
-func (l *Library) StartJavDBBackfill(every time.Duration) (stop func()) {
-	if every <= 0 {
-		every = 5 * time.Minute
-	}
-	done := make(chan struct{})
-	var once sync.Once
-	go func() {
-		if queued, err := l.SyncJavDBMissing(tasks.TriggerStartup); err != nil {
-			l.log.Warn("initial JavDB backfill failed", "err", err)
-		} else if queued > 0 {
-			l.log.Info("queued missing JavDB ratings", "count", queued)
-		}
-		ticker := time.NewTicker(every)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-done:
-				return
-			case <-ticker.C:
-				if queued, err := l.SyncJavDBMissing(tasks.TriggerRule); err != nil {
-					l.log.Warn("JavDB backfill failed", "err", err)
-				} else if queued > 0 {
-					l.log.Info("queued missing JavDB ratings", "count", queued)
-				}
-			}
-		}
-	}()
-	return func() { once.Do(func() { close(done) }) }
 }
 
 func (l *Library) PauseJavDBTask(task tasks.Task, active bool) {

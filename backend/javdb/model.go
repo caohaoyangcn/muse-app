@@ -73,6 +73,21 @@ type Submission struct {
 	Message        string      `json:"message"`
 }
 
+// Visit is the extension's result for a JavDB detail page the user has
+// actually opened. The page is the source of the code; Muse matches it against
+// the library instead of asking the extension to search JavDB for a queued
+// movie.
+type Visit struct {
+	Code           string      `json:"code"`
+	Result         string      `json:"result"`
+	Rating         float64     `json:"rating"`
+	RatingCount    int         `json:"ratingCount"`
+	Candidates     []Candidate `json:"candidates"`
+	CandidateCount int         `json:"candidateCount"`
+	ErrorCode      string      `json:"errorCode"`
+	Message        string      `json:"message"`
+}
+
 // Job is one pending extension fetch. TaskID links it to the unified task
 // center task that owns its state and retry history.
 type Job struct {

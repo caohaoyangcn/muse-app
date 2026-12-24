@@ -57,7 +57,7 @@ export function javdbCommentStateLabel(state: JavDBCommentsState): string {
     case "pending":
       return "等待同步";
     case "waiting_extension":
-      return "等待扩展";
+      return "等待访问";
     case "login_required":
       return "需要登录";
     case "blocked":
@@ -102,7 +102,7 @@ export function javdbRatingStatus(snapshot: JavDBSnapshot | null): string {
   if (snapshot.rating > 0 && snapshot.ratingSyncedAt > 0) {
     return `通过浏览器扩展同步 · ${formatJavDBTime(snapshot.ratingSyncedAt)}`;
   }
-  if (snapshot.waiting) return "等待浏览器扩展";
+  if (snapshot.waiting) return "等待打开 JavDB 页面";
   return "暂无评分";
 }
 

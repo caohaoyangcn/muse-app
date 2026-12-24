@@ -1,4 +1,4 @@
-// Options page: pairing, live status, polling preferences and the install
+// Options page: pairing, live status, collection preferences and the install
 // checklist. All network and cookie access stays in the service worker.
 import {
   DEFAULT_HOST,
@@ -54,12 +54,6 @@ function formatTime(value) {
   return new Date(time).toLocaleString("zh-CN", { hour12: false });
 }
 
-function secondsUntil(value) {
-  const time = Number(value);
-  if (!Number.isFinite(time) || time <= Date.now()) return 0;
-  return Math.ceil((time - Date.now()) / 1000);
-}
-
 function renderConnectionStatus(current) {
   const connected = Boolean(current?.museConnected);
   const loggedIn = Boolean(current?.loggedIn);
@@ -80,23 +74,16 @@ function renderConnectionStatus(current) {
       : "尚未登录 JavDB";
 
   const lastSync = formatTime(current?.lastSyncAt);
-  const backoffSeconds = secondsUntil(current?.nextAllowedAt);
   if (current?.currentCode) {
-    syncNote.textContent = `正在同步 ${current.currentCode}…`;
+    syncNote.textContent = `正在采集 ${current.currentCode}…`;
   } else if (!connected) {
-    syncNote.textContent = "扩展会先等待 Muse 恢复连接，再继续抓取任务。";
+    syncNote.textContent = "打开 JavDB 详情页时会先等待 Muse 恢复连接。";
   } else if (!loggedIn) {
-    syncNote.textContent = "请在浏览器中打开 JavDB 并登录；扩展会定期检查登录态。";
-  } else if (backoffSeconds > 0) {
-    const reason =
-      current?.rateLimitReason === "cooldown"
-        ? "JavDB 验证退避中"
-        : "全局限流中（每小时最多 200 次 JavDB 请求）";
-    syncNote.textContent = `${reason}，约 ${backoffSeconds} 秒后继续。`;
+    syncNote.textContent = "请在浏览器中打开 JavDB 并登录；评论采集需要登录态。";
   } else if (lastSync) {
-    syncNote.textContent = `上次同步：${lastSync} · 评分与热门评论。`;
+    syncNote.textContent = `上次采集：${lastSync} · 评分与热门评论。`;
   } else {
-    syncNote.textContent = "扩展已就绪，会随机间隔检查待办；每次 JavDB 请求随机间隔 10–30 秒。";
+    syncNote.textContent = "打开 JavDB 详情页时会自动采集当前作品；扩展不会在后台搜索或请求 JavDB。";
   }
 }
 
@@ -225,40 +212,18 @@ openLoginButton.addEventListener("click", () => {
 
 syncButton.addEventListener("click", async () => {
   syncButton.disabled = true;
-  setStatus("pending", "正在检查待办并同步…");
+  setStatus("pending", "正在读取已打开的 JavDB 详情页…");
   try {
-    const result = await chrome.runtime.sendMessage({ type: "pollJavDB" });
-    const retrySeconds =
-      secondsUntil(result?.retryAt) || Math.ceil((Number(result?.retryInMs) || 0) / 1000);
-    if (
-      result?.ok &&
-      result.skipped &&
-      (result.reason === "rate_limit" ||
-        result.reason === "cooldown" ||
-        result.reason === "local_throttle")
-    ) {
-      const reason =
-        result.reason === "cooldown"
-          ? "JavDB 验证退避中"
-          : "全局限流中（每小时最多 200 次 JavDB 请求）";
-      setStatus("warn", `${reason}，约 ${Math.max(1, retrySeconds)} 秒后可继续抓取。`);
-    } else if (result?.ok && result.result === "auth_required") {
-      setStatus("warn", "浏览器尚未登录 JavDB，请登录后再试。");
-    } else if (result?.ok && (result.result === "blocked" || result.result === "error")) {
-      setStatus("error", result.message || "抓取失败，已自动进入退避重试。");
-    } else if (result?.ok && result.result === "not_found") {
-      setStatus("warn", "已检查，但 JavDB 没有找到该番号。");
+    const result = await chrome.runtime.sendMessage({ type: "collectOpenTabs" });
+    if (result?.ok && result.submitted > 0) {
+      setStatus("ok", `已采集 ${result.submitted} 个 JavDB 详情页`);
     } else if (result?.ok) {
-      setStatus("ok", result.processed ? `已同步 ${result.processed} 部影片` : "已检查，当前没有待办");
-    } else if (result?.reason === "busy") {
-      setStatus("warn", "已有一次同步正在进行，请稍候。");
-    } else if (result?.reason === "logged_out") {
-      setStatus("warn", "浏览器尚未登录 JavDB，请登录后再试。");
-    } else if (result?.reason === "unpaired") {
-      setStatus("warn", "请先填写 Muse 设置页中的配对令牌。");
+      setStatus("warn", "没有找到已打开的 JavDB 详情页，请先在浏览器中打开要采集的作品页。");
     } else {
-      setStatus("error", result?.message || "同步失败，请确认 Muse 正在运行。");
+      setStatus("error", result?.message || "采集失败，请确认 Muse 正在运行。");
     }
+  } catch (error) {
+    setStatus("error", `采集失败：${String(error)}`);
   } finally {
     syncButton.disabled = false;
     await refreshStatus();
@@ -275,7 +240,7 @@ async function savePolling() {
     interval: Number(intervalSelect.value),
     openOnJavDB: openOnJavdbSelect.value === "true",
   });
-  setStatus("ok", "抓取设置已保存");
+  setStatus("ok", "采集设置已保存");
   await chrome.runtime.sendMessage({ type: "settingsChanged" });
 }
 

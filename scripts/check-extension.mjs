@@ -12,7 +12,7 @@
 // Usage: node scripts/check-extension.mjs   (from the repo root)
 import { readFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -30,8 +30,6 @@ for (const name of [
   "content.js",
   "open.js",
   "options.js",
-  "offscreen.js",
-  "rate-limit.js",
 ]) {
   const file = path.join(extDir, name);
   if (!existsSync(file)) {
@@ -118,21 +116,8 @@ if (!/requestOriginPermission/.test(configSource)) {
 if (!(manifest.permissions ?? []).includes("storage")) {
   fail("manifest.json: the storage permission is required for the Muse address");
 }
-if (!(manifest.permissions ?? []).includes("offscreen")) {
-  fail("manifest.json: the offscreen permission is required for pure-fetch HTML parsing");
-}
-const minChrome = Number.parseInt(String(manifest.minimum_chrome_version ?? ""), 10);
-if (!Number.isFinite(minChrome) || minChrome < 109) {
-  fail("manifest.json: minimum_chrome_version must be at least 109 for chrome.offscreen");
-}
-for (const rel of ["offscreen.html", "offscreen.js", "rate-limit.js"]) {
-  if (!existsSync(path.join(extDir, rel))) fail(`browser-extension: missing required file: ${rel}`);
-}
-const offscreenSource = readFileSync(path.join(extDir, "offscreen.js"), "utf8");
-for (const selector of [".review-items .review-item .content", ".review-content", ".review-tab", "csrf-token"]) {
-  if (!offscreenSource.includes(selector)) {
-    fail(`offscreen.js: missing ${selector} — the pure-fetch parser must mirror content.js`);
-  }
+if ((manifest.permissions ?? []).includes("offscreen")) {
+  fail("manifest.json: the offscreen permission is no longer used — JavDB pages are parsed by the content script");
 }
 for (const pattern of hostPermissions) {
   if (!SHARED_SPECIAL.includes(pattern) && !MATCH_PATTERN.test(pattern)) {
@@ -205,67 +190,29 @@ if (mirrorRule === -1 || digitsGuard === -1) {
   fail("extension.go: the numbered-mirror origin rule is missing — mirrors would be refused even after the manifest lists them");
 }
 
-// ---------- global JavDB rate limit and backoff ----------
-try {
-  const rateLimit = await import(pathToFileURL(path.join(extDir, "rate-limit.js")).href);
-  const first = rateLimit.reserveMovieSlot({ starts: [] }, 1_000_000);
-  if (!first.allowed || first.starts.length !== 1) {
-    fail("rate-limit.js: the first movie should be allowed");
+// ---------- opportunistic collection only ----------
+// The worker must never fetch or search JavDB in the background; every JavDB
+// request comes from the real detail page the user opened.
+const background = readFileSync(path.join(extDir, "background.js"), "utf8");
+for (const forbidden of ["/search?q=", "fetchJavDBHTML", "findMovieURL", "javdb/jobs", "javdb/result"]) {
+  if (background.includes(forbidden)) {
+    fail(`background.js: contains background JavDB fetching (${forbidden}); collection must happen only on a real detail page`);
   }
-  const second = rateLimit.reserveMovieSlot({ starts: first.starts }, 1_001_000);
-  if (!second.allowed || second.starts.length !== 2) {
-    fail("rate-limit.js: the second movie in the window should be allowed");
-  }
-  const third = rateLimit.reserveMovieSlot({ starts: second.starts }, 1_002_000);
-  if (third.allowed || third.reason !== "rate_limit" || third.retryAt !== 1_060_000) {
-    fail("rate-limit.js: a third movie within 60s must be refused with retryAt = first + 60000");
-  }
-  const rolled = rateLimit.reserveMovieSlot({ starts: second.starts }, 1_060_000);
-  if (!rolled.allowed) {
-    fail("rate-limit.js: a slot must free up once the oldest start leaves the 60s window");
-  }
-  const cooldown = rateLimit.reserveMovieSlot({ starts: [], cooldownUntil: 2_000_000 }, 1_990_000);
-  if (cooldown.allowed || cooldown.reason !== "cooldown") {
-    fail("rate-limit.js: cooldown must block the next movie");
-  }
-  const requestFirst = rateLimit.reserveJavDBRequest({ starts: [] }, 2_000_000, () => 1);
-  if (!requestFirst.allowed || requestFirst.state.lastRequestAt !== 2_000_000) {
-    fail("rate-limit.js: the first JavDB request should be allowed and recorded");
-  }
-  const requestSecond = rateLimit.reserveJavDBRequest(requestFirst.state, 2_000_100, () => 1);
-  if (requestSecond.allowed || requestSecond.reason !== "spacing" || requestSecond.waitMs !== 29_900) {
-    fail("rate-limit.js: back-to-back JavDB requests must wait a jittered 10-30s spacing");
-  }
-  const fullRequests = Array.from(
-    { length: rateLimit.MAX_REQUESTS_PER_WINDOW },
-    (_, index) => 3_000_000 - index * 1_000
-  );
-  const windowCapped = rateLimit.reserveJavDBRequest({ requestStarts: fullRequests }, 3_000_000, () => 0);
-  if (windowCapped.allowed || windowCapped.reason !== "request_window") {
-    fail("rate-limit.js: the rolling request window must cap hourly volume");
-  }
-  const delays = [0, 1, 2, 3, 99].map((level) => rateLimit.backoffDelay(level, () => 1));
-  if (delays.join(",") !== "75000,375000,1125000,1125000,1125000") {
-    fail(`rate-limit.js: backoff must be 1m/5m/15m with 25% jitter, got ${delays.join(",")}`);
-  }
-  const stepped = rateLimit.applyBackoff({ starts: [] }, 5_000, () => 1);
-  if (stepped.cooldownUntil !== 80_000 || stepped.backoffLevel !== 1 || stepped.blockedStreak !== 1) {
-    fail("rate-limit.js: the first backoff step must cool down for a jittered minute and escalate");
-  }
-  const capped = rateLimit.applyBackoff({ starts: [], backoffLevel: 2 }, 5_000, () => 0);
-  if (capped.cooldownUntil !== 680_000 || capped.backoffLevel !== 2) {
-    fail("rate-limit.js: backoff must cap at the jittered 15m ladder step");
-  }
-  const paused = rateLimit.applyBackoff(
-    { starts: [], backoffLevel: 2, blockedStreak: 2 },
-    5_000,
-    () => 0
-  );
-  if (paused.cooldownUntil !== 1_805_000 || paused.blockedStreak !== 3) {
-    fail("rate-limit.js: three consecutive blocks must pause for 30 minutes");
-  }
-} catch (error) {
-  fail(`rate-limit.js: could not run rate-limit assertions (${error.message})`);
+}
+if (!background.includes("/api/extension/javdb/visit")) {
+  fail("background.js: must relay page visits to /api/extension/javdb/visit");
+}
+if (!content.includes('message.type === "collectCurrentPage"')) {
+  fail("content.js: the background options button expects a collectCurrentPage message");
+}
+if (!content.includes("FIRST_REVIEW_DELAY_MS") || !content.includes("NEXT_PAGE_DELAY_MS")) {
+  fail("content.js: review first-page and next-page requests must be spaced by randomized delays");
+}
+if (!content.includes("credentials: \"same-origin\"")) {
+  fail("content.js: review requests must run in the page context with same-origin credentials");
+}
+if (!content.includes("chrome.runtime.sendMessage({ type: \"javdbVisit\"")) {
+  fail("content.js: parsed pages must be submitted to Muse as javdbVisit");
 }
 
 process.exit(report());

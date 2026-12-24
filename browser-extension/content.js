@@ -42,6 +42,7 @@
   let pendingCodes = new Set();
   let pendingTimer = null;
   let offlineAnnounced = false;
+  let collectedHref = "";
 
   // ---------- reading the page ----------
 
@@ -492,26 +493,21 @@
     };
   }
 
-  function waitForAny(selectors, timeoutMs) {
-    return new Promise((resolve) => {
-      const find = () => selectors.some((selector) => document.querySelector(selector));
-      if (find()) {
-        resolve(true);
-        return;
-      }
-      const deadline = Date.now() + timeoutMs;
-      const timer = window.setInterval(() => {
-        if (find() || Date.now() >= deadline) {
-          window.clearInterval(timer);
-          resolve(find());
-        }
-      }, 200);
-    });
+  const LOGIN_WALL_PATTERN = /短評請[\s\S]{0,24}登入後查看|短评请[\s\S]{0,24}登录后查看/i;
+  const FIRST_REVIEW_DELAY_MS = [1000, 2600];
+  const NEXT_PAGE_DELAY_MS = [1500, 4200];
+
+  function randomDelay([minMs, maxMs]) {
+    return Math.round(minMs + (maxMs - minMs) * Math.random());
+  }
+
+  function sleep(ms) {
+    return new Promise((resolve) => window.setTimeout(resolve, ms));
   }
 
   function looksBlockedHTML(html) {
     const text = String(html ?? "");
-    return /Just a moment|cf-chl|cf-browser-verification|verify you are human|人机验证|人機驗證|安全验证/i.test(text) ||
+    return /Just a moment|cf-chl|cf-browser-verification|verify you are human|人机验证|人機驗證|安全验证|安全驗證|Too Many Requests|請求過於頻繁|请求过于频繁/i.test(text) ||
       /<title>[^<]*(?:Attention Required|Cloudflare)/i.test(text);
   }
 
@@ -523,22 +519,40 @@
       /短評請[^<]{0,24}登入後查看|短评请[^<]{0,24}登录后查看/i.test(text);
   }
 
+  function pageLooksBlocked() {
+    const title = String(document.title ?? "");
+    return (
+      Boolean(document.querySelector("#challenge-form, #cf-challenge-running, #challenge-running")) ||
+      /Just a moment|Attention Required|Cloudflare|verify you are human|人机验证|人機驗證|安全验证|安全驗證|Too Many Requests/i.test(title)
+    );
+  }
+
   function isLoginDocument() {
     return /^\/login(?:\/|\?|$)/i.test(window.location.pathname) ||
       /^(?:登入|登录|Sign in|Log in)\s*\|/i.test(String(document.title ?? "").trim());
   }
 
-  async function fetchReviewCandidates(movieId) {
+  /**
+   * Fetches the 短评 first page and (when the site offers one) its next page
+   * from the page's own origin, with a random gap before each request. These
+   * are the only JavDB requests the extension sends, and they happen only on a
+   * detail page the user opened.
+   */
+  async function fetchReviewCandidates(movieId, pageUrl) {
     const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") ?? "";
     const headers = { "X-Requested-With": "XMLHttpRequest", Accept: "text/html" };
     if (csrf) headers["X-CSRF-Token"] = csrf;
     const all = [];
     let authRequired = false;
     let blocked = false;
-    const tabEndpoint = document.querySelector(".review-tab")?.dataset?.url || `/v/${movieId}/reviews/lastest`;
+    const tabEndpoint =
+      document.querySelector(".review-tab")?.dataset?.url || (movieId ? `/v/${movieId}/reviews/lastest` : "");
+    if (!tabEndpoint) return { candidates: all, authRequired, blocked };
     let nextURL = new URL(tabEndpoint, window.location.origin).href;
     const visited = new Set();
     for (let page = 0; page < 2 && nextURL && all.length < MAX_REVIEW_CANDIDATES; page++) {
+      await sleep(randomDelay(page === 0 ? FIRST_REVIEW_DELAY_MS : NEXT_PAGE_DELAY_MS));
+      if (window.location.href !== pageUrl) break;
       if (visited.has(nextURL)) break;
       visited.add(nextURL);
       try {
@@ -593,153 +607,158 @@
     return { candidates: all, authRequired, blocked };
   }
 
-  async function collectJavDB(job, commentsEnabled) {
-    const wanted = normalizeCode(job?.code);
-    if (isLoginDocument()) {
-      return {
-        videoId: job.videoId,
-        code: job.code,
-        result: "auth_required",
-        errorCode: "login_required",
-        message: "请在浏览器中登录 JavDB",
-        rating: 0,
-        ratingCount: 0,
-        candidates: [],
-        candidateCount: 0,
-      };
-    }
-    const pageCode = readDetailCode();
-    if (!wanted || normalizeCode(pageCode) !== wanted) {
-      return {
-        videoId: job.videoId,
-        code: job.code,
-        result: "error",
-        errorCode: "parse",
-        message: pageCode ? `页面番号 ${pageCode} 与任务不一致` : "页面没有番号字段",
-        rating: 0,
-        ratingCount: 0,
-        candidates: [],
-        candidateCount: 0,
-      };
-    }
-    if (looksBlockedHTML(document.title) || document.querySelector("#challenge-form, #cf-challenge-running")) {
-      return {
-        videoId: job.videoId,
-        code: job.code,
-        result: "blocked",
-        errorCode: "blocked",
-        message: "JavDB 触发了验证，请在浏览器中完成验证后重试",
-        rating: 0,
-        ratingCount: 0,
-        candidates: [],
-        candidateCount: 0,
-      };
-    }
-
-    const { rating, ratingCount } = parseRating();
-    let candidates = [];
-    let candidateCount = 0;
-    let commentsBlocked = false;
-    let authRequired = false;
-
-    if (commentsEnabled) {
-      const tab = document.querySelector(".review-tab");
-      const countText = String(tab?.textContent ?? "");
-      const declaredCount = Number.parseInt((countText.match(/\((\d+)\)/) || [])[1] ?? "", 10) || 0;
-      const loginWallPresent = /短評請[\s\S]{0,24}登入後查看|短评请[\s\S]{0,24}登录后查看/i.test(
-        String(document.body?.innerText ?? document.body?.textContent ?? ""),
-      );
-      if (tab && declaredCount > 0) {
-        tab.click();
-        if (!loginWallPresent) {
-          await waitForAny([".review-items .review-item .content", ".review-item .content", ".review-content"], 5000);
-        }
+  async function submitVisitPayload(payload) {
+    try {
+      const response = await chrome.runtime.sendMessage({ type: "javdbVisit", payload });
+      if (!response || response.ok === false) {
+        return {
+          ok: false,
+          submitted: false,
+          code: payload.code,
+          result: payload.result,
+          message: response?.message ?? "无法连接 Muse",
+        };
       }
-      const movieId = window.location.pathname.match(/^\/v\/([^/]+)/)?.[1] ?? "";
-      if (movieId) {
-        const fetched = await fetchReviewCandidates(movieId);
-        commentsBlocked = fetched.blocked;
-        authRequired = fetched.authRequired || (loginWallPresent && fetched.candidates.length === 0);
-        candidates.push(...fetched.candidates);
-      }
-      candidates.push(...extractReviewCandidates(document));
-      if (candidates.length === 0 && authRequired) {
-        // The login stub is the authoritative signal; keep the result explicit
-        // instead of calling a sign-in wall "no comments".
-      }
-    }
-
-    if (commentsBlocked) {
       return {
-        videoId: job.videoId,
-        code: job.code,
-        result: "blocked",
-        errorCode: "blocked",
-        message: "JavDB 评论请求触发了验证",
-        rating,
-        ratingCount,
-        candidates: [],
-        candidateCount: 0,
+        ok: true,
+        submitted: true,
+        code: payload.code,
+        result: payload.result,
+        updated: response.updated ?? 0,
       };
+    } catch {
+      return { ok: false, submitted: false, code: payload.code, result: payload.result, message: "扩展后台不可用" };
     }
-    if (commentsEnabled && candidates.length === 0 && authRequired) {
-      return {
-        videoId: job.videoId,
-        code: job.code,
-        result: "auth_required",
-        errorCode: "login_required",
-        message: "请在浏览器中登录 JavDB",
-        rating,
-        ratingCount,
-        candidates: [],
-        candidateCount: 0,
-      };
-    }
+  }
 
-    const finalized = finalizeCandidates(candidates);
-    candidates = finalized.candidates;
-    candidateCount = finalized.candidateCount;
-    return {
-      videoId: job.videoId,
-      code: job.code,
+  /**
+   * Reads the detail page the user is already viewing and sends what the page
+   * rendered to Muse. The only extra JavDB requests are the 短评 first page and
+   * (when offered) its next page, each after a random delay.
+   */
+  async function collectCurrentPage({ force = false } = {}) {
+    if (!window.location.pathname.startsWith("/v/")) {
+      return { ok: false, submitted: false, reason: "not_detail" };
+    }
+    if (!force && collectedHref === window.location.href) {
+      return { ok: true, submitted: false, reason: "already_collected" };
+    }
+    collectedHref = window.location.href;
+    const code = readDetailCode();
+    if (!code) {
+      return { ok: false, submitted: false, reason: "no_code" };
+    }
+    const base = {
+      code,
       result: "ok",
       errorCode: "",
       message: "",
-      rating,
-      ratingCount,
-      candidates,
-      candidateCount,
+      rating: 0,
+      ratingCount: 0,
+      candidates: [],
+      candidateCount: 0,
     };
-  }
+    if (isLoginDocument()) {
+      return submitVisitPayload({
+        ...base,
+        result: "auth_required",
+        errorCode: "login_required",
+        message: "请在浏览器中登录 JavDB",
+      });
+    }
+    if (pageLooksBlocked()) {
+      return submitVisitPayload({
+        ...base,
+        result: "blocked",
+        errorCode: "blocked",
+        message: "JavDB 触发了验证，请在浏览器中完成验证后重试",
+      });
+    }
 
-  function prepareJavDBCollection() {
+    const { rating, ratingCount } = parseRating();
+    base.rating = rating;
+    base.ratingCount = ratingCount;
+
+    const bodyText = String(document.body?.innerText ?? document.body?.textContent ?? "");
+    const loginWallPresent = LOGIN_WALL_PATTERN.test(bodyText);
     const tab = document.querySelector(".review-tab");
-    if (tab) tab.click();
+    const countText = String(tab?.textContent ?? "");
+    const declaredCount = Number.parseInt((countText.match(/\((\d+)\)/) || [])[1] ?? "", 10) || 0;
+    const candidates = extractReviewCandidates(document);
+    const movieId = window.location.pathname.match(/^\/v\/([^/]+)/)?.[1] ?? "";
+    let authRequired = false;
+    let commentsBlocked = false;
+    const hasCommentsHint = !tab || declaredCount > 0 || candidates.length > 0;
+    if ((movieId || tab) && hasCommentsHint) {
+      const fetched = await fetchReviewCandidates(movieId, window.location.href);
+      commentsBlocked = fetched.blocked;
+      authRequired = fetched.authRequired || (loginWallPresent && fetched.candidates.length === 0);
+      candidates.push(...fetched.candidates);
+    } else if (loginWallPresent && candidates.length === 0) {
+      authRequired = true;
+    }
+    if (commentsBlocked) {
+      return submitVisitPayload({
+        ...base,
+        result: "blocked",
+        errorCode: "blocked",
+        message: "JavDB 评论请求触发了验证，请在浏览器中完成验证后重试",
+      });
+    }
+    if (candidates.length === 0 && authRequired) {
+      return submitVisitPayload({
+        ...base,
+        result: "auth_required",
+        errorCode: "login_required",
+        message: "请在浏览器中登录 JavDB",
+      });
+    }
+    const finalized = finalizeCandidates(candidates);
+    base.candidates = finalized.candidates;
+    base.candidateCount = finalized.candidateCount;
+    return submitVisitPayload(base);
   }
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || typeof message.type !== "string") return false;
-    if (message.type === "prepareJavDBCollection") {
-      prepareJavDBCollection();
-      sendResponse({ ok: true });
-      return false;
-    }
-    if (message.type === "collectJavDB") {
-      collectJavDB(message.job, message.commentsEnabled !== false).then(sendResponse);
+    if (message.type === "collectCurrentPage") {
+      collectCurrentPage({ force: message.force === true }).then(sendResponse);
       return true;
     }
     return false;
   });
 
-  function announceDetailPage() {
-    if (!window.location.pathname.startsWith("/v/")) return;
-    const code = readDetailCode();
-    if (!code) return;
-    void chrome.runtime.sendMessage({ type: "javdbPageReady", code }).catch(() => undefined);
+  async function shouldAutoCollect() {
+    try {
+      const stored = await chrome.storage.local.get("openOnJavDB");
+      return stored?.openOnJavDB !== false;
+    } catch {
+      return true;
+    }
+  }
+
+  function whenDocumentVisible(callback) {
+    if (document.visibilityState === "visible") {
+      callback();
+      return;
+    }
+    // A tab opened in the background (middle-click) is only collected once the
+    // user actually looks at it.
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (document.visibilityState === "visible") callback();
+      },
+      { once: true },
+    );
   }
 
   if (window.location.pathname.startsWith("/v/")) {
-    window.setTimeout(announceDetailPage, 900);
+    window.setTimeout(() => {
+      void shouldAutoCollect().then((enabled) => {
+        if (enabled) whenDocumentVisible(() => void collectCurrentPage());
+      });
+    }, 900);
   }
 
   // ---------- wiring ----------

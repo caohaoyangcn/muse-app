@@ -78,7 +78,9 @@ type Store struct {
 
 // JavDBSyncSettings are the product-level switches for the browser-assisted
 // JavDB sync. They deliberately do not contain a JavDB cookie: the browser
-// remains the only place that holds the JavDB session.
+// remains the only place that holds the JavDB session. BackgroundSync keeps
+// its stored/wire name for compatibility; it now means "collect from a JavDB
+// detail page the user actually opened" rather than background polling.
 type JavDBSyncSettings struct {
 	RatingsEnabled    bool `json:"ratingsEnabled"`
 	CommentsEnabled   bool `json:"commentsEnabled"`

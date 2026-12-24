@@ -377,7 +377,6 @@ func main() {
 	// favorite older than the configured period is permanently removed; the
 	// source file is never touched.
 	stopTrashPurge := lib.StartTrashPurge(0)
-	stopJavDBBackfill := lib.StartJavDBBackfill(0)
 	shutdown := newShutdownManager(log,
 		shutdownStep{"window placement", placement.stop},
 		shutdownStep{"web server", func() {
@@ -397,7 +396,6 @@ func main() {
 		shutdownStep{"volume watch", stopVolumeWatch},
 		shutdownStep{"image sweep", stopImageSweep},
 		shutdownStep{"trash purge", stopTrashPurge},
-		shutdownStep{"JavDB backfill", stopJavDBBackfill},
 		shutdownStep{"task manager", taskManager.Close},
 		// Before the thumbnail processor: both drive ffmpeg, and the highlight
 		// worker owns its own context, so stopping it first means the shrink of

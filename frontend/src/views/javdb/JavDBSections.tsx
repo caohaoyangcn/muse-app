@@ -37,38 +37,38 @@ function stateCopy(
         title: "尚未同步 JavDB 数据",
         text:
           platform === "mobile"
-            ? "请在桌面端打开 Muse 并连接浏览器扩展，同步后这里会自动更新。"
-            : "连接浏览器扩展后会等待后台同步；也可以在扩展设置中立即同步。",
+            ? "请在已登录 JavDB 的桌面浏览器中打开这部作品的 JavDB 详情页，采集后这里会自动更新。"
+            : "在浏览器中打开这部作品的 JavDB 详情页时会自动采集；也可以点右上角「重新同步」标记待刷新。",
       };
     case "pending":
       return {
         title: "等待同步",
-        text: "任务已加入队列，浏览器扩展连接后会自动继续。",
+        text: "任务已加入队列；在浏览器打开这部作品的 JavDB 详情页时会自动采集。",
       };
     case "waiting_extension":
       return {
-        title: "等待浏览器扩展",
+        title: "等待打开 JavDB 页面",
         text:
           platform === "mobile"
-            ? "评分已同步；请在已登录 JavDB 的桌面浏览器中打开 Muse，扩展会自动继续获取评论。"
+            ? "请在已登录 JavDB 的桌面浏览器中打开这部作品的 JavDB 详情页，采集后这里会自动更新。"
             : snapshot && snapshot.rating > 0
-              ? "已获取评分；打开浏览器后，扩展会自动继续获取评论。"
-              : "打开浏览器后，扩展会自动获取评分和评论。",
+              ? "已获取评分；在浏览器打开这部作品的 JavDB 详情页时会自动更新评论。"
+              : "在浏览器打开这部作品的 JavDB 详情页时会自动采集评分和评论。",
       };
     case "login_required":
       return {
         title: "需要登录 JavDB",
         text:
           platform === "mobile"
-            ? "请在桌面浏览器中登录 JavDB，扩展会自动获取评论并同步到手机。"
-            : "请在浏览器中登录 JavDB，扩展会自动获取评论。",
+            ? "请在桌面浏览器中登录 JavDB，再打开这部作品的详情页；采集后会自动同步到手机。"
+            : "请在浏览器中登录 JavDB，再重新打开这部作品的详情页。",
       };
     case "blocked":
       return {
         title: "被 JavDB 验证拦截",
         text:
           snapshot?.errorMessage ||
-          "请在浏览器中打开 JavDB 完成验证，然后重试同步。",
+          "请在浏览器中打开这部作品的 JavDB 页面完成验证，然后重新打开详情页。",
       };
     case "failed":
       return {

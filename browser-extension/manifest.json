@@ -4,7 +4,7 @@
   "version": "0.2.0",
   "description": "在 JavDB 上查看 Muse 收藏，并使用浏览器登录态只读同步评分与热门评论。",
   "minimum_chrome_version": "109",
-  "permissions": ["storage", "cookies", "alarms", "offscreen"],
+  "permissions": ["storage", "cookies", "alarms"],
   "optional_host_permissions": ["http://127.0.0.1:*/*", "http://localhost:*/*"],
   "host_permissions": [
     "https://javdb.com/*",

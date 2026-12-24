@@ -96,7 +96,7 @@ describe("waiting JavDB tasks", () => {
 
   it("explains that the task is waiting for external collection", () => {
     expect(taskCurrentText(makeTask({ state: "waiting" }))).toBe(
-      "等待浏览器扩展完成外部抓取",
+      "打开该作品的 JavDB 详情页后自动采集",
     );
   });
 });

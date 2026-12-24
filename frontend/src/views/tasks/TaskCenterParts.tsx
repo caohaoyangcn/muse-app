@@ -34,7 +34,7 @@ type BadgeTone = "neutral" | "purple" | "success" | "warning" | "error";
 
 const ATTEMPT_STATE_META: Record<string, { label: string; tone: BadgeTone }> = {
   running: { label: "执行中", tone: "purple" },
-  waiting: { label: "等待浏览器扩展", tone: "warning" },
+  waiting: { label: "等待访问 JavDB", tone: "warning" },
   succeeded: { label: "成功", tone: "success" },
   partial: { label: "部分完成", tone: "warning" },
   failed: { label: "失败", tone: "error" },

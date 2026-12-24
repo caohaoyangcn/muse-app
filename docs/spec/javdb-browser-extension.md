@@ -9,8 +9,8 @@
 在 JavDB 上同时完成两件事：
 
 1. 在影片卡片上直接回答：**这个番号是否已经收藏到本机 Muse？**
-2. 使用浏览器已有的 JavDB 登录态，主动抓取本机收藏的**评分、评价人数和最多 5 条
-   热门短评**，让 Muse 详情页、卡片角标和排序直接可用。
+2. 使用浏览器已有的 JavDB 登录态，在用户真实打开 JavDB 详情页时采集当前作品的
+   **评分、评价人数和最多 5 条热门短评**，让 Muse 详情页、卡片角标和排序直接可用。
 
 用户不必切回 Muse 逐条搜索，悬停角标即可看到结果，点开还能看到命中的是哪些文件、
 在哪个盘或网盘上、是否只在回收站里。
@@ -66,20 +66,19 @@ api.Library.MatchJavCodes(codes)  ← 只读，不写库
   └─ 未刮削：jav.ExtractNameCodes(fileName) 的第一个候选
 ```
 
-评分与热评走同一条扩展配对链路，但任务由持久化任务内核托管：
+评分与热评走同一条扩展配对链路，但**只在用户真实打开详情页时采集**，不在后台搜索或轮询 JavDB：
 
 ```
-Muse 任务队列（javdb_sync）
-  │ 每部收藏一条，去重键 javdb_sync:<video_id>
+JavDB 详情页（content script，用户真实打开）
+  │ 1. 读取页面已渲染的评分/人数、番号与评论
+  │ 2. 在页面同源上下文请求短评首页与下一页（各自随机等待）
+  │ 3. 通过 service worker 转发采集结果
   ▼
 扩展 service worker
-  │ GET  /api/extension/javdb/jobs        （Bearer 配对令牌）
-  │ 读取当前浏览器 JavDB 登录态（Cookie 只留在浏览器）
-  │ 纯 fetch 搜索页/详情页/短评 AJAX → offscreen DOMParser 解析
-  │ 仅 fetch/解析失败时回退一个非激活后台标签页（完成后关闭）
-  │ POST /api/extension/javdb/result      （评分、人数、最多 30 条候选）
+  │ POST /api/extension/javdb/visit       （Bearer 配对令牌）
   ▼
 Muse 后端 javdb.Service
+  │ 匹配当前番号对应的收藏；仅对未采集或已标记刷新的作品建任务
   │ 规则过滤 + 可选 LLM 复核（失败回退规则）
   │ 保持有用数/站点顺序，最多保存 5 条；不翻译
   ▼
@@ -92,6 +91,7 @@ javdb_snapshots / javdb_comments + 详情页、卡片评分与排序
    既有的提取器（与查重同一套规则）。放在 Go 里只有一份实现。
 2. `GET /api/videos` 会返回整库（含备注、哈希等），扩展只需要"有没有、是哪几条"。
 3. 一页 40–60 张卡片合并成 1 个请求，避免 N 次整库读。
+4. 扩展不知道也不上报视频 ID；页面只提供番号，里面有哪些影片由 Muse 自己决定。
 
 ## 4. 接口契约
 
@@ -149,9 +149,9 @@ Origin: https://javdb.com
 
 | 方法与路径 | 作用 |
 |---|---|
-| `GET /api/extension/javdb/jobs?limit=N` | 拉取最多 N 条等待中的同步任务，并返回 `commentsEnabled`、`backgroundSync` |
-| `POST /api/extension/javdb/result` | 提交一部影片的评分、人数与评论候选；成功后唤醒等待中的任务 |
+| `POST /api/extension/javdb/visit` | 提交用户当前打开的 JavDB 详情页所渲染的评分、人数、评论候选与番号 |
 | `POST /api/extension/javdb/heartbeat` | 上报扩展在线状态、JavDB 是否已登录和版本号 |
+| `OPTIONS /api/extension/javdb/*` | 仅允许 `chrome-extension://` 来源的预检 |
 
 共同约束：
 
@@ -163,19 +163,19 @@ Origin: https://javdb.com
 - 配对令牌可在桌面「设置 → JavDB 与评论」查看、复制和轮换；令牌只用于本机回环
   接口，不用于访问 JavDB。
 
-`result` 的 `result` 字段取值：
+`visit` 的 `result` 字段取值：
 
 | 值 | 含义 |
 |---|---|
-| `ok` | 页面与番号匹配，评分/人数和评论候选可交给后端过滤 |
-| `auth_required` | JavDB 评论需要登录；任务进入 `login_required`，保持等待而不计失败次数 |
-| `blocked` | JavDB 验证/限流拦截；任务进入退避重试（上限 2 分钟），保留上一次成功快照 |
-| `not_found` | 站点没有该番号；任务失败 |
+| `ok` | 页面已渲染评分/人数和评论候选，可交给后端过滤 |
+| `auth_required` | JavDB 评论需要登录；已排队任务进入 `login_required`，保持等待而不计失败次数 |
+| `blocked` | 页面或评论请求触发验证；已排队任务进入失败重试，保留上一次成功快照 |
+| `not_found` | 站点没有该作品；已排队任务失败 |
 | `error` | 解析或网络错误；携带 `errorCode` 与 `message` |
 
-扩展离线或尚未提交结果时，任务处于 `waiting`，任务中心显示「等待浏览器扩展」，
-不会被普通失败重试逻辑消耗掉。收到结果后由 `Manager.Wake` 恢复执行，后端再完成
-规则/LLM 过滤并写入快照。
+`visit` 只在番号匹配到现存收藏时生效：未采集过或处于失败/login_required 的作品会自动建任务并提交结果；已成功同步的作品再次打开页面不会重复请求或重新过滤（在详情页「重新同步」建立的等待任务除外）。失败结果不会为从未排队过的作品凭空创建任务。扩展离线或尚未打开对应页面时，任务处于 `waiting`，任务中心显示「等待访问 JavDB」。收到结果后由 `Manager.Wake` 恢复执行，后端再完成规则/LLM 过滤并写入快照。
+
+`backgroundSync` 设置沿用旧字段名，语义改为「打开 JavDB 详情页时允许自动采集」；关闭后 `visit` 接口直接忽略提交。
 
 ### 匹配规则
 
@@ -262,41 +262,35 @@ match pattern 语法合法、manifest 里每个 host 在服务端都被允许、
 
 ### 评分与热评采集
 
-- **登录态由浏览器提供**：扩展用 `cookies` 权限检查 JavDB 域的 `_jdb_session`，并在
-  service worker 的 `fetch`（`credentials: "include"`）中沿用浏览器现有会话。Cookie
-  不写入 `chrome.storage`，也不发送到 Muse；Muse 只需要扩展配对令牌，不需要用户手工
-  粘贴 Cookie。
-- **触发时机**：后台 `alarms` 以随机间隔轮询（基于选项页的 30–60 秒设置抖动）；打开 JavDB
-  `/v/` 详情页时立即继续；扩展选项页提供「立即同步」。Muse 设置页的「后台同步」
-  关闭时，定时轮询跳过，但打开 JavDB 页面仍可触发一次用户可见同步。
-- **全局限流（按请求）**：相邻两次 JavDB HTTP 请求随机间隔 10–30 秒，任意滚动 1 小时
-  最多 200 次请求；影片开始抓取仍以任意滚动 60 秒最多 2 部为上限。搜索、详情、短评 AJAX
-  与回退标签页的主文档都计入同一份额度，时间戳持久化在 `chrome.storage.local`，service
-  worker 重启后不丢失；后台轮询、打开 JavDB 页面触发和手动「立即同步」共用这份额度，
-  不会因为手动触发绕过限制。
-- **纯 fetch 优先，不打开标签页**：service worker 直接 `fetch` 搜索页、详情页与短评
-  AJAX，再把 HTML 交给 `offscreen.html` 中的 `DOMParser` 解析；正常情况下评分、人数
-  和评论候选全部在后台完成，不创建任何 tab。
-- **失败回退后台标签页**：仅当 fetch 被验证拦截、解析失败，或评论列表声明有内容却拿
-  不到候选时，才回退到真实页面：若用户已打开同番号的 JavDB 详情页则复用它，否则创建
-  一个非激活后台标签页，采集完成后自动关闭。
+- **机会式触发**：扩展不在后台访问 JavDB。用户打开并真正看到 JavDB `/v/` 详情页后，
+  内容脚本才会读取当前页面；后台标签页（不可见）要等切到前台后才采集。扩展选项页的
+  「状态检查间隔」只用于向本机 Muse 上报在线状态，与 JavDB 无关。
+- **登录态由浏览器提供**：扩展用 `cookies` 权限检查 JavDB 域的 `_jdb_session`；
+  详情页请求在页面上下文以 `credentials: "same-origin"` 发出，沿用浏览器现有会话。
+  Cookie 不写入 `chrome.storage`，也不发送到 Muse；Muse 只需要扩展配对令牌。
+- **请求范围**：除了用户自己打开的详情页主文档与子资源，扩展只额外发两个同源请求：
+  1. 短评首页（`.review-tab[data-url]`，默认 `/v/<id>/reviews/lastest`）；
+  2. 若返回页面有 `rel=next` / `.pagination-next` 且候选不足 30 条，再请求下一页。
+  两个请求各自等待随机时间（首页约 1–2.6 秒，下一页约 1.5–4.2 秒）；最多翻 2 页，
+  不跨站、不写 JavDB。扩展不请求搜索页、不请求详情页 HTML，也不打开后台标签页。
+- **同源请求头**：`X-Requested-With: XMLHttpRequest`、`Accept: text/html`，有页面
+  `meta[name=csrf-token]` 时带 `X-CSRF-Token`；Cookie 与 `Referer` 由浏览器按同源
+  XHR 自动附带。
 - **候选解析**：读 `.review-items .review-item .content`（兼容旧版
-  `.review-content`），通过 `.review-tab[data-url]` 请求短评 AJAX（默认
-  `/v/<id>/reviews/lastest`），携带 `X-CSRF-Token` 与 `X-Requested-With`。只读取
-  页面/接口已渲染的短评，不写 JavDB。
+  `.review-content`），同时合并页面 DOM 已渲染的短评；响应为 JSON 时取
+  `html`/`content`/`reviews` 字段再用 `DOMParser` 解析。只读取页面/接口已渲染的短评。
 - **最热顺序**：若候选带 `.likes`/`data-useful-count` 或“N 人觉得有用”文案，按有用数
   降序；站点没有有用数时保持页面顺序。扩展最多提交 30 条候选并记录总候选数。
-- **指数退避**：验证拦截（`blocked`）或网络/解析错误触发全局退避：1 分钟 → 5 分钟 →
-  15 分钟封顶，每次延迟带 ±25% 随机抖动，并尊重响应里的 `Retry-After`。连续 3 次被
-  拦截则改为暂停 30 分钟。成功同步或确认 `not_found` 解除当次冷却并清零计数，但退避
-  等级只有安静 10 分钟后才回落，避免「失败→成功→失败」的抖动循环反复重击。后端任务
-  内核的通用重试退避以 2 分钟封顶；实际对 JavDB 的节奏由扩展侧全局退避决定。
+- **提交与去重**：解析结果通过 service worker 转发到 `POST /api/extension/javdb/visit`；
+  Muse 按番号匹配收藏，已成功同步的作品再次打开页面不会重复请求评论接口或重新过滤。
+  在 Muse 详情页点「重新同步」会建立等待任务，下次打开该作品页面时刷新。
 - **后端最终过滤**：规则过滤先剔除求资源、求链接、灌水、广告、账号/站点问题等无关
   内容；开启 LLM 时用现有 OpenAI 兼容配置复核“是否评价影片内容”，失败或未配置时
   自动回退规则结果。保持候选顺序，最多保存 5 条，原文不翻译。
 - **状态语义**：未登录/登录墙返回 `auth_required`，任务保持等待并显示需要登录；验证
-  拦截返回 `blocked`，任务进入可重试失败并按退避自动重试，保留上一次成功快照；无评论/
-  全部被过滤也会形成明确的 `empty`/`filtered_empty` 快照状态。
+  拦截返回 `blocked`，任务进入可重试失败，保留上一次成功快照；无评论/全部被过滤也会
+  形成明确的 `empty`/`filtered_empty` 快照状态。采集失败不会自动后台重试，重新打开
+  对应详情页即可再次采集。
 
 ### 权限
 
@@ -304,9 +298,8 @@ match pattern 语法合法、manifest 里每个 host 在服务端都被允许、
 |---|---|
 | `storage` | 记住 Muse 地址、配对令牌与扩展选项 |
 | `cookies` | 检测当前浏览器是否已有 JavDB 登录态；不导出 Cookie |
-| `alarms` | 后台定时轮询 Muse 待办 |
-| `offscreen` | 在隐藏文档中用 `DOMParser` 解析 fetch 到的 HTML，不打开 JavDB 标签页（Chromium 109+） |
-| `host_permissions: javdb.com / jav.app` | 在扩展后台 `fetch` JavDB 搜索页、详情页与短评 |
+| `alarms` | 以随机间隔向本机 Muse 上报扩展在线状态（不访问 JavDB） |
+| `host_permissions: javdb.com / jav.app` | 读取 JavDB 登录态；内容脚本在详情页携带登录态请求短评 |
 | `host_permissions/optional_host_permissions: 127.0.0.1 / localhost` | 访问本机 Muse 配对接口；改端口时按用户点击申请 |
 
 ## 7. 站点改版兜底
@@ -318,13 +311,12 @@ const CARD_SELECTOR = "a.box[href^='/v/']";
 const CODE_SELECTOR = ".video-title strong";
 ```
 
-评分/热评路径的站点结构集中在 `content.js` 与 `offscreen.js` 的 `readDetailCode`、
-`parseRating`、`parseUsefulCount`、`reviewContentNodes` 与 `fetchReviewCandidates`：
+评分/热评路径的站点结构集中在 `content.js` 的 `readDetailCode`、`parseRating`、
+`parseUsefulCount`、`reviewContentNodes` 与 `fetchReviewCandidates`：
 详情番号优先读主标题第一个 `<strong>`，再回退面板番号行；评论内容同时兼容
 `.review-items .review-item .content` 和旧版 `.review-content`；接口地址优先取
 `.review-tab[data-url]`，分页优先跟随返回 HTML 中的 `rel=next` / `.pagination-next`，
-不跨站。两条采集路径的解析选择器必须保持同步。页面渲染出 0 张卡片时不放弃：
-`MutationObserver` 继续观察，另外 10 s 后再重扫一次。
+不跨站。页面渲染出 0 张卡片时不放弃：`MutationObserver` 继续观察，另外 10 s 后再重扫一次。
 
 ## 8. 已知限制
 
@@ -332,15 +324,14 @@ const CODE_SELECTOR = ".video-title strong";
   调 `chrome.permissions.request` 申请 `http://127.0.0.1:<port>/*`（`optional_host_permissions`
   已声明），授权即生效。「设置 → 浏览器扩展」给出同样的步骤。
 - Muse 未运行时无法查询（角标显示未连接），不做离线缓存。
+- 评分与热评只在用户打开 JavDB 详情页时采集；未在浏览器中打开过的作品不会自动补全数据。
 - 评分与热评同步需要桌面浏览器扩展与 Muse 配对；移动端只能读取桌面同步后的快照，不能
   主动触发抓取。
 - JavDB 的完整短评列表受登录限制；扩展沿用浏览器现有登录态，不要求手工 Cookie。未登录、
   登录过期或评论接口返回登录桩时任务显示「需要登录 JavDB」，不会把登录墙误判为“无评论”。
-- 纯 fetch 解析依赖 Chromium 109+ 的 `offscreen` API；更低版本或解析文档不可用时自动回退
-  到后台标签页，不影响功能可用性。
 - JavDB 页面结构与短评 AJAX 路径可能改版；当前解析以 `.review-item .content` /
   `.review-content`、`.review-tab[data-url]` 和 `rel=next` 为准，改版后需要按 §7 调整并
-  同步 `content.js` / `offscreen.js`，保留明确的失败状态。
+  修改 `content.js`，保留明确的失败状态。
 - 仅桌面 Chrome / Edge（MV3），Firefox 需要单独的 `browser_specific_settings` 适配。
 - JavDB 页面若把片号渲染成图片或拆成多个文本节点，`CODE_SELECTOR` 需要调整。
 - 仅注入 `javdb.com`、`www.javdb.com`、`jav.app` 及其子域；编号镜像（如 `javdb581.com`）
@@ -367,35 +358,33 @@ node scripts/check-extension.mjs       # manifest/脚本/来源白名单一致�
 7. 打开任意其他站点 → 没有任何角标（内容脚本不注入）。
 8. 在 JavDB 上 `curl` 一个没有来源头的请求（或另一个站点的脚本）→ 浏览器拦截，
    服务端不返回 `Access-Control-Allow-Origin`。
-9. 桌面「设置 → JavDB 与评论」复制配对令牌到扩展选项页 → 状态显示已连接；打开浏览器
-   中已登录的 JavDB 详情页 → 任务从「等待浏览器扩展」变为完成，详情页显示评分与 5 条
-   评论，且评论区只有影片内容评价。
-10. 退出 JavDB 登录或使用无痕窗口 → 任务显示「需要登录 JavDB」；重新登录后扩展在下一轮
-    轮询自动继续，不丢失任务。
-11. 在任务中心暂停/继续/取消等待中的任务 → 扩展只拉取仍 active 的任务。
-12. 正常情况下任务完成后，标签栏中没有新增/残留的 JavDB 标签页（纯 fetch 路径成功）。
-13. 连续待办时，任意滚动 60 秒窗口内最多开始抓取 2 部影片；手动「立即同步」也受限制。
-14. 模拟验证拦截后，扩展按 30 秒 → 60 秒 → 120 秒退避（封顶 2 分钟），任务自动重试而
-    不立即永久失败。
-15. fetch 失败时回退到一个非激活后台标签页，任务结束后该标签页自动关闭。
+9. 桌面「设置 → JavDB 与评论」复制配对令牌到扩展选项页 → 状态显示已连接；在浏览器
+   打开一个已登录 JavDB 的详情页 → Network 只出现页面自身请求与短评首页/下一页两个同源
+   XHR（各自有随机等待），Muse 对应作品出现评分与最多 5 条评论。
+10. 退出 JavDB 登录或无痕窗口打开详情页 → 任务显示「需要登录 JavDB」，不会把登录墙当
+    成无评论；重新登录后重新打开该详情页即恢复。
+11. 在任务中心暂停/继续/取消等待中的任务 → 扩展只提交仍 active 的作品。
+12. 整个过程中不会新增或残留任何 JavDB 后台标签页；浏览器关闭或页面切到后台时不会发请求。
+13. 已成功同步的作品再次打开详情页 → 不发送短评首页/下一页请求，不重复过滤。
+14. 在详情页点「重新同步」后重新打开该作品页面 → 刷新评分与评论。
+15. 模拟页面验证拦截 → 该次结果为 `blocked`，重新打开页面可再次尝试，后台不会自动重试。
 
 ## 10. 相关文件
 
 | 文件 | 作用 |
 |---|---|
 | `browser-extension/manifest.json` | MV3 清单、权限、内容脚本匹配（match pattern 语法受限，见 §5） |
-| `browser-extension/content.js` | 读页面番号、角标、详情评分与评论候选解析 |
-| `browser-extension/background.js` | 唯一联网的地方：`check` / 配对 jobs/result/heartbeat / 纯 fetch 采集与后台标签回退 |
-| `browser-extension/rate-limit.js` | 全局 60 秒最多 2 部窗口与 30/60/120 秒退避（封顶 2 分钟） |
-| `browser-extension/offscreen.html` / `.js` | 隐藏解析文档：把 fetch 到的详情/短评 HTML 解析为评分与候选 |
-| `browser-extension/config.js` | Muse 地址、超时、配对令牌与轮询设置 |
-| `browser-extension/options.html` / `.js` | 配对、连接测试、轮询偏好与安装说明 |
+| `browser-extension/content.js` | 读页面番号、角标、详情评分与评论候选解析；机会式采集并在同源上下文请求短评 |
+| `browser-extension/background.js` | 唯一与 Muse 通信的地方：`check` / 配对 visit+heartbeat / 采集结果转发 |
+| `browser-extension/config.js` | Muse 地址、超时、配对令牌与采集偏好 |
+| `browser-extension/options.html` / `.js` | 配对、连接测试、采集偏好与安装说明 |
 | `browser-extension/open.html` / `.js` | 打开 Muse 详情的跳板页 |
 | `backend/server/extension.go` | 端点、CORS 包装、来源白名单（见 §5） |
-| `backend/server/javdb.go` | 扩展配对 jobs/result/heartbeat 端点与 loopback 守卫 |
+| `backend/server/javdb.go` | 扩展配对 visit/heartbeat 端点与 loopback 守卫 |
 | `backend/javdb/` | 快照、等待队列、规则/LLM 过滤与后台任务适配 |
 | `backend/tasks/` | `javdb_sync` 任务类型与 `waiting` 等待/唤醒状态 |
 | `backend/api/library.go` | `MatchJavCodes`：番号匹配与结果投影 |
+| `backend/api/javdb.go` | `RecordJavDBVisit`：按页面番号匹配收藏并提交采集结果 |
 | `backend/jav/check.go` | `JavCodeCheck` / `JavCodeMatch` / `LookupKey` |
 | `frontend/src/pages/Settings.tsx` | 「JavDB 与评论」设置页与配对令牌 |
 | `frontend/src/views/javdb/` | 桌面/移动详情页评分与评论展示 |
