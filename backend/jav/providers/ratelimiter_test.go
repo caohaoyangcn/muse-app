@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"muse-app/backend/scrape"
 )
 
 func TestIntervalLimiterSpacesRequests(t *testing.T) {
@@ -39,9 +41,9 @@ func TestIntervalLimiterHonorsContextCancellation(t *testing.T) {
 }
 
 func TestNewJavBusUsesSharedGlobalLimiter(t *testing.T) {
-	first := NewJavBus(nil, "https://javbus.invalid")
-	second := NewJavBus(nil, "https://javbus.invalid")
-	if first.limiter != second.limiter {
+	first := NewJavBus("https://javbus.invalid")
+	second := NewJavBus("https://javbus.invalid")
+	if first.http.Limiter() != second.http.Limiter() {
 		t.Fatal("JavBus instances do not share the global request limiter")
 	}
 }
@@ -58,8 +60,10 @@ func TestJavBusFetchesShareOneLimiter(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	limiter := newIntervalLimiter(0)
-	provider := newJavBusWithLimiter(srv.Client(), srv.URL, RequestConfig{}, limiter)
+	provider := NewJavBusWithConfig(srv.URL, RequestConfig{HTTP: scrape.Config{
+		HTTPClient: srv.Client(),
+		Limiter:    scrape.NoLimit,
+	}})
 	if _, err := provider.Lookup(context.Background(), "SMD-133"); err != nil {
 		t.Fatal(err)
 	}

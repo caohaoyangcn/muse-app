@@ -17,6 +17,7 @@ import (
 	"muse-app/backend/database"
 	"muse-app/backend/jav"
 	"muse-app/backend/jav/providers"
+	"muse-app/backend/scrape"
 	"muse-app/backend/video"
 )
 
@@ -38,8 +39,13 @@ func TestJavBusLiveScrape(t *testing.T) {
 
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = http.ProxyFromEnvironment
-	client := &http.Client{Transport: transport, Timeout: 30 * time.Second}
-	provider := providers.NewJavBusWithConfig(client, baseURL, providers.JavBusConfig{Cookie: cookie})
+	provider := providers.NewJavBusWithConfig(baseURL, providers.JavBusConfig{
+		Cookie: cookie,
+		HTTP: scrape.Config{
+			Transport: transport,
+			Timeout:   30 * time.Second,
+		},
+	})
 
 	tempDir := t.TempDir()
 	dbPath := filepath.Join(tempDir, "live.db")

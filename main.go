@@ -29,6 +29,7 @@ import (
 	"muse-app/backend/llm"
 	"muse-app/backend/netproxy"
 	"muse-app/backend/platform"
+	"muse-app/backend/scrape"
 	"muse-app/backend/server"
 	"muse-app/backend/settings"
 	"muse-app/backend/taskexec"
@@ -74,8 +75,13 @@ func newJavBusProvider(log *slog.Logger, storedCookie string, proxy *netproxy.Co
 	}
 
 	transport := proxy.Transport()
-	client := &http.Client{Transport: transport, Timeout: 20 * time.Second}
-	provider := providers.NewJavBusWithConfig(client, baseURL, providers.JavBusConfig{Cookie: cookie})
+	provider := providers.NewJavBusWithConfig(baseURL, providers.JavBusConfig{
+		Cookie: cookie,
+		HTTP: scrape.Config{
+			Transport: transport,
+			Timeout:   20 * time.Second,
+		},
+	})
 
 	if log != nil {
 		host := "unknown"

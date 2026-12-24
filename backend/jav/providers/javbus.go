@@ -16,77 +16,58 @@ import (
 	"golang.org/x/net/html"
 
 	"muse-app/backend/jav"
+	"muse-app/backend/scrape"
 )
 
 const (
-	defaultJavBusBaseURL  = "https://javbus.com"
-	defaultUserAgent      = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36"
-	defaultAccept         = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
-	defaultAcceptLanguage = "zh-CN,zh;q=0.9,en;q=0.8,en-US;q=0.7,zh-TW;q=0.6"
-	defaultTimeout        = 15 * time.Second
-	maxResponseBody       = 8 << 20
+	defaultJavBusBaseURL = "https://javbus.com"
+	defaultTimeout       = 15 * time.Second
+	maxResponseBody      = 8 << 20
 )
 
 type RequestConfig struct {
-	Cookie    string
-	UserAgent string
-	Accept    string
-	Referer   string
-	Timeout   time.Duration
+	Cookie  string
+	Referer string
+	HTTP    scrape.Config
 }
 
 // JavBusConfig is the public name used by application wiring.
 type JavBusConfig = RequestConfig
 
 type JavBus struct {
-	client         *http.Client
+	http           *scrape.Client
 	baseURL        string
 	config         RequestConfig
-	limiter        requestLimiter
 	refererDefault bool
 	mu             sync.RWMutex
 	lastPageURL    string
 }
 
-func NewJavBus(client *http.Client, baseURL string) *JavBus {
-	return NewJavBusWithConfig(client, baseURL, RequestConfig{})
+func NewJavBus(baseURL string) *JavBus {
+	return NewJavBusWithConfig(baseURL, RequestConfig{})
 }
 
-func NewJavBusWithConfig(client *http.Client, baseURL string, config RequestConfig) *JavBus {
-	return newJavBusWithLimiter(client, baseURL, config, globalJavBusRequestLimiter)
-}
-
-func newJavBusWithLimiter(client *http.Client, baseURL string, config RequestConfig, limiter requestLimiter) *JavBus {
-	if limiter == nil {
-		limiter = globalJavBusRequestLimiter
-	}
+func NewJavBusWithConfig(baseURL string, config RequestConfig) *JavBus {
 	if baseURL == "" {
 		baseURL = defaultJavBusBaseURL
 	}
 	baseURL = strings.TrimRight(baseURL, "/")
 	refererDefault := strings.TrimSpace(config.Referer) == ""
-	if config.UserAgent == "" {
-		config.UserAgent = defaultUserAgent
-	}
-	if config.Accept == "" {
-		config.Accept = defaultAccept
-	}
 	if config.Referer == "" {
 		config.Referer = baseURL + "/"
 	}
-	if config.Timeout <= 0 {
-		config.Timeout = defaultTimeout
+	if config.HTTP.Limiter == nil && config.HTTP.Interval <= 0 {
+		config.HTTP.Limiter = globalJavBusRequestLimiter
 	}
-	if client == nil {
-		// Leaving Transport as http.DefaultTransport preserves the normal
-		// environment proxy behavior, including HTTP(S)_PROXY and NO_PROXY.
-		client = &http.Client{Timeout: config.Timeout}
-	} else if client.Timeout == 0 && config.Timeout > 0 {
-		copy := *client
-		copy.Timeout = config.Timeout
-		client = &copy
+	if config.HTTP.Timeout <= 0 {
+		config.HTTP.Timeout = defaultTimeout
 	}
-	return &JavBus{client: client, baseURL: baseURL, config: config, limiter: limiter, refererDefault: refererDefault}
+	return &JavBus{
+		http:           scrape.New(config.HTTP),
+		baseURL:        baseURL,
+		config:         config,
+		refererDefault: refererDefault,
+	}
 }
 
 func (p *JavBus) Name() string { return "javbus" }
@@ -109,20 +90,21 @@ func (p *JavBus) CookieConfigured() bool {
 // Fetch performs a request with the same headers, cookie, proxy and timeout
 // configuration used by Lookup. The caller owns and must close the body.
 func (p *JavBus) Fetch(ctx context.Context, rawURL string) (*http.Response, error) {
-	return p.fetch(ctx, rawURL, false)
+	return p.fetch(ctx, rawURL, scrape.KindImage)
 }
 
-func (p *JavBus) fetch(ctx context.Context, rawURL string, document bool) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	p.applyHeaders(req, document)
-	if err := p.limiter.Wait(ctx); err != nil {
-		return nil, err
-	}
-	res, err := p.client.Do(req)
-	if document && err == nil {
+func (p *JavBus) fetch(ctx context.Context, rawURL string, kind scrape.Kind) (*http.Response, error) {
+	p.mu.RLock()
+	cookie := strings.TrimSpace(p.config.Cookie)
+	p.mu.RUnlock()
+	res, err := p.http.Do(ctx, scrape.Request{
+		Method:  http.MethodGet,
+		URL:     rawURL,
+		Kind:    kind,
+		Cookie:  cookie,
+		Referer: p.referer(),
+	})
+	if kind == scrape.KindDocument && err == nil {
 		p.setLastPageURL(res)
 	}
 	return res, err
@@ -133,7 +115,7 @@ func (p *JavBus) Lookup(ctx context.Context, code string) (*jav.Metadata, error)
 	if requestedCode == "" {
 		return nil, jav.NewLookupError("parse", 0, fmt.Errorf("empty JavBus code"))
 	}
-	res, err := p.fetch(ctx, p.baseURL+"/"+url.PathEscape(requestedCode), true)
+	res, err := p.fetch(ctx, p.baseURL+"/"+url.PathEscape(requestedCode), scrape.KindDocument)
 	if err != nil {
 		return nil, jav.NewLookupError("network", 0, err)
 	}
@@ -190,26 +172,6 @@ func (p *JavBus) Lookup(ctx context.Context, code string) (*jav.Metadata, error)
 		result.DurationMin = metadata.durationMin
 	}
 	return result, nil
-}
-
-func (p *JavBus) applyHeaders(req *http.Request, document bool) {
-	p.mu.RLock()
-	cookie := strings.TrimSpace(p.config.Cookie)
-	p.mu.RUnlock()
-	req.Header.Set("User-Agent", p.config.UserAgent)
-	req.Header.Set("Accept", p.config.Accept)
-	req.Header.Set("Accept-Language", defaultAcceptLanguage)
-	req.Header.Set("Referer", p.referer())
-	if document {
-		req.Header.Set("Sec-Fetch-Dest", "document")
-		req.Header.Set("Sec-Fetch-Mode", "navigate")
-		req.Header.Set("Sec-Fetch-Site", "same-origin")
-		req.Header.Set("Sec-Fetch-User", "?1")
-		req.Header.Set("Upgrade-Insecure-Requests", "1")
-	}
-	if cookie != "" {
-		req.Header.Set("Cookie", cookie)
-	}
 }
 
 func (p *JavBus) referer() string {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"muse-app/backend/scrape"
 )
 
 const (
@@ -51,4 +53,4 @@ func (l *intervalLimiter) Wait(ctx context.Context) error {
 	return nil
 }
 
-var globalJavBusRequestLimiter requestLimiter = newIntervalLimiter(javBusRequestInterval)
+var globalJavBusRequestLimiter scrape.Limiter = scrape.NewLimiter(javBusRequestInterval, scrape.DefaultJitter)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"muse-app/backend/jav"
+	"muse-app/backend/scrape"
 )
 
 func TestJavBusLookupParsesCurrentDetailStructure(t *testing.T) {
@@ -166,11 +167,12 @@ func TestJavBusFetchUsesConfiguredRequestHeaders(t *testing.T) {
 	defer srv.Close()
 
 	provider := newTestJavBusWithConfig(nil, srv.URL, JavBusConfig{
-		Cookie:    "PHPSESSID=session; existmag=adult",
-		UserAgent: "Muse Test UA",
-		Accept:    "image/jpeg",
-		Referer:   srv.URL + "/SMD-133",
-		Timeout:   time.Second,
+		Cookie:  "PHPSESSID=session; existmag=adult",
+		Referer: srv.URL + "/SMD-133",
+		HTTP: scrape.Config{
+			Profile: scrape.Profile{UserAgent: "Muse Test UA"},
+			Timeout: time.Second,
+		},
 	})
 	response, err := provider.Fetch(context.Background(), srv.URL+"/imgs/cover/vqe_b.jpg")
 	if err != nil {
@@ -181,10 +183,11 @@ func TestJavBusFetchUsesConfiguredRequestHeaders(t *testing.T) {
 		t.Fatal(err)
 	}
 	for key, want := range map[string]string{
-		"Cookie":     "PHPSESSID=session; existmag=adult",
-		"User-Agent": "Muse Test UA",
-		"Accept":     "image/jpeg",
-		"Referer":    srv.URL + "/SMD-133",
+		"Cookie":         "PHPSESSID=session; existmag=adult",
+		"User-Agent":     "Muse Test UA",
+		"Accept":         "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+		"Referer":        srv.URL + "/SMD-133",
+		"Sec-Fetch-Dest": "image",
 	} {
 		if got.Get(key) != want {
 			t.Fatalf("header %s = %q, want %q", key, got.Get(key), want)
@@ -252,9 +255,11 @@ func TestJavBusFetchUsesDetailRefererForPicsCover(t *testing.T) {
 }
 
 func newTestJavBus(client *http.Client, baseURL string) *JavBus {
-	return newJavBusWithLimiter(client, baseURL, RequestConfig{}, newIntervalLimiter(0))
+	return newTestJavBusWithConfig(client, baseURL, RequestConfig{})
 }
 
 func newTestJavBusWithConfig(client *http.Client, baseURL string, config RequestConfig) *JavBus {
-	return newJavBusWithLimiter(client, baseURL, config, newIntervalLimiter(0))
+	config.HTTP.HTTPClient = client
+	config.HTTP.Limiter = scrape.NoLimit
+	return NewJavBusWithConfig(baseURL, config)
 }
