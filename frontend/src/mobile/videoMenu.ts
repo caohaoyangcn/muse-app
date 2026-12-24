@@ -9,6 +9,7 @@ export interface VideoMenuActions {
   onPlay: (video: Video) => void;
   onChoosePlayer: (video: Video) => void;
   onDetails: (video: Video) => void;
+  onAddToPlaylist: (video: Video) => void;
   onToggleWatchLater: (video: Video) => void;
   onLike: (video: Video) => void;
   onEdit: (video: Video) => void;
@@ -49,9 +50,9 @@ export function videoMenuItems(video: Video, actions: VideoMenuActions): Dropdow
     },
     { label: "查看详情", onClick: () => actions.onDetails(video) },
     {
-      label: video.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看",
-      icon: createElement(Icon, { name: "clock" }),
-      onClick: () => actions.onToggleWatchLater(video),
+      label: "加入片单…",
+      icon: createElement(Icon, { name: "list" }),
+      onClick: () => actions.onAddToPlaylist(video),
     },
     {
       label: video.likeCount > 0 ? `点赞（${video.likeCount} 次）` : "点赞",

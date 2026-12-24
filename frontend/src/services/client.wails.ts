@@ -34,6 +34,15 @@ export const wailsClient: MuseClient = {
   listTrash: () => api.listTrash(),
   listArchived: () => api.listArchived(),
 
+  listPlaylists: () => api.listPlaylists(),
+  playlistVideos: (id) => api.playlistVideos(id),
+  playlistsForVideo: (videoId) => api.playlistsForVideo(videoId),
+  createPlaylist: (name) => api.createPlaylist(name),
+  renamePlaylist: (id, name) => api.renamePlaylist(id, name),
+  deletePlaylist: (id) => api.deletePlaylist(id),
+  setPlaylistMembership: (playlistId, videoIds, member) =>
+    api.setPlaylistMembership(playlistId, videoIds, member),
+
   updateVideoInfo: (id, title, notes) => api.updateVideoInfo(id, title, notes),
   likeVideo: (id) => api.likeVideo(id),
   clearVideoLikes: (id) => api.clearVideoLikes(id),

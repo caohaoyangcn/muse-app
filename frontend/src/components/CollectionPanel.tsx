@@ -26,20 +26,29 @@ export default function CollectionPanel({
   item,
   anchor,
   scrim,
+  mode = "library",
+  playlistBuiltIn = false,
   onClose,
   onOpen,
   onPlay,
   onContextMenu,
   onToggleWatchLater,
+  onAddToPlaylist,
+  onRemoveFromPlaylist,
 }: {
   item: CollectionItem;
   anchor: { left: number; top: number; bottom: number };
   scrim: { left: number; top: number; width: number; height: number };
+  /** Library collections wrap every part; playlist collections show the parts in that playlist. */
+  mode?: "library" | "playlist";
+  playlistBuiltIn?: boolean;
   onClose: () => void;
   onOpen: (video: Video) => void;
   onPlay: (video: Video) => void;
   onContextMenu: (e: React.MouseEvent, video: Video) => void;
   onToggleWatchLater: (id: number) => void;
+  onAddToPlaylist?: (video: Video) => void;
+  onRemoveFromPlaylist?: (video: Video) => void;
 }) {
   const totals = collectionTotals(item.members);
   const width = 644;
@@ -52,6 +61,11 @@ export default function CollectionPanel({
     `${item.members.length} 集`,
     formatDuration(totals.durationMs),
     formatFileSize(totals.fileSize),
+    mode === "playlist"
+      ? "仅显示在这个片单里的集数"
+      : onAddToPlaylist
+        ? "来自收藏库，逐集加入片单"
+        : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -92,10 +106,14 @@ export default function CollectionPanel({
           {item.members.map((video) => (
             <MemberCard
               key={video.id}
+              mode={mode}
+              onAddToPlaylist={onAddToPlaylist}
               onContextMenu={onContextMenu}
               onOpen={onOpen}
               onPlay={onPlay}
+              onRemoveFromPlaylist={onRemoveFromPlaylist}
               onToggleWatchLater={onToggleWatchLater}
+              playlistBuiltIn={playlistBuiltIn}
               video={video}
             />
           ))}
@@ -107,16 +125,24 @@ export default function CollectionPanel({
 
 function MemberCard({
   video,
+  mode,
+  playlistBuiltIn,
   onOpen,
   onPlay,
   onContextMenu,
   onToggleWatchLater,
+  onAddToPlaylist,
+  onRemoveFromPlaylist,
 }: {
   video: Video;
+  mode: "library" | "playlist";
+  playlistBuiltIn: boolean;
   onOpen: (video: Video) => void;
   onPlay: (video: Video) => void;
   onContextMenu: (e: React.MouseEvent, video: Video) => void;
   onToggleWatchLater: (id: number) => void;
+  onAddToPlaylist?: (video: Video) => void;
+  onRemoveFromPlaylist?: (video: Video) => void;
 }) {
   const offline = video.volumeOffline === true;
   const missing = !offline && video.status === "missing";
@@ -182,24 +208,56 @@ function MemberCard({
               {videoDisplayName(video)}
             </Text>
           </div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-4 text-[var(--muted)]">
+          <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px] leading-4 text-[var(--muted)]">
             <span className="min-w-0 flex-1 truncate">{meta}</span>
-            <Button
-              aria-label={video.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看"}
-              className={
-                video.watchLaterAt > 0
-                  ? "h-5 shrink-0 rounded bg-[rgba(124,92,255,0.14)] px-1 text-[var(--accent-text)]"
-                  : "h-5 shrink-0 px-1 text-[var(--muted)]"
-              }
-              icon={<Icon className="size-3" name="clock" />}
-              onClick={(event) => {
-                event.stopPropagation();
-                onToggleWatchLater(video.id);
-              }}
-              size="sm"
-              tooltip={video.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看"}
-              variant="ghost"
-            />
+            {mode === "library" ? (
+              <Button
+                aria-label={video.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看"}
+                className={
+                  video.watchLaterAt > 0
+                    ? "inline-flex h-5 shrink-0 items-center gap-0.5 rounded bg-[rgba(124,92,255,0.14)] px-1 text-[10px] leading-none text-[var(--accent-text)]"
+                    : "inline-flex h-5 shrink-0 items-center gap-0.5 px-1 text-[10px] leading-none text-[var(--muted)]"
+                }
+                icon={<Icon className="size-3" name="clock" />}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onToggleWatchLater(video.id);
+                }}
+                size="sm"
+                tooltip={video.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看"}
+                variant="ghost"
+              >
+                <span>{video.watchLaterAt > 0 ? "已加入稍后" : "稍后再看"}</span>
+              </Button>
+            ) : null}
+            {onAddToPlaylist ? (
+              <Button
+                className="inline-flex h-5 shrink-0 items-center gap-0.5 rounded px-1 text-[10px] leading-none text-[var(--accent-text)]"
+                icon={<Icon className="size-3" name="list" />}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onAddToPlaylist(video);
+                }}
+                size="sm"
+                variant="ghost"
+              >
+                <span>加入片单…</span>
+              </Button>
+            ) : null}
+            {mode === "playlist" && onRemoveFromPlaylist ? (
+              <Button
+                className="inline-flex h-5 shrink-0 items-center gap-0.5 rounded px-1 text-[10px] leading-none text-[var(--muted)] hover:text-[var(--danger)]"
+                icon={<Icon className="size-3" name="x" />}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onRemoveFromPlaylist(video);
+                }}
+                size="sm"
+                variant="ghost"
+              >
+                <span>{playlistBuiltIn ? "移出" : "移出片单"}</span>
+              </Button>
+            ) : null}
           </div>
         </div>
       </ClickableCard>

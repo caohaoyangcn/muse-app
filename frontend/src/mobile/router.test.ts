@@ -15,10 +15,20 @@ describe("task detail route", () => {
   });
 });
 
-describe("watch later route", () => {
-  it("round-trips the watch later queue through the URL", () => {
-    const route = parseRoute("/watch-later");
-    expect(route).toEqual({ kind: "tab", tab: "watchLater" });
-    expect(routeHref(route)).toBe("/watch-later");
+describe("playlist routes", () => {
+  it("opens the pinned watch later playlist from the old watch-later URL", () => {
+    expect(parseRoute("/watch-later")).toEqual({ kind: "playlist", playlistId: 0 });
+  });
+
+  it("round-trips a playlist id through the URL", () => {
+    const route = parseRoute("/playlists/12");
+    expect(route).toEqual({ kind: "playlist", playlistId: 12 });
+    expect(routeHref(route)).toBe("/playlists/12");
+  });
+
+  it("routes the merged playlists tab", () => {
+    const route = parseRoute("/playlists");
+    expect(route).toEqual({ kind: "tab", tab: "playlists" });
+    expect(routeHref(route)).toBe("/playlists");
   });
 });

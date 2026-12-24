@@ -17,19 +17,44 @@ type CollectionItem = Extract<LibraryItem, { kind: "collection" }>;
  * Escape and drag handle, so this module only lays out the header totals and one
  * row per file. A row opens that episode's detail; a bare copy is labelled 全集
  * and copies of the same part stay as separate rows, matching the desktop panel.
+ *
+ * In a playlist the members are only the episodes that playlist contains, and
+ * each row can be added to another playlist or removed from the current one.
  */
 export function CollectionSheet({
   item,
+  mode = "library",
+  playlistBuiltIn = false,
   onClose,
   onOpen,
   onToggleWatchLater,
+  onAddToPlaylist,
+  onRemoveFromPlaylist,
 }: {
   item: CollectionItem | null;
+  mode?: "library" | "playlist";
+  playlistBuiltIn?: boolean;
   onClose: () => void;
   onOpen: (video: Video) => void;
   onToggleWatchLater: (id: number) => void;
+  onAddToPlaylist?: (video: Video) => void;
+  onRemoveFromPlaylist?: (video: Video) => void;
 }) {
   const totals = item ? collectionTotals(item.members) : null;
+  const summary = totals
+    ? [
+        `${item!.members.length} 集`,
+        formatDuration(totals.durationMs),
+        formatFileSize(totals.fileSize),
+        mode === "playlist"
+          ? "仅显示在这个片单里的集数"
+          : onAddToPlaylist
+            ? "来自收藏库，逐集加入片单"
+            : "",
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
   return (
     <BottomSheet
       height="capped"
@@ -39,16 +64,16 @@ export function CollectionSheet({
     >
       {item && totals ? (
         <div className="flex flex-col gap-1 px-1 pb-1">
-          <div className="px-2 pb-1 text-[11px] leading-4 text-[var(--muted)]">
-            {[`${item.members.length} 集`, formatDuration(totals.durationMs), formatFileSize(totals.fileSize)]
-              .filter(Boolean)
-              .join(" · ")}
-          </div>
+          <div className="px-2 pb-1 text-[11px] leading-4 text-[var(--muted)]">{summary}</div>
           {item.members.map((video) => (
             <MemberRow
               key={video.id}
+              mode={mode}
+              onAddToPlaylist={onAddToPlaylist}
               onOpen={onOpen}
+              onRemoveFromPlaylist={onRemoveFromPlaylist}
               onToggleWatchLater={onToggleWatchLater}
+              playlistBuiltIn={playlistBuiltIn}
               video={video}
             />
           ))}
@@ -60,12 +85,20 @@ export function CollectionSheet({
 
 function MemberRow({
   video,
+  mode,
+  playlistBuiltIn,
   onOpen,
   onToggleWatchLater,
+  onAddToPlaylist,
+  onRemoveFromPlaylist,
 }: {
   video: Video;
+  mode: "library" | "playlist";
+  playlistBuiltIn: boolean;
   onOpen: (video: Video) => void;
   onToggleWatchLater: (id: number) => void;
+  onAddToPlaylist?: (video: Video) => void;
+  onRemoveFromPlaylist?: (video: Video) => void;
 }) {
   const offline = video.volumeOffline === true;
   const missing = !offline && video.status === "missing";
@@ -90,7 +123,7 @@ function MemberRow({
       padding={0}
       variant="transparent"
     >
-      <div className="flex min-w-0 items-center gap-3 p-2">
+      <div className="flex min-w-0 items-start gap-3 p-2">
         <span className="relative block aspect-video w-24 shrink-0 overflow-hidden rounded-[6px] bg-[#101013]">
           {missing ? (
             <span className="flex size-full items-center justify-center">
@@ -114,23 +147,56 @@ function MemberRow({
             </Text>
           </span>
           <span className="truncate text-[11px] leading-4 text-[var(--muted)]">{meta}</span>
+          <span className="mt-0.5 flex flex-wrap items-center gap-1">
+            {mode === "library" ? (
+              <Button
+                aria-pressed={video.watchLaterAt > 0}
+                className={
+                  video.watchLaterAt > 0
+                    ? "inline-flex h-6 shrink-0 items-center gap-0.5 rounded bg-[rgba(124,92,255,0.14)] px-1.5 text-[10px] leading-none text-[var(--accent-text)]"
+                    : "inline-flex h-6 shrink-0 items-center gap-0.5 rounded px-1.5 text-[10px] leading-none text-[var(--muted)]"
+                }
+                icon={<Icon className="size-3" name="clock" />}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onToggleWatchLater(video.id);
+                }}
+                size="sm"
+                variant="ghost"
+              >
+                {video.watchLaterAt > 0 ? "已加入稍后" : "稍后再看"}
+              </Button>
+            ) : null}
+            {onAddToPlaylist ? (
+              <Button
+                className="inline-flex h-6 shrink-0 items-center gap-0.5 rounded px-1.5 text-[10px] leading-none text-[var(--accent-text)]"
+                icon={<Icon className="size-3" name="list" />}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onAddToPlaylist(video);
+                }}
+                size="sm"
+                variant="ghost"
+              >
+                加入片单…
+              </Button>
+            ) : null}
+            {mode === "playlist" && onRemoveFromPlaylist ? (
+              <Button
+                className="inline-flex h-6 shrink-0 items-center gap-0.5 rounded px-1.5 text-[10px] leading-none text-[var(--muted)] hover:text-[var(--danger)]"
+                icon={<Icon className="size-3" name="x" />}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onRemoveFromPlaylist(video);
+                }}
+                size="sm"
+                variant="ghost"
+              >
+                {playlistBuiltIn ? "移出" : "移出片单"}
+              </Button>
+            ) : null}
+          </span>
         </span>
-        <Button
-          aria-label={video.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看"}
-          className={
-            video.watchLaterAt > 0
-              ? "size-8 shrink-0 rounded-full bg-[rgba(124,92,255,0.14)] text-[var(--accent-text)]"
-              : "size-8 shrink-0 rounded-full text-[var(--muted)]"
-          }
-          icon={<Icon className="size-3.5" name="clock" />}
-          onClick={(event) => {
-            event.stopPropagation();
-            onToggleWatchLater(video.id);
-          }}
-          size="sm"
-          tooltip={video.watchLaterAt > 0 ? "移出稍后再看" : "加入稍后再看"}
-          variant="ghost"
-        />
       </div>
     </ClickableCard>
   );

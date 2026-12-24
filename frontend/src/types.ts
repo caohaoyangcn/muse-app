@@ -1,8 +1,10 @@
 // Types re-export the Wails-generated models so the bindings stay the single
 // source of truth for backend shapes.
-import { api, cloud, jav, javdb, main, server, tasks, video, watch } from "../wailsjs/go/models";
+import { api, cloud, jav, javdb, main, playlist, server, tasks, video, watch } from "../wailsjs/go/models";
 
 export type Video = video.Video;
+/** 一个片单：内置置顶的稍后再看（id 0）或用户自定义片单。 */
+export type Playlist = playlist.Playlist;
 export type AddVideoResult = video.AddVideoResult;
 /** 一条精彩时刻：时刻截图或时间段循环 GIF，含排队/生成中/完成/失败状态。 */
 export type Highlight = video.Highlight;
@@ -101,6 +103,7 @@ export const STATUS_MISSING: VideoStatus = "missing";
 export type ViewFilter =
   | { kind: "all" }
   | { kind: "watchLater" }
+  | { kind: "playlists" }
   | { kind: "highlights" }
   | { kind: "recent" }
   | { kind: "tasks" }

@@ -113,6 +113,13 @@ import {
   GetFC2CookieStatus,
   SetFC2Cookie,
   CheckJavCodes,
+  ListPlaylists,
+  PlaylistVideos as ListPlaylistVideos,
+  PlaylistsForVideo,
+  CreatePlaylist,
+  RenamePlaylist as RenamePlaylistBinding,
+  DeletePlaylist,
+  SetPlaylistMembership,
 } from "../../wailsjs/go/main/App";
 import type {
   AddVideoResult,
@@ -144,6 +151,7 @@ import type {
   VolumeChange,
   TrashSnapshot,
   JavCodeCheck,
+  Playlist,
   Highlight,
   HighlightItem,
   HighlightPreview,
@@ -386,6 +394,23 @@ export const clearVideoLikes = (id: number): Promise<Video> => ClearVideoLikes(i
 /** 加入或移出稍后再看；加入时间由后端记录并决定队列顺序。 */
 export const setVideoWatchLater = (id: number, watchLater: boolean): Promise<Video> =>
   SetVideoWatchLater(id, watchLater);
+
+// ---- Playlists (片单) ----
+
+export const listPlaylists = (): Promise<Playlist[]> => ListPlaylists();
+export const playlistVideos = (playlistId: number): Promise<Video[]> =>
+  ListPlaylistVideos(playlistId);
+export const playlistsForVideo = (videoId: number): Promise<number[]> =>
+  PlaylistsForVideo(videoId);
+export const createPlaylist = (name: string): Promise<Playlist> => CreatePlaylist(name);
+export const renamePlaylist = (id: number, name: string): Promise<Playlist> =>
+  RenamePlaylistBinding(id, name);
+export const deletePlaylist = (id: number): Promise<void> => DeletePlaylist(id);
+export const setPlaylistMembership = (
+  playlistId: number,
+  videoIds: number[],
+  member: boolean,
+): Promise<void> => SetPlaylistMembership(playlistId, videoIds, member);
 
 export const openVideo = (id: number): Promise<void> => OpenVideo(id);
 

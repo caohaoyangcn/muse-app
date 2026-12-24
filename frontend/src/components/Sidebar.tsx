@@ -10,8 +10,8 @@ interface SidebarProps {
   filter: ViewFilter;
   /** Videos currently in the library, shown next to 全部收藏. */
   totalCount: number;
-  /** Videos explicitly queued in 稍后再看. */
-  watchLaterCount: number;
+  /** Playlists including the pinned 稍后再看, shown next to 片单. */
+  playlistCount: number;
   /** Distinct actors, shown next to 演员. */
   actorCount: number;
   /** One honest line about the collection's state, pinned to the bottom. */
@@ -144,7 +144,7 @@ export default function Sidebar({
   collapsed = false,
   filter,
   totalCount,
-  watchLaterCount,
+  playlistCount,
   actorCount,
   footNote,
   onSelect,
@@ -168,12 +168,12 @@ export default function Sidebar({
         />
         <NavRow
           collapsed={collapsed}
-          icon="clock"
-          label="稍后再看"
-          active={filter.kind === "watchLater"}
-          count={String(watchLaterCount)}
-          onClick={() => onSelect({ kind: "watchLater" })}
-          title="按加入时间倒序查看稍后再看的影片"
+          icon="list"
+          label="片单"
+          active={filter.kind === "playlists" || filter.kind === "watchLater"}
+          count={String(playlistCount)}
+          onClick={() => onSelect({ kind: "playlists" })}
+          title="片单：稍后再看是置顶片单，可新建自定义片单"
         />
         <NavRow
           collapsed={collapsed}

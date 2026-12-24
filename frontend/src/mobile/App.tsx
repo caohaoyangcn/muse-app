@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Video } from "../types";
 import { useLiveQuery } from "../hooks/useLiveQuery";
 import { NO_FILTERS, type LibraryFilters } from "../utils/libraryFilter";
-import { watchLaterVideos } from "../utils/watchLater";
+import { membershipToastKind } from "../utils/playlists";
 import ErrorBoundary from "../ui/error-boundary";
 import { Drawer, DrawerHeader, DrawerRow, DrawerSection } from "../ui/drawer";
 import { IconButton } from "../ui/astryx";
@@ -18,12 +18,16 @@ import { EditInfoSheet } from "./components/EditInfoSheet";
 import { ExternalPlayerSheet } from "./components/ExternalPlayerSheet";
 import { HighlightsGalleryView } from "./components/HighlightsGalleryView";
 import { LibraryView } from "./components/LibraryView";
+import { PlaylistDetailView } from "./components/PlaylistDetailView";
+import { PlaylistPickerSheet } from "./components/PlaylistSheets";
+import { PlaylistsView } from "./components/PlaylistsView";
 import { TaskCenterView } from "./components/TaskCenterView";
 import { TrashView } from "./components/TrashView";
 import { ConfirmSheet } from "../ui/sheet";
 import { ToastStack, type ToastItem } from "../ui/toast";
 import { type VideoMenuActions } from "./videoMenu";
 import { VideoDetailView } from "./components/VideoDetailView";
+import { usePlaylistIndex } from "../views/playlists/usePlaylists";
 import {
   copyText,
   externalStreamURL,
@@ -71,7 +75,7 @@ const NAV_ITEMS: {
   section: "browse" | "tools";
 }[] = [
   { tab: "library", label: "全部收藏", icon: "star", section: "browse" },
-  { tab: "watchLater", label: "稍后再看", icon: "clock", section: "browse" },
+  { tab: "playlists", label: "片单", icon: "list", section: "browse" },
   { tab: "highlights", label: "精彩时刻", icon: "sparkles", section: "browse" },
   { tab: "actors", label: "演员", icon: "users", section: "browse" },
   { tab: "scrape", label: "任务", icon: "list-checks", section: "tools" },
@@ -124,15 +128,14 @@ export default function App() {
     enabled: drawerOpen,
   });
   const drawerTotal = drawerQuery.data?.length;
-  const drawerWatchLater = drawerQuery.data
-    ? watchLaterVideos(drawerQuery.data).length
-    : undefined;
+  const playlistIndex = usePlaylistIndex();
 
   const [playerVideo, setPlayerVideo] = useState<Video | null>(null);
   const [playerNotice, setPlayerNotice] = useState<string | undefined>();
   const [preferredPlayer, setPreferredPlayer] = useState<ExternalPlayerID | null>(() => loadPreferredPlayer());
   const [menuVideo, setMenuVideo] = useState<Video | null>(null);
   const [editVideo, setEditVideo] = useState<Video | null>(null);
+  const [pickerVideo, setPickerVideo] = useState<Video | null>(null);
   const [removeTarget, setRemoveTarget] = useState<Video | null>(null);
   const [busy, setBusy] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -157,14 +160,14 @@ export default function App() {
     return () => clearTimeout(t);
   }, [search]);
 
-  const activeTab: Tab = route.kind === "tab" ? route.tab : "library";
+  const activeTab: Tab =
+    route.kind === "tab" ? route.tab : route.kind === "playlist" ? "playlists" : "library";
   // The header box searches the library, so it only makes sense while the
   // library list is on screen. The actor views carry their own keyword box, and
   // leaving the library search visible there would present a second, inert
   // field right above it.
   const showSearch =
-    route.kind === "tab" &&
-    (route.tab === "library" || route.tab === "watchLater" || route.tab === "highlights");
+    route.kind === "tab" && (route.tab === "library" || route.tab === "highlights");
 
   /** Writes a route to the address bar and the UI in one step. */
   const navigate = useCallback((next: Route, options?: { replace?: boolean }) => {
@@ -265,6 +268,7 @@ export default function App() {
       setRoute(parseRoute(window.location.pathname, window.location.search));
       setMenuVideo(null);
       setEditVideo(null);
+      setPickerVideo(null);
       setRemoveTarget(null);
       setPlayerVideo(null);
       setPlayerNotice(undefined);
@@ -295,6 +299,7 @@ export default function App() {
     playerVideo !== null ||
     editVideo !== null ||
     menuVideo !== null ||
+    pickerVideo !== null ||
     removeTarget !== null ||
     drawerOpen ||
     filterOpen ||
@@ -492,7 +497,12 @@ export default function App() {
       const next = !(video.watchLaterAt > 0);
       try {
         await client.setVideoWatchLater(video.id, next);
-        toast(next ? "已加入稍后再看" : "已移出稍后再看");
+        toast(
+          next
+            ? "已加入稍后再看（置顶片单）"
+            : "已移出稍后再看，影片仍保留在收藏库",
+          next ? "success" : "info",
+        );
         invalidate();
       } catch (e) {
         toast(e instanceof ApiError ? e.message : "更新稍后再看失败", "error");
@@ -521,6 +531,10 @@ export default function App() {
     onToggleWatchLater: (video) => {
       setMenuVideo(null);
       void toggleWatchLater(video);
+    },
+    onAddToPlaylist: (video) => {
+      setMenuVideo(null);
+      setPickerVideo(video);
     },
     onLike: (video) => {
       setMenuVideo(null);
@@ -553,6 +567,7 @@ export default function App() {
       setFilterOpen(false);
       setHighlightFilterOpen(false);
       setTaskFilterOpen(false);
+      setPickerVideo(null);
       setKeyword("");
       setSearch("");
       navigate({ kind: "tab", tab: next });
@@ -565,11 +580,13 @@ export default function App() {
   const contentKey =
     route.kind === "detail"
       ? `detail:${route.videoId}`
-      : route.kind === "actor"
-        ? `actor:${route.name}`
-        : route.kind === "task"
-          ? `task:${route.taskId}`
-          : `tab:${activeTab}`;
+      : route.kind === "playlist"
+        ? `playlist:${route.playlistId}:${playlistIndex.playlists.length}`
+        : route.kind === "actor"
+          ? `actor:${route.name}`
+          : route.kind === "task"
+            ? `task:${route.taskId}`
+            : `tab:${activeTab}`;
 
   return (
     <div className="flex h-[100dvh] flex-col pb-[var(--safe-bottom)] pt-[var(--safe-top)]">
@@ -593,13 +610,7 @@ export default function App() {
               aria-label="搜索"
               hasClear
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={
-                activeTab === "highlights"
-                  ? "搜索精彩时刻"
-                  : activeTab === "watchLater"
-                    ? "搜索稍后再看"
-                    : "搜索"
-              }
+              placeholder={activeTab === "highlights" ? "搜索精彩时刻" : "搜索"}
               type="search"
               value={search}
             />
@@ -613,6 +624,7 @@ export default function App() {
       {route.kind === "detail" ? (
         <VideoDetailView
           key={route.videoId}
+          onAddToPlaylist={setPickerVideo}
           onBack={() => goBack({ kind: "tab", tab: "library" })}
           onChoosePlayer={(v) => {
             setPlayerNotice(undefined);
@@ -624,6 +636,19 @@ export default function App() {
           onToggleWatchLater={toggleWatchLater}
           onSelectActor={openActor}
           videoId={route.videoId}
+        />
+      ) : route.kind === "playlist" ? (
+        <PlaylistDetailView
+          indexError={playlistIndex.error}
+          indexLoading={playlistIndex.loading}
+          key={route.playlistId}
+          onAddToPlaylist={setPickerVideo}
+          onBack={() => goBack({ kind: "tab", tab: "playlists" })}
+          onGoLibrary={() => selectTab("library")}
+          onNotify={(message, tone) => toast(message, tone)}
+          onOpenVideo={openVideo}
+          playlistId={route.playlistId}
+          playlists={playlistIndex.playlists}
         />
       ) : route.kind === "actor" ? (
         <ActorFilmsView
@@ -648,7 +673,7 @@ export default function App() {
           onOpenVideo={openVideo}
           selectedTaskId={route.taskId}
         />
-      ) : activeTab === "library" || activeTab === "watchLater" ? (
+      ) : activeTab === "library" ? (
         <LibraryView
           filterOpen={filterOpen}
           filters={filters}
@@ -660,7 +685,15 @@ export default function App() {
           onOpenLibrary={() => selectTab("library")}
           onOpenVideo={openVideo}
           openMenuId={menuVideo?.id ?? null}
-          scope={activeTab === "watchLater" ? "watchLater" : "all"}
+        />
+      ) : activeTab === "playlists" ? (
+        <PlaylistsView
+          error={playlistIndex.error}
+          loading={playlistIndex.loading}
+          onNotify={(message, tone) => toast(message, tone)}
+          onOpenPlaylist={(playlistId) => navigate({ kind: "playlist", playlistId })}
+          playlists={playlistIndex.playlists}
+          reload={playlistIndex.reload}
         />
       ) : activeTab === "highlights" ? (
         <HighlightsGalleryView
@@ -731,8 +764,8 @@ export default function App() {
               hint={
                 item.tab === "library"
                   ? drawerTotal
-                  : item.tab === "watchLater"
-                    ? drawerWatchLater
+                  : item.tab === "playlists"
+                    ? playlistIndex.playlists.length
                     : undefined
               }
               icon={<Icon name={item.icon} />}
@@ -754,7 +787,7 @@ export default function App() {
         </nav>
 
         <div className="border-t border-[var(--border)] px-4 py-3 text-[11px] leading-relaxed text-[var(--muted)]">
-          刮削与添加收藏在桌面端完成；标签筛选两端都可以用。
+          片单与稍后再看已合并；添加收藏与刮削仍在桌面端完成。
         </div>
       </Drawer>
 
@@ -792,6 +825,18 @@ export default function App() {
         open={removeTarget !== null}
         title={`移入回收站「${removeTarget ? videoName(removeTarget) : ""}」？`}
       />
+
+      {pickerVideo ? (
+        <PlaylistPickerSheet
+          onClose={() => setPickerVideo(null)}
+          onDone={(message) => {
+            setPickerVideo(null);
+            toast(message, membershipToastKind(message));
+          }}
+          playlists={playlistIndex.playlists}
+          video={pickerVideo}
+        />
+      ) : null}
 
       {playerVideo ? (
         <ExternalPlayerSheet

@@ -87,6 +87,7 @@ export function VideoDetailView({
   onSelectActor,
   onOpenVideo,
   onEdit,
+  onAddToPlaylist,
 }: {
   videoId: number;
   onBack: () => void;
@@ -97,6 +98,7 @@ export function VideoDetailView({
   /** Open a 类似影片 recommendation: the shell pushes that detail screen. */
   onOpenVideo: (v: Video) => void;
   onEdit: (v: Video) => void;
+  onAddToPlaylist: (v: Video) => void;
 }) {
   const [lightbox, setLightbox] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -265,6 +267,13 @@ export function VideoDetailView({
               variant="ghost"
             >
               播放器选项
+            </Button>
+            <Button
+              className="mt-2 w-full border-[rgba(124,92,255,0.45)] bg-[rgba(124,92,255,0.12)] text-[var(--accent-text)]"
+              icon={<Icon className="size-4" name="list" />}
+              onClick={() => onAddToPlaylist(v)}
+            >
+              加入片单…
             </Button>
 
             {/* 备注是纯文本：它是用户写下的一句话，不是可编辑的表单，不该有输入框的方框。 */}

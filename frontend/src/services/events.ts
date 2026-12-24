@@ -22,6 +22,7 @@ const EVENTS = [
   "video:missing:swept", // missing favorites were reconciled against an attached volume
   "video:filescan:done", // a 文件检测 pass finished: records may have been revived or cleaned up
   "video:liked",
+  "playlist:updated", // a playlist or its membership changed (includes 稍后再看)
   "video:watch-later", // a favorite joined or left 稍后再看
   "video:opened", // a favorite was played: the 最近播放 sort/view is now stale
   "video:removed", // a favorite was permanently deleted

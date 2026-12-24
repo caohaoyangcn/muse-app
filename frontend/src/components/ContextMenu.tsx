@@ -8,7 +8,7 @@ import { MenuSurface } from "../ui/menu";
 export type MenuAction =
   | "open"
   | "details"
-  | "watchLater"
+  | "playlist"
   | "openFolder"
   | "copyCode"
   | "copyPath"
@@ -32,7 +32,7 @@ const ITEMS: {
 }[] = [
   { action: "open", label: "打开", icon: "play" },
   { action: "details", label: "查看详情…", icon: "star" },
-  { action: "watchLater", label: "稍后再看", icon: "clock" },
+  { action: "playlist", label: "加入片单…", icon: "list" },
   { action: "openFolder", label: "打开所在文件夹", icon: "folder", dividerBefore: true },
   { action: "copyCode", label: "复制番号", icon: "hash" },
   { action: "copyPath", label: "复制路径", icon: "link" },
@@ -43,7 +43,8 @@ const ITEMS: {
 /**
  * Right-click menu for a library card (画布 `收藏库 · 卡片右键菜单`).
  *
- * 顺序按画布：打开 / 查看详情… / 稍后再看 / ─ / 打开所在文件夹 / 复制番号 / 复制路径 / 编辑信息… / ─ / 移入回收站。
+ * 顺序按片单交互稿：打开 / 查看详情… / 加入片单… / ─ / 打开所在文件夹 / 复制番号 / 复制路径 / 编辑信息… / ─ / 移入回收站。
+ * 稍后再看已并入片单选择器，这里不再单独放一行。
  * 「移入回收站」与其它项之间有一条分隔线——它不可逆（源文件虽不动，记录要恢复回来得进回收站），
  * 与上一行只有 1px 的间距不够，误点的代价太大。
  *
@@ -67,14 +68,10 @@ export default function ContextMenu({
         <Fragment key={item.action}>
           {item.danger || item.dividerBefore ? <DropdownMenuDivider /> : null}
           <DropdownMenuItem
-            className={item.action === "watchLater" ? "text-[var(--accent-text)]" : undefined}
+            className={item.action === "playlist" ? "text-[var(--accent-text)]" : undefined}
             icon={<Icon className="size-3.5" name={item.icon} />}
             label={
-              item.action === "watchLater"
-                ? video.watchLaterAt > 0
-                  ? "移出稍后再看"
-                  : "加入稍后再看"
-                : item.action === "openFolder" && remote
+              item.action === "openFolder" && remote
                 ? "在 OpenList 中打开"
                 : item.action === "copyPath" && remote
                   ? "复制网盘路径"

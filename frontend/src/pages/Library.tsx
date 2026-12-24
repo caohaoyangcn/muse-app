@@ -11,6 +11,8 @@ import ContextMenu, { type MenuAction } from "../components/ContextMenu";
 import DropOverlay from "../components/DropOverlay";
 import DuplicateView from "../components/DuplicateView";
 import EditVideoDialog from "../components/EditVideoDialog";
+import PlaylistsView from "../components/PlaylistsView";
+import { AddToPlaylistDialog } from "../components/PlaylistDialogs";
 import { EmptyState, Spinner } from "../ui/astryx";
 import ErrorBoundary from "../ui/error-boundary";
 import FilterDialog from "../components/FilterDialog";
@@ -75,6 +77,8 @@ import { planActorTabGroups, toggleCollapsedActorGroup } from "../utils/tabGroup
 import { videoDisplayName } from "../utils/videoName";
 import { FilterChips } from "../views/library/FilterChips";
 import { useRandomPick } from "../views/random/useRandomPick";
+import { usePlaylistIndex } from "../views/playlists/usePlaylists";
+import { membershipToastKind } from "../utils/playlists";
 import {
   readSortDir,
   readSortKey,
@@ -142,6 +146,8 @@ export default function Library({
   const [removeTarget, setRemoveTarget] = useState<Video | null>(null);
   const [missingOpen, setMissingOpen] = useState<Video | null>(null);
   const [editVideo, setEditVideo] = useState<Video | null>(null);
+  const [pickerVideo, setPickerVideo] = useState<Video | null>(null);
+  const [activePlaylistId, setActivePlaylistId] = useState<number>(0);
   const [detailTabs, setDetailTabs] = useState<Video[]>([]);
   // Actors whose groups were triggered, in first-open order, plus the session's
   // collapsed groups. Groups are derived from these and the open detail tabs.
@@ -268,10 +274,14 @@ export default function Library({
     return search ? await client.searchVideos(search) : await client.listVideos();
   }, []);
 
+  const playlistIndex = usePlaylistIndex();
+  const playlists = playlistIndex.playlists;
+
   const panelView =
     filter.kind === "highlights" ||
     filter.kind === "tasks" ||
     filter.kind === "actors" ||
+    filter.kind === "playlists" ||
     filter.kind === "duplicates" ||
     filter.kind === "trash";
 
@@ -668,6 +678,14 @@ export default function Library({
 
   const selectFilter = useCallback((next: ViewFilter) => {
     selectTab("library");
+    setExpandedCollection(null);
+    setMenu(null);
+    // 稍后再看并入片单后不再有独立视图；旧入口一律落到置顶片单。
+    if (next.kind === "watchLater") {
+      setActivePlaylistId(0);
+      setFilter({ kind: "playlists" });
+      return;
+    }
     setFilter(next);
   }, [selectTab]);
 
@@ -1203,7 +1221,7 @@ export default function Library({
       // card navigation and Ctrl+A must not act on the stale grid list behind
       // them.
       const panelView = filter.kind === "highlights" || filter.kind === "tasks" ||
-        filter.kind === "actors" ||
+        filter.kind === "actors" || filter.kind === "playlists" ||
         filter.kind === "duplicates" || filter.kind === "trash";
       if (
         activeTab !== "library" || panelView || menu || filterOpen ||
@@ -1376,7 +1394,9 @@ export default function Library({
         await client.setVideoWatchLater(video.id, next);
         pushNotice({
           kind: next ? "success" : "info",
-          message: next ? "已加入稍后再看" : "已移出稍后再看",
+          message: next
+            ? "已加入稍后再看（置顶片单）"
+            : "已移出稍后再看，影片仍保留在收藏库",
         });
         invalidate();
       } catch (e) {
@@ -1402,8 +1422,8 @@ export default function Library({
       case "details":
         openDetail(video);
         break;
-      case "watchLater":
-        void setWatchLater(video);
+      case "playlist":
+        setPickerVideo(video);
         break;
       case "openFolder":
         if (video.sourceId > 0) {
@@ -1591,7 +1611,9 @@ export default function Library({
       ? `actor:${activeActorName}`
       : activeTab !== "library"
         ? `video:${activeTab}`
-        : `filter:${filter.kind}`;
+        : filter.kind === "playlists"
+          ? `filter:playlists:${activePlaylistId}`
+          : `filter:${filter.kind}`;
 
   // Visual strip entries: the library home, each actor group, and finally films
   // outside every actor group. Actor pages are opened from their group head
@@ -1673,12 +1695,12 @@ export default function Library({
       <div className={cn("flex min-h-0 flex-1", verticalTabs && "workspace-vertical")}>
         <Sidebar
           actorCount={libraryTotals.actors}
-          collapsed={verticalTabs}
+          collapsed={verticalTabs || filter.kind === "playlists"}
           filter={filter}
           footNote={sideFootNote}
           onSelect={selectFilter}
+          playlistCount={playlists.length}
           totalCount={libraryTotals.total}
-          watchLaterCount={libraryTotals.watchLater}
         />
 
         {verticalTabs ? (
@@ -1708,6 +1730,7 @@ export default function Library({
           {activeActorName != null ? (
             <ActorFilmsView
               name={activeActorName}
+              onAddToPlaylist={(video) => setPickerVideo(video)}
               onBack={() => selectFilter({ kind: "actors" })}
               onOpen={openDetail}
               onPlay={handleOpen}
@@ -1727,9 +1750,29 @@ export default function Library({
                 onOpen={openDetail}
                 onPlay={() => void handleOpen(activeVideoTab)}
                 onToggleWatchLater={() => void setWatchLater(activeVideoTab)}
+                onAddToPlaylist={(video) => setPickerVideo(video)}
                 onAction={(action) => handleDetailAction(action, activeVideoTab)}
               />
             ) : null
+          ) : filter.kind === "playlists" ? (
+            <PlaylistsView
+              activeId={activePlaylistId}
+              error={playlistIndex.error}
+              loading={playlistIndex.loading}
+              onActiveChange={setActivePlaylistId}
+              onContextMenu={(e, v) => {
+                e.preventDefault();
+                setMenu({ x: e.clientX, y: e.clientY, video: v });
+              }}
+              onGoLibrary={() => selectFilter({ kind: "all" })}
+              onNotify={pushNotice}
+              onOpenDetail={openDetail}
+              onPickVideo={(video) => setPickerVideo(video)}
+              onPlay={handleOpen}
+              onToggleWatchLater={(video) => void setWatchLater(video)}
+              playlists={playlists}
+              reload={playlistIndex.reload}
+            />
           ) : filter.kind === "highlights" ? (
             <HighlightsGalleryView
               filters={highlightFilters}
@@ -1898,6 +1941,7 @@ export default function Library({
         <CollectionPanel
           anchor={expandedCollection.anchor}
           item={expandedItem}
+          onAddToPlaylist={(video) => setPickerVideo(video)}
           onClose={closeCollection}
           onContextMenu={(e, v) => {
             e.preventDefault();
@@ -1907,6 +1951,18 @@ export default function Library({
           onPlay={handleOpen}
           onToggleWatchLater={handleToggleWatchLater}
           scrim={expandedCollection.scrim}
+        />
+      ) : null}
+
+      {pickerVideo ? (
+        <AddToPlaylistDialog
+          onClose={() => setPickerVideo(null)}
+          onDone={(message) => {
+            setPickerVideo(null);
+            pushNotice({ kind: membershipToastKind(message), message });
+          }}
+          playlists={playlists}
+          video={pickerVideo}
         />
       ) : null}
 

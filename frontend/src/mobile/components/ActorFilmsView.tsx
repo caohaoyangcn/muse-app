@@ -137,6 +137,8 @@ export function ActorFilmsView({
 
       <CollectionSheet
         item={liveCollection}
+        mode="library"
+        onAddToPlaylist={actions.onAddToPlaylist}
         onClose={() => setOpenCollection(null)}
         onOpen={onOpenVideo}
         onToggleWatchLater={(id) => {

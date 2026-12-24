@@ -118,6 +118,7 @@ export default function VideoDetailPanel({
   onOpen,
   onPlay,
   onToggleWatchLater,
+  onAddToPlaylist,
   onAction,
 }: {
   video: Video;
@@ -131,6 +132,8 @@ export default function VideoDetailPanel({
   onPlay?: () => void;
   /** Add or remove this video from the explicit 稍后再看 queue. */
   onToggleWatchLater: (id: number) => void;
+  /** Open the multi-select 加入片单… picker for this video. */
+  onAddToPlaylist?: (video: Video) => void;
   /** 标题行 `⋯` 菜单的动作交给壳执行（弹窗/回收站/剪贴板都在那边）。 */
   onAction?: (action: DetailAction) => void;
 }) {
@@ -397,6 +400,15 @@ export default function VideoDetailPanel({
             >
               {video.watchLaterAt > 0 ? "已加入稍后再看" : "稍后再看"}
             </Button>
+            {onAddToPlaylist ? (
+              <Button
+                icon={<Icon className="size-4" name="list" />}
+                onClick={() => onAddToPlaylist(video)}
+                title="加入一个或多个片单"
+              >
+                加入片单…
+              </Button>
+            ) : null}
             <Button
               disabled={scraping || saving || mode === "skip"}
               onClick={() => void scrape()}

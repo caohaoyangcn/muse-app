@@ -9,6 +9,13 @@
       "model": null
     },
     {
+      "id": "playlists",
+      "title": "片单",
+      "desktop": "src/components/PlaylistsView.tsx",
+      "mobile": "src/mobile/components/PlaylistsView.tsx",
+      "model": "src/views/playlists/usePlaylists.ts"
+    },
+    {
       "id": "highlights",
       "title": "精彩时刻",
       "desktop": "src/components/HighlightsGalleryView.tsx",

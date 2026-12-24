@@ -33,6 +33,7 @@ export default function ActorFilmsView({
   onOpen,
   onPlay,
   onContextMenu,
+  onAddToPlaylist,
   onNotify,
 }: {
   name: string;
@@ -41,6 +42,7 @@ export default function ActorFilmsView({
   onOpen: (video: Video) => void;
   onPlay: (video: Video) => void;
   onContextMenu: (e: React.MouseEvent, video: Video) => void;
+  onAddToPlaylist?: (video: Video) => void;
   onNotify: (message: string, kind: "success" | "error") => void;
 }) {
   const { videos, visible: visibleVideos, profile, keyword, setKeyword, filtering, loading, error } =
@@ -231,6 +233,7 @@ export default function ActorFilmsView({
         <CollectionPanel
           anchor={expanded.anchor}
           item={expandedItem}
+          onAddToPlaylist={onAddToPlaylist}
           onClose={closeCollection}
           onContextMenu={onContextMenu}
           onOpen={onOpen}

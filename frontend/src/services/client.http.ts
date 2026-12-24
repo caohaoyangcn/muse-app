@@ -40,6 +40,15 @@ export const httpClient: MuseClient = {
   listTrash: () => http.listTrash(),
   listArchived: () => http.listArchived(),
 
+  listPlaylists: () => http.listPlaylists(),
+  playlistVideos: (id) => http.playlistVideos(id),
+  playlistsForVideo: (videoId) => http.playlistsForVideo(videoId),
+  createPlaylist: (name) => http.createPlaylist(name),
+  renamePlaylist: (id, name) => http.renamePlaylist(id, name),
+  deletePlaylist: (id) => http.deletePlaylist(id),
+  setPlaylistMembership: (playlistId, videoIds, member) =>
+    http.setPlaylistMembership(playlistId, videoIds, member),
+
   updateVideoInfo: (id, title, notes) => http.updateVideoInfo(id, title, notes),
   likeVideo: (id) => http.likeVideo(id),
   clearVideoLikes: (id) => http.clearVideoLikes(id),

@@ -24,6 +24,7 @@ import type {
   JavDuplicateGroup,
   JavTask,
   JavTaskOverview,
+  Playlist,
   SimilarVideo,
   TaskCenterDetail,
   TaskCenterPage,
@@ -75,6 +76,19 @@ export interface MuseClient {
   // ---- trash and archive ----
   listTrash(): Promise<TrashSnapshot>;
   listArchived(): Promise<Video[]>;
+
+  // ---- playlists ----
+  /** 置顶的稍后再看（id 0）排第一，其后是自定义片单。 */
+  listPlaylists(): Promise<Playlist[]>;
+  /** 片单内仍有效的影片，最新加入在前；id 0 是稍后再看。 */
+  playlistVideos(playlistId: number): Promise<Video[]>;
+  /** 一部影片当前所属的片单 id（含 0 稍后再看）。 */
+  playlistsForVideo(videoId: number): Promise<number[]>;
+  createPlaylist(name: string): Promise<Playlist>;
+  renamePlaylist(id: number, name: string): Promise<Playlist>;
+  deletePlaylist(id: number): Promise<void>;
+  /** 把一组影片加入 / 移出一个片单；id 0 即稍后再看。 */
+  setPlaylistMembership(playlistId: number, videoIds: number[], member: boolean): Promise<void>;
 
   // ---- writes ----
   updateVideoInfo(id: number, title: string, notes: string): Promise<Video>;
@@ -143,6 +157,15 @@ export const client: MuseClient = {
 
   listTrash: () => bound().listTrash(),
   listArchived: () => bound().listArchived(),
+
+  listPlaylists: () => bound().listPlaylists(),
+  playlistVideos: (playlistId) => bound().playlistVideos(playlistId),
+  playlistsForVideo: (videoId) => bound().playlistsForVideo(videoId),
+  createPlaylist: (name) => bound().createPlaylist(name),
+  renamePlaylist: (id, name) => bound().renamePlaylist(id, name),
+  deletePlaylist: (id) => bound().deletePlaylist(id),
+  setPlaylistMembership: (playlistId, videoIds, member) =>
+    bound().setPlaylistMembership(playlistId, videoIds, member),
 
   updateVideoInfo: (id, title, notes) => bound().updateVideoInfo(id, title, notes),
   likeVideo: (id) => bound().likeVideo(id),

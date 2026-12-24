@@ -20,6 +20,7 @@ import type {
   JavDuplicateGroup,
   JavTask,
   JavTaskOverview,
+  Playlist,
   SimilarVideo,
   TaskCenterDetail,
   TaskCenterPage,
@@ -305,6 +306,43 @@ export function clearVideoLikes(id: number): Promise<Video> {
 
 export function setVideoWatchLater(id: number, watchLater: boolean): Promise<Video> {
   return jsonRequest<Video>(`${API}/videos/${id}/watch-later`, "PUT", { watchLater });
+}
+
+// ---------- playlists (片单) ----------
+
+export function listPlaylists(): Promise<Playlist[]> {
+  return request<Playlist[]>(`${API}/playlists`);
+}
+
+export function playlistVideos(playlistId: number): Promise<Video[]> {
+  return request<Video[]>(`${API}/playlists/${playlistId}/videos`);
+}
+
+export function playlistsForVideo(videoId: number): Promise<number[]> {
+  return request<number[]>(`${API}/videos/${videoId}/playlists`);
+}
+
+export function createPlaylist(name: string): Promise<Playlist> {
+  return jsonRequest<Playlist>(`${API}/playlists`, "POST", { name });
+}
+
+export function renamePlaylist(id: number, name: string): Promise<Playlist> {
+  return jsonRequest<Playlist>(`${API}/playlists/${id}`, "PUT", { name });
+}
+
+export function deletePlaylist(id: number): Promise<void> {
+  return request<void>(`${API}/playlists/${id}`, { method: "DELETE" });
+}
+
+export function setPlaylistMembership(
+  playlistId: number,
+  videoIds: number[],
+  member: boolean,
+): Promise<void> {
+  return jsonRequest<void>(`${API}/playlists/${playlistId}/membership`, "PUT", {
+    videoIds,
+    member,
+  });
 }
 
 /**

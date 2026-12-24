@@ -8,6 +8,7 @@ import type { MuseClient } from "../../services/client";
 import { invalidate } from "../../services/live";
 import { taskCanRetry } from "../../utils/taskCenter";
 import type {
+  Playlist,
   TaskCenterPage,
   TaskQuery,
   TaskRecord,
@@ -34,6 +35,38 @@ let taskItems = TASK_CENTER_PAGE.items.map((item) => ({
   ...item,
   task: { ...item.task, progress: { ...item.task.progress } },
 }));
+
+type MockPlaylist = {
+  id: number;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  members: { videoId: number; addedAt: number }[];
+};
+
+let playlistClock = 0;
+let mockPlaylists: MockPlaylist[] = [
+  { id: 1, name: "周末观影", createdAt: 1, updatedAt: 1, members: [{ videoId: 1, addedAt: 2 }, { videoId: 4, addedAt: 1 }] },
+  { id: 2, name: "稍后细看", createdAt: 1, updatedAt: 1, members: [{ videoId: 2, addedAt: 1 }] },
+  { id: 3, name: "多段作品合集", createdAt: 1, updatedAt: 1, members: [{ videoId: 5, addedAt: 1 }, { videoId: 6, addedAt: 2 }] },
+];
+let nextPlaylistId = 4;
+const activeVideo = (id: number) => videos.find((video) => video.id === id && video.deletedAt === 0);
+const playlistView = (playlist: MockPlaylist): Playlist => ({
+  id: playlist.id,
+  name: playlist.name,
+  builtIn: false,
+  count: playlist.members.filter((member) => activeVideo(member.videoId)).length,
+  createdAt: playlist.createdAt,
+  updatedAt: playlist.updatedAt,
+});
+const playlistFail = (message: string): Promise<never> => Promise.reject(new Error(message));
+
+videos = videos.map((video) =>
+  [1, 2, 3].includes(video.id)
+    ? { ...video, watchLaterAt: Date.now() - video.id * 60_000 }
+    : video,
+);
 
 function taskDisplayStatus(task: TaskRecord): string {
   if (task.state === "finished") return task.outcome || "finished";
@@ -214,6 +247,118 @@ export const mockClient: MuseClient = {
       videos: TRASH_SNAPSHOT.videos,
     } as unknown as TrashSnapshot),
   listArchived: () => Promise.resolve([]),
+
+  listPlaylists: () =>
+    Promise.resolve([
+      {
+        id: 0,
+        name: "稍后再看",
+        builtIn: true,
+        count: videos.filter((video) => video.deletedAt === 0 && video.watchLaterAt > 0).length,
+        createdAt: 0,
+        updatedAt: 0,
+      },
+      ...mockPlaylists.map(playlistView),
+    ]),
+  playlistVideos: (playlistId) => {
+    if (playlistId === 0) {
+      return Promise.resolve(
+        videos
+          .filter((video) => video.deletedAt === 0 && video.watchLaterAt > 0)
+          .sort((a, b) => b.watchLaterAt - a.watchLaterAt || b.id - a.id),
+      );
+    }
+    const playlist = mockPlaylists.find((item) => item.id === playlistId);
+    if (!playlist) return playlistFail("playlist not found");
+    return Promise.resolve(
+      [...playlist.members]
+        .sort((a, b) => b.addedAt - a.addedAt || b.videoId - a.videoId)
+        .map((member) => activeVideo(member.videoId))
+        .filter((video): video is Video => video != null),
+    );
+  },
+  playlistsForVideo: (videoId) => {
+    const video = activeVideo(videoId);
+    if (!video) return playlistFail("video not found");
+    return Promise.resolve([
+      ...(video.watchLaterAt > 0 ? [0] : []),
+      ...mockPlaylists
+        .filter((playlist) => playlist.members.some((member) => member.videoId === videoId))
+        .map((playlist) => playlist.id),
+    ]);
+  },
+  createPlaylist: (name) => {
+    const value = name.trim();
+    if (!value) return playlistFail("playlist name is empty");
+    if (Array.from(value).length > 30) return playlistFail("playlist name is too long");
+    const lower = value.toLowerCase();
+    if (
+      lower === "稍后再看" ||
+      mockPlaylists.some((playlist) => playlist.name.toLowerCase() === lower)
+    ) {
+      return playlistFail("playlist name already exists");
+    }
+    const created: MockPlaylist = {
+      id: nextPlaylistId++,
+      name: value,
+      createdAt: ++playlistClock,
+      updatedAt: playlistClock,
+      members: [],
+    };
+    mockPlaylists = [...mockPlaylists, created];
+    return afterWrite(playlistView(created));
+  },
+  renamePlaylist: (id, name) => {
+    const playlist = mockPlaylists.find((item) => item.id === id);
+    if (!playlist) return playlistFail("playlist not found");
+    const value = name.trim();
+    if (!value) return playlistFail("playlist name is empty");
+    if (Array.from(value).length > 30) return playlistFail("playlist name is too long");
+    const lower = value.toLowerCase();
+    if (
+      lower === "稍后再看" ||
+      mockPlaylists.some((item) => item.id !== id && item.name.toLowerCase() === lower)
+    ) {
+      return playlistFail("playlist name already exists");
+    }
+    playlist.name = value;
+    playlist.updatedAt = ++playlistClock;
+    return afterWrite(playlistView(playlist));
+  },
+  deletePlaylist: (id) => {
+    const playlist = mockPlaylists.find((item) => item.id === id);
+    if (!playlist) return playlistFail("playlist not found");
+    mockPlaylists = mockPlaylists.filter((item) => item.id !== id);
+    return afterWrite(undefined);
+  },
+  setPlaylistMembership: (playlistId, videoIds, member) => {
+    if (playlistId === 0) {
+      const now = Date.now();
+      videos = videos.map((video) =>
+        videoIds.includes(video.id) && video.deletedAt === 0
+          ? {
+              ...video,
+              watchLaterAt: member ? video.watchLaterAt || now : 0,
+            }
+          : video,
+      );
+      return afterWrite(undefined);
+    }
+    const playlist = mockPlaylists.find((item) => item.id === playlistId);
+    if (!playlist) return playlistFail("playlist not found");
+    if (member) {
+      for (const videoId of videoIds) {
+        if (!activeVideo(videoId) || playlist.members.some((entry) => entry.videoId === videoId)) {
+          continue;
+        }
+        playlist.members.push({ videoId, addedAt: ++playlistClock });
+      }
+    } else {
+      playlist.members = playlist.members.filter((entry) => !videoIds.includes(entry.videoId));
+    }
+    playlist.updatedAt = ++playlistClock;
+    return afterWrite(undefined);
+  },
 
   updateVideoInfo: (id, title, notes) =>
     afterWrite(patch(id, { title, notes })),
