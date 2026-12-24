@@ -272,6 +272,12 @@ func (s *Service) Submit(submission Submission) error {
 	if jav.LookupKey(submission.Code) != jav.LookupKey(job.Code) {
 		return errors.New("番号与当前任务不一致")
 	}
+	// A stale session cookie can make the extension report auth_required on
+	// every poll. The job is already parked at login_required, so waking the
+	// task again would burn its retry budget without any new work.
+	if submission.Result == ResultAuthRequired && job.Status == JobLoginRequired {
+		return nil
+	}
 	if len(submission.Candidates) > maxCandidates {
 		submission.Candidates = submission.Candidates[:maxCandidates]
 	}

@@ -172,3 +172,33 @@ func TestServiceSurfacesLoginAndBlockedStates(t *testing.T) {
 		}
 	})
 }
+
+func TestRepeatedLoginRequiredResultDoesNotWakeTask(t *testing.T) {
+	svc, _, videoID := newJavDBServiceTest(t)
+	if err := svc.EnsureTask(videoID, "ABP-576", 23); err != nil {
+		t.Fatal(err)
+	}
+	wakes := 0
+	svc.SetTaskWake(func(int64) { wakes++ })
+	if err := svc.Submit(Submission{VideoID: videoID, Code: "ABP-576", Result: ResultAuthRequired}); err != nil {
+		t.Fatal(err)
+	}
+	if wakes != 1 {
+		t.Fatalf("wakes after first result = %d, want 1", wakes)
+	}
+	if result := svc.RunTask(context.Background(), videoID, 23, "ABP-576"); !result.Wait || result.ErrorCode != ErrorLoginRequired {
+		t.Fatalf("login result = %#v, want waiting/login required", result)
+	}
+
+	wakes = 0
+	if err := svc.Submit(Submission{VideoID: videoID, Code: "ABP-576", Result: ResultAuthRequired}); err != nil {
+		t.Fatal(err)
+	}
+	if wakes != 0 {
+		t.Fatalf("wakes after repeated login result = %d, want 0", wakes)
+	}
+	jobs, err := svc.PendingJobs(10)
+	if err != nil || len(jobs) != 1 || jobs[0].Status != JobLoginRequired {
+		t.Fatalf("pending jobs = %#v, err = %v; want login_required job retained", jobs, err)
+	}
+}
