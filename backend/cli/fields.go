@@ -39,6 +39,7 @@ func fieldSpecs() []fieldSpec {
 		{Name: "javdbRating", Group: "javdb", Type: "float", Description: "浏览器扩展收集的 JavDB 评分，0 表示未知", Filters: []string{"--min-rating", "--max-rating", "--rated", "--unrated"}},
 		{Name: "watchLaterAt", Group: "library", Type: "date", Unit: "unix ms", Description: "稍后再看加入时间，0 表示不在队列", Filters: []string{"--watch-later"}},
 		{Name: "playlist", Group: "library", Type: "array<int>", Description: "所属片单 ID（0 为稍后再看）", Filters: []string{"--playlist"}},
+		{Name: "previewStatus", Group: "cache", Type: "enum", Values: []string{"ready", "failed", "none", "any"}, Description: "悬停 / 长按预览缓存状态（由持久化缓存表得出）", Filters: []string{"--preview"}},
 		{Name: "mosaicRestored", Group: "library", Type: "bool", Filters: []string{"--mosaic-restored"}},
 		{Name: "unprobed", Group: "local", Type: "bool", Description: "视频编码为空", Filters: []string{"--unprobed"}},
 		{Name: "actors", Group: "scraped", Type: "array<string>", Filters: []string{"--actor"}},

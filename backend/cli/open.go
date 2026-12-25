@@ -16,6 +16,7 @@ import (
 	"muse-app/backend/javdb"
 	"muse-app/backend/platform"
 	"muse-app/backend/playlist"
+	"muse-app/backend/settings"
 	"muse-app/backend/tasks"
 	"muse-app/backend/video"
 )
@@ -24,6 +25,7 @@ type libraryHandle struct {
 	lib           *api.Library
 	db            *sql.DB
 	jav           *jav.Service
+	settings      *settings.Store
 	dataDir       string
 	dbPath        string
 	schemaVersion int
@@ -99,6 +101,7 @@ func openLibrary(global globalOptions, stderr io.Writer) (*libraryHandle, error)
 		lib:           lib,
 		db:            db,
 		jav:           javSvc,
+		settings:      settings.New(db),
 		dataDir:       dataDir,
 		dbPath:        absoluteDB,
 		schemaVersion: schemaVersion,

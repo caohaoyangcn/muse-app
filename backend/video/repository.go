@@ -176,6 +176,7 @@ type VideoRepository interface {
 	// them. SaveVideoPreview refuses to write for a favorite that no longer
 	// exists and reports whether the row was written.
 	GetVideoPreview(videoID int64) (*VideoPreview, error)
+	ListVideoPreviews() ([]VideoPreview, error)
 	SaveVideoPreview(p *VideoPreview) (bool, error)
 }
 

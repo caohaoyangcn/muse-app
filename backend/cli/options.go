@@ -278,6 +278,8 @@ type filters struct {
 	WatchLater bool
 	Playlist   string
 
+	Preview string
+
 	Studios       stringList
 	Series        stringList
 	Providers     stringList
@@ -307,6 +309,7 @@ func newFilters() *filters {
 	f := &filters{
 		Status:  "any",
 		TitleZh: "any",
+		Preview: "any",
 		Sort:    "created",
 		Order:   "desc",
 		Limit:   50,
@@ -365,6 +368,11 @@ func (f *filters) validate() error {
 	case "any", "present", "none", "failed":
 	default:
 		return usageError("--title-zh 只能是 any、present、none 或 failed")
+	}
+	switch f.Preview {
+	case "any", "ready", "failed", "none":
+	default:
+		return usageError("--preview 只能是 any、ready、failed 或 none")
 	}
 	switch f.Sort {
 	case "created", "opened", "title", "code", "name", "duration", "size", "width", "height", "resolution", "bitrate", "fps", "likes", "release", "studio", "watch-later", "rating":

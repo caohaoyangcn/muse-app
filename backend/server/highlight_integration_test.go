@@ -318,6 +318,10 @@ func (r *stubVideoRepo) GetVideoPreview(videoID int64) (*video.VideoPreview, err
 	return nil, video.ErrNotFound
 }
 
+func (r *stubVideoRepo) ListVideoPreviews() ([]video.VideoPreview, error) {
+	return []video.VideoPreview{}, nil
+}
+
 func (r *stubVideoRepo) SaveVideoPreview(p *video.VideoPreview) (bool, error) {
 	return true, nil
 }

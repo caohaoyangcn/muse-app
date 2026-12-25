@@ -293,6 +293,26 @@ func (s *Service) EnsureVideoPreview(videoID int64) (*PreviewState, error) {
 	return previewPending(), nil
 }
 
+// ListVideoPreviews returns every durable preview cache row, ordered by video
+// id. It reads the cache table only and never starts the worker or queues work.
+func (s *Service) ListVideoPreviews() ([]VideoPreview, error) {
+	return s.repo.ListVideoPreviews()
+}
+
+// VideoPreview returns one favorite's durable preview cache row, or nil when
+// no preview has been cached. Read-only: unlike EnsureVideoPreview it never
+// inspects the source file or queues generation.
+func (s *Service) VideoPreview(videoID int64) (*VideoPreview, error) {
+	row, err := s.repo.GetVideoPreview(videoID)
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return row, nil
+}
+
 func previewPending() *PreviewState {
 	return &PreviewState{Status: PreviewStatusPending}
 }

@@ -59,6 +59,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		runErr = runTasks(global, commandArgs, stdout, stderr)
 	case "task":
 		runErr = runTask(global, commandArgs, stdout, stderr)
+	case "previews":
+		runErr = runPreviews(global, commandArgs, stdout, stderr)
 	case "facets":
 		runErr = runFacets(global, commandArgs, stdout, stderr)
 	case "fields":
@@ -163,6 +165,7 @@ func printRootHelp(w io.Writer) {
   playlists 查看片单（含内置的稍后再看）
   tasks     查看统一任务中心的任务与可重试状态
   task      查看单个任务详情、重试记录与工作项
+  previews  查看悬停预览缓存汇总与后台批量开关
   facets    查看可筛选的元数据取值分布
   fields    查看所有可筛选字段（机器可读契约）
   stats     查看片库统计
@@ -191,6 +194,8 @@ func printRootHelp(w io.Writer) {
   muse-cli show ABW-180 --json
   muse-cli tasks --retryable --json
   muse-cli task 42 --json
+  muse-cli list --preview none --json
+  muse-cli previews --json
   muse-cli facets --json
   muse-cli fields --json
 

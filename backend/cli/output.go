@@ -62,7 +62,7 @@ func printListTable(w io.Writer, rows []videoRow, withMetadata bool) {
 	_ = tw.Flush()
 }
 
-func printShow(w io.Writer, v video.Video, metadata *jav.Detail, playlists []playlistRef, snapshot *javdb.Snapshot) {
+func printShow(w io.Writer, v video.Video, metadata *jav.Detail, playlists []playlistRef, snapshot *javdb.Snapshot, preview *previewRow) {
 	printKV(w, "ID", fmt.Sprintf("%d", v.ID))
 	printKV(w, "Code", emptyDash(displayCode(v)))
 	printKV(w, "Title", emptyDash(displayTitle(v)))
@@ -109,6 +109,7 @@ func printShow(w io.Writer, v video.Video, metadata *jav.Detail, playlists []pla
 	printKV(w, "Mosaic restored", yesNo(v.MosaicRestored))
 	printKV(w, "Watch later", formatTimeMillis(v.WatchLaterAt))
 	printKV(w, "Playlists", formatPlaylistRefs(playlists))
+	printKV(w, "Preview", formatPreview(preview))
 	printKV(w, "Actors", emptyDash(strings.Join(v.Actors, ", ")))
 	printKV(w, "Tags", emptyDash(strings.Join(v.Tags, ", ")))
 	if v.Notes != "" {

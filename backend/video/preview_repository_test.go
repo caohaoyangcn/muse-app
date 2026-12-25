@@ -71,3 +71,36 @@ func TestVideoPreviewRepositoryUpsertAndDelete(t *testing.T) {
 		t.Errorf("preview row after delete err = %v, want ErrNotFound", err)
 	}
 }
+
+func TestVideoPreviewRepositoryList(t *testing.T) {
+	repo := newTestRepo(t)
+	first := sampleVideo(`D:\Videos\preview-a.mp4`)
+	second := sampleVideo(`D:\Videos\preview-b.mp4`)
+	for _, v := range []*Video{first, second} {
+		if err := repo.Create(v); err != nil {
+			t.Fatalf("create video: %v", err)
+		}
+	}
+	rows := []*VideoPreview{
+		{VideoID: second.ID, MediaPath: previewRelativePath(second.ID), Bytes: 200, Status: PreviewStatusReady, UpdatedAt: 20},
+		{VideoID: first.ID, Status: PreviewStatusFailed, Error: "boom", UpdatedAt: 10},
+	}
+	for _, row := range rows {
+		if ok, err := repo.SaveVideoPreview(row); err != nil || !ok {
+			t.Fatalf("save preview = %v, %v; want true", ok, err)
+		}
+	}
+	listed, err := repo.ListVideoPreviews()
+	if err != nil {
+		t.Fatalf("list previews: %v", err)
+	}
+	if len(listed) != 2 {
+		t.Fatalf("listed %d rows, want 2", len(listed))
+	}
+	if listed[0].VideoID != first.ID || listed[0].Status != PreviewStatusFailed || listed[0].Error != "boom" {
+		t.Errorf("first row = %+v, want failed row for video %d", listed[0], first.ID)
+	}
+	if listed[1].VideoID != second.ID || listed[1].Status != PreviewStatusReady || listed[1].Bytes != 200 {
+		t.Errorf("second row = %+v, want ready row for video %d", listed[1], second.ID)
+	}
+}

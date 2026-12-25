@@ -1502,6 +1502,25 @@ func (l *Library) GetPreviewBatchState() (*video.PreviewBatchState, error) {
 	return l.videos.PreviewBatchState(), nil
 }
 
+// ListVideoPreviews returns the durable hover / long-press preview cache rows.
+// It reads the cache table only: no worker is started and no generation is
+// queued, so read-only clients can inspect what is cached.
+func (l *Library) ListVideoPreviews() ([]video.VideoPreview, error) {
+	if l.videos == nil {
+		return nil, fmt.Errorf("视频服务未初始化")
+	}
+	return l.videos.ListVideoPreviews()
+}
+
+// VideoPreviewCache returns one favorite's durable preview cache row, or nil
+// when no preview has been cached yet. Read-only, unlike EnsureVideoPreview.
+func (l *Library) VideoPreviewCache(videoID int64) (*video.VideoPreview, error) {
+	if l.videos == nil {
+		return nil, fmt.Errorf("视频服务未初始化")
+	}
+	return l.videos.VideoPreview(videoID)
+}
+
 // SetPreviewBatchAuto persists and applies the startup preview-batch switch.
 func (l *Library) SetPreviewBatchAuto(enabled bool) (*video.PreviewBatchState, error) {
 	if l.videos == nil {

@@ -460,6 +460,14 @@ func (r *memVideoRepo) GetVideoPreview(videoID int64) (*video.VideoPreview, erro
 	return nil, video.ErrNotFound
 }
 
+func (r *memVideoRepo) ListVideoPreviews() ([]video.VideoPreview, error) {
+	out := make([]video.VideoPreview, 0, len(r.previews))
+	for _, p := range r.previews {
+		out = append(out, p)
+	}
+	return out, nil
+}
+
 func (r *memVideoRepo) SaveVideoPreview(p *video.VideoPreview) (bool, error) {
 	if _, err := r.GetAny(p.VideoID); err != nil {
 		return false, nil

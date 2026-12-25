@@ -30,6 +30,7 @@ type showResponse struct {
 	Metadata  *jav.Detail     `json:"metadata"`
 	Playlists []playlistRef   `json:"playlists"`
 	JavDB     *javdb.Snapshot `json:"javdb"`
+	Preview   *previewRow     `json:"preview"`
 }
 
 type actorListResponse struct {
@@ -146,6 +147,13 @@ func runList(global globalOptions, args []string, stdout, stderr io.Writer) erro
 		}
 		filtered = filterByIDSet(filtered, members)
 	}
+	if f.Preview != "any" {
+		rows, err := handle.lib.ListVideoPreviews()
+		if err != nil {
+			return databaseError("读取预览缓存失败：%v", err)
+		}
+		filtered = filterByPreview(filtered, rows, f.Preview)
+	}
 	sortVideos(filtered, metadata, f.Sort, f.Order)
 	total := len(filtered)
 	page := paginate(filtered, f.Limit, f.Offset)
@@ -213,6 +221,7 @@ func registerListFlags(fs *flag.FlagSet, f *filters) {
 	fs.BoolVar(&f.Unrated, "unrated", false, "只看没有 JavDB 评分的影片")
 	fs.BoolVar(&f.WatchLater, "watch-later", false, "只看稍后再看队列中的影片")
 	fs.StringVar(&f.Playlist, "playlist", "", "只看指定片单中的影片：ID（0 为稍后再看）或名称")
+	fs.StringVar(&f.Preview, "preview", "any", "悬停预览缓存状态：any、ready、failed、none")
 
 	fs.Var(&f.Studios, "studio", "片商，精确匹配，可重复")
 	fs.Var(&f.Series, "series", "系列，精确匹配，可重复")
@@ -287,12 +296,17 @@ flags:
 	if err != nil {
 		return err
 	}
+	previewRowValue, err := previewForVideo(handle.lib, selected.ID)
+	if err != nil {
+		return err
+	}
 	if global.JSON {
 		return writeJSON(stdout, showResponse{
 			Video: selected, Metadata: metadata, Playlists: playlists, JavDB: snapshot,
+			Preview: previewRowValue,
 		})
 	}
-	printShow(stdout, selected, metadata, playlists, snapshot)
+	printShow(stdout, selected, metadata, playlists, snapshot, previewRowValue)
 	return nil
 }
 

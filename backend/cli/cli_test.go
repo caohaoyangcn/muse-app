@@ -16,6 +16,7 @@ import (
 	"muse-app/backend/jav"
 	"muse-app/backend/javdb"
 	"muse-app/backend/playlist"
+	"muse-app/backend/settings"
 	"muse-app/backend/tasks"
 	"muse-app/backend/video"
 )
@@ -278,6 +279,22 @@ func fixture(t *testing.T) (string, map[string]int64) {
 	ids["taskFailedScrape"] = failedScrape.ID
 	ids["taskFailedJavDB"] = failedJavDB.ID
 	ids["taskRetryJavDB"] = retryJavDB.ID
+
+	previewAt := created(2024, time.May, 5)
+	if ok, err := videos.SaveVideoPreview(&video.VideoPreview{
+		VideoID: ids["v1"], MediaPath: "previews/pv-" + strconv.FormatInt(ids["v1"], 10) + ".mp4",
+		Bytes: 12345, Status: video.PreviewStatusReady, UpdatedAt: previewAt,
+	}); err != nil || !ok {
+		t.Fatalf("save ready preview fixture = %v, %v", ok, err)
+	}
+	if ok, err := videos.SaveVideoPreview(&video.VideoPreview{
+		VideoID: ids["v2"], Status: video.PreviewStatusFailed, Error: "ffmpeg failed", UpdatedAt: previewAt,
+	}); err != nil || !ok {
+		t.Fatalf("save failed preview fixture = %v, %v", ok, err)
+	}
+	if err := settings.New(db).SetPreviewBatchAuto(false); err != nil {
+		t.Fatalf("set preview batch setting fixture: %v", err)
+	}
 
 	if err := db.Close(); err != nil {
 		t.Fatalf("close fixture database: %v", err)
@@ -649,6 +666,85 @@ func taskIDs(items []api.TaskCenterItem) []int64 {
 	return out
 }
 
+func TestPreviewCacheCommands(t *testing.T) {
+	dbPath, ids := fixture(t)
+	listTests := []struct {
+		name string
+		args []string
+		want []int64
+	}{
+		{"ready", []string{"--preview", "ready"}, []int64{ids["v1"]}},
+		{"failed", []string{"--preview", "failed"}, []int64{ids["v2"]}},
+		{"none", []string{"--preview", "none"}, []int64{ids["v3"]}},
+		{"any", []string{"--preview", "any"}, []int64{ids["v1"], ids["v2"], ids["v3"]}},
+	}
+	for _, tt := range listTests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, output, stderr := runCLI(t, dbPath, append([]string{"list", "--json"}, tt.args...)...)
+			if code != 0 {
+				t.Fatalf("exit = %d, stderr = %s", code, stderr)
+			}
+			assertIDs(t, listIDs(decodeList(t, output)), tt.want)
+		})
+	}
+	code, _, stderr := runCLI(t, dbPath, "list", "--json", "--preview", "stale")
+	if code != exitUsage {
+		t.Fatalf("invalid preview state exit = %d, stderr = %s; want %d", code, stderr, exitUsage)
+	}
+
+	code, output, stderr := runCLI(t, dbPath, "previews", "--json")
+	if code != 0 {
+		t.Fatalf("previews exit = %d, stderr = %s", code, stderr)
+	}
+	var summary previewsResponse
+	if err := json.Unmarshal([]byte(output), &summary); err != nil {
+		t.Fatalf("decode previews: %v\n%s", err, output)
+	}
+	want := previewsResponse{ActiveVideos: 3, Remote: 0, Ready: 1, Failed: 1, None: 1, BatchAuto: false}
+	if summary != want {
+		t.Fatalf("previews = %#v, want %#v", summary, want)
+	}
+
+	code, output, stderr = runCLI(t, dbPath, "show", strconv.FormatInt(ids["v1"], 10), "--json")
+	if code != 0 {
+		t.Fatalf("show v1 exit = %d, stderr = %s", code, stderr)
+	}
+	var shown showResponse
+	if err := json.Unmarshal([]byte(output), &shown); err != nil {
+		t.Fatalf("decode show v1: %v", err)
+	}
+	if shown.Preview == nil || shown.Preview.Status != video.PreviewStatusReady || shown.Preview.Bytes != 12345 {
+		t.Fatalf("v1 preview = %#v", shown.Preview)
+	}
+	if shown.Preview.MediaPath != "previews/pv-"+strconv.FormatInt(ids["v1"], 10)+".mp4" {
+		t.Fatalf("v1 preview path = %q", shown.Preview.MediaPath)
+	}
+
+	code, output, stderr = runCLI(t, dbPath, "show", strconv.FormatInt(ids["v2"], 10), "--json")
+	if code != 0 {
+		t.Fatalf("show v2 exit = %d, stderr = %s", code, stderr)
+	}
+	shown = showResponse{}
+	if err := json.Unmarshal([]byte(output), &shown); err != nil {
+		t.Fatalf("decode show v2: %v", err)
+	}
+	if shown.Preview == nil || shown.Preview.Status != video.PreviewStatusFailed || shown.Preview.Error != "ffmpeg failed" {
+		t.Fatalf("v2 preview = %#v", shown.Preview)
+	}
+
+	code, output, stderr = runCLI(t, dbPath, "show", strconv.FormatInt(ids["v3"], 10), "--json")
+	if code != 0 {
+		t.Fatalf("show v3 exit = %d, stderr = %s", code, stderr)
+	}
+	shown = showResponse{}
+	if err := json.Unmarshal([]byte(output), &shown); err != nil {
+		t.Fatalf("decode show v3: %v", err)
+	}
+	if shown.Preview != nil {
+		t.Fatalf("v3 preview = %#v, want nil", shown.Preview)
+	}
+}
+
 func TestShowByIDCodeAndPart(t *testing.T) {
 	db, videos, scrape, dbPath := newTestDB(t)
 	first := createVideo(t, videos, videoSpec{name: "ABW-180-1.mp4", size: 1, status: video.StatusAvailable})
@@ -719,6 +815,11 @@ func TestFacetsAndFields(t *testing.T) {
 	}
 	if !strings.Contains(output, `"name":"size"`) || !strings.Contains(output, `"name":"studio"`) {
 		t.Fatalf("fields = %s", output)
+	}
+	for _, field := range []string{"watchLaterAt", "javdbRating", "previewStatus", "playlist"} {
+		if !strings.Contains(output, `"name":"`+field+`"`) {
+			t.Fatalf("fields contract missing %q: %s", field, output)
+		}
 	}
 }
 

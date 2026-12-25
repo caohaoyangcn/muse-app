@@ -35,6 +35,27 @@ func (r *sqliteRepository) GetVideoPreview(videoID int64) (*VideoPreview, error)
 	return p, nil
 }
 
+// ListVideoPreviews returns every durable cache row, ordered by video id. The
+// interactive queue and the running batch live only in memory, so this is the
+// whole persisted state a read-only client can see.
+func (r *sqliteRepository) ListVideoPreviews() ([]VideoPreview, error) {
+	rows, err := r.db.Query(
+		`SELECT ` + videoPreviewColumns + ` FROM video_previews ORDER BY video_id`)
+	if err != nil {
+		return nil, fmt.Errorf("list video previews: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []VideoPreview{}
+	for rows.Next() {
+		p, err := scanVideoPreview(rows.Scan)
+		if err != nil {
+			return nil, fmt.Errorf("scan video preview: %w", err)
+		}
+		out = append(out, *p)
+	}
+	return out, rows.Err()
+}
+
 // SaveVideoPreview inserts or replaces a favorite's cache row, but only while
 // the favorite itself still exists. False means the row is gone.
 func (r *sqliteRepository) SaveVideoPreview(p *VideoPreview) (bool, error) {
