@@ -11,10 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"muse-app/backend/api"
 	"muse-app/backend/database"
 	"muse-app/backend/jav"
 	"muse-app/backend/javdb"
 	"muse-app/backend/playlist"
+	"muse-app/backend/tasks"
 	"muse-app/backend/video"
 )
 
@@ -221,6 +223,61 @@ func fixture(t *testing.T) (string, map[string]int64) {
 	if _, err := db.Exec(`UPDATE javdb_sync_jobs SET status=? WHERE video_id=?`, javdb.JobSucceeded, ids["v1"]); err != nil {
 		t.Fatalf("finish JavDB job fixture: %v", err)
 	}
+
+	taskAt := created(2024, time.May, 4)
+	taskStore := tasks.NewSQLiteStore(db)
+	failedScrape, _, err := taskStore.Insert(tasks.NewTask{
+		Type: tasks.TypeScrape, Title: "刮削 plain.mp4", SubjectKind: tasks.SubjectVideo,
+		SubjectID: strconv.FormatInt(ids["v3"], 10), SubjectTitle: "plain.mp4",
+		VideoID: ids["v3"], Trigger: tasks.TriggerManual,
+	}, "scrape-worker", taskAt)
+	if err != nil {
+		t.Fatalf("insert failed scrape task: %v", err)
+	}
+	if exec, err := taskStore.ClaimNext(tasks.TypeScrape, "scrape-fail-token", taskAt+1, taskAt+60_000); err != nil || exec == nil {
+		t.Fatalf("claim scrape task: %v", err)
+	}
+	if err := taskStore.Finish(failedScrape.ID, "scrape-fail-token", tasks.OutcomeFailed, "blocked", "源站限流", "", taskAt+2); err != nil {
+		t.Fatalf("finish failed scrape task: %v", err)
+	}
+	queuedScrape, _, err := taskStore.Insert(tasks.NewTask{
+		Type: tasks.TypeScrape, Title: "刮削 ABW-180", SubjectKind: tasks.SubjectVideo,
+		SubjectID: strconv.FormatInt(ids["v1"], 10), SubjectTitle: "第一集",
+		VideoID: ids["v1"], Trigger: tasks.TriggerManual,
+	}, "scrape-worker", taskAt+3)
+	if err != nil {
+		t.Fatalf("insert queued scrape task: %v", err)
+	}
+	failedJavDB, _, err := taskStore.Insert(tasks.NewTask{
+		Type: tasks.TypeJavDBSync, Title: "JavDB 同步 IPX-633", SubjectKind: tasks.SubjectVideo,
+		SubjectID: strconv.FormatInt(ids["v2"], 10), SubjectTitle: "第二集",
+		VideoID: ids["v2"], Trigger: tasks.TriggerRule,
+	}, "javdb-worker", taskAt+4)
+	if err != nil {
+		t.Fatalf("insert failed JavDB task: %v", err)
+	}
+	javdbExec, err := taskStore.ClaimNext(tasks.TypeJavDBSync, "javdb-fail-token", taskAt+5, taskAt+60_000)
+	if err != nil || javdbExec == nil {
+		t.Fatalf("claim JavDB task: %v", err)
+	}
+	if err := taskStore.UpsertWorkItem(failedJavDB.ID, javdbExec.AttemptID, "IPX-633", tasks.WorkItemFailed, "", "扩展未响应", taskAt+6); err != nil {
+		t.Fatalf("upsert work item: %v", err)
+	}
+	if err := taskStore.Finish(failedJavDB.ID, "javdb-fail-token", tasks.OutcomeFailed, "network", "连接失败", "", taskAt+7); err != nil {
+		t.Fatalf("finish failed JavDB task: %v", err)
+	}
+	retryJavDB, _, err := taskStore.Insert(tasks.NewTask{
+		Type: tasks.TypeJavDBSync, Title: "JavDB 同步 IPX-633（重试）", SubjectKind: tasks.SubjectVideo,
+		SubjectID: strconv.FormatInt(ids["v2"], 10), SubjectTitle: "第二集",
+		VideoID: ids["v2"], Trigger: tasks.TriggerManual, RetryOf: failedJavDB.ID,
+	}, "javdb-worker", taskAt+8)
+	if err != nil {
+		t.Fatalf("insert retry JavDB task: %v", err)
+	}
+	ids["taskQueuedScrape"] = queuedScrape.ID
+	ids["taskFailedScrape"] = failedScrape.ID
+	ids["taskFailedJavDB"] = failedJavDB.ID
+	ids["taskRetryJavDB"] = retryJavDB.ID
 
 	if err := db.Close(); err != nil {
 		t.Fatalf("close fixture database: %v", err)
@@ -493,6 +550,103 @@ func TestJavDBRatingAndSnapshot(t *testing.T) {
 	if shown.JavDB != nil || shown.Video.JavDBRating != 0 {
 		t.Fatalf("v2 snapshot = %#v, rating = %v", shown.JavDB, shown.Video.JavDBRating)
 	}
+}
+
+func TestTaskCenterCommands(t *testing.T) {
+	dbPath, ids := fixture(t)
+	listTests := []struct {
+		name string
+		args []string
+		want []int64
+	}{
+		{"type javdb sync", []string{"--type", "javdb_sync"}, []int64{ids["taskFailedJavDB"], ids["taskRetryJavDB"]}},
+		{"state queued", []string{"--state", "queued"}, []int64{ids["taskQueuedScrape"], ids["taskRetryJavDB"]}},
+		{"outcome failed", []string{"--outcome", "failed"}, []int64{ids["taskFailedScrape"], ids["taskFailedJavDB"]}},
+		{"status failed", []string{"--status", "failed"}, []int64{ids["taskFailedScrape"], ids["taskFailedJavDB"]}},
+		{"status queued", []string{"--status", "queued"}, []int64{ids["taskQueuedScrape"], ids["taskRetryJavDB"]}},
+		{"trigger rule", []string{"--trigger", "rule"}, []int64{ids["taskFailedJavDB"]}},
+		{"retryable", []string{"--retryable"}, []int64{ids["taskFailedScrape"]}},
+		{"video id", []string{"--video", strconv.FormatInt(ids["v2"], 10)}, []int64{ids["taskFailedJavDB"], ids["taskRetryJavDB"]}},
+		{"search error", []string{"--search", "连接失败"}, []int64{ids["taskFailedJavDB"]}},
+		{"search video code", []string{"--search", "IPX-633"}, []int64{ids["taskFailedJavDB"], ids["taskRetryJavDB"]}},
+		{"limit unlimited", []string{"--limit", "0"}, []int64{ids["taskFailedScrape"], ids["taskQueuedScrape"], ids["taskFailedJavDB"], ids["taskRetryJavDB"]}},
+	}
+	for _, tt := range listTests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, output, stderr := runCLI(t, dbPath, append([]string{"tasks", "--json"}, tt.args...)...)
+			if code != 0 {
+				t.Fatalf("exit = %d, stderr = %s", code, stderr)
+			}
+			var response taskListResponse
+			if err := json.Unmarshal([]byte(output), &response); err != nil {
+				t.Fatalf("decode tasks json: %v\n%s", err, output)
+			}
+			assertIDs(t, taskIDs(response.Items), tt.want)
+		})
+	}
+
+	code, output, stderr := runCLI(t, dbPath, "tasks", "--json", "--sort", "created_asc", "--limit", "1")
+	if code != 0 {
+		t.Fatalf("sort exit = %d, stderr = %s", code, stderr)
+	}
+	var sorted taskListResponse
+	if err := json.Unmarshal([]byte(output), &sorted); err != nil {
+		t.Fatalf("decode sorted tasks: %v", err)
+	}
+	if sorted.Total != 4 || len(sorted.Items) != 1 || sorted.Items[0].Task.ID != ids["taskFailedScrape"] {
+		t.Fatalf("sorted = %#v", sorted)
+	}
+
+	for _, args := range [][]string{
+		{"--type", "unknown"},
+		{"--status", "unknown"},
+		{"--limit", "1001"},
+		{"--sort", "unknown"},
+	} {
+		code, _, stderr := runCLI(t, dbPath, append([]string{"tasks", "--json"}, args...)...)
+		if code != exitUsage {
+			t.Fatalf("args %v exit = %d, stderr = %s; want %d", args, code, stderr, exitUsage)
+		}
+	}
+
+	code, output, stderr = runCLI(t, dbPath, "task", strconv.FormatInt(ids["taskFailedJavDB"], 10), "--json")
+	if code != 0 {
+		t.Fatalf("task detail exit = %d, stderr = %s", code, stderr)
+	}
+	var detail api.TaskCenterDetail
+	if err := json.Unmarshal([]byte(output), &detail); err != nil {
+		t.Fatalf("decode task detail: %v\n%s", err, output)
+	}
+	if detail.Task.ID != ids["taskFailedJavDB"] || detail.Task.Outcome != tasks.OutcomeFailed {
+		t.Fatalf("detail task = %#v", detail.Task)
+	}
+	if len(detail.Attempts) != 1 || detail.Attempts[0].State != tasks.AttemptFailed || detail.Attempts[0].Error != "连接失败" {
+		t.Fatalf("detail attempts = %#v", detail.Attempts)
+	}
+	if len(detail.WorkItems) != 1 || detail.WorkItems[0].Key != "IPX-633" {
+		t.Fatalf("detail work items = %#v", detail.WorkItems)
+	}
+	if detail.Video == nil || detail.Video.ID != ids["v2"] {
+		t.Fatalf("detail video = %#v", detail.Video)
+	}
+
+	code, _, stderr = runCLI(t, dbPath, "task", "999999", "--json")
+	if code != exitNotFound {
+		t.Fatalf("missing task exit = %d, stderr = %s; want %d", code, stderr, exitNotFound)
+	}
+	code, _, stderr = runCLI(t, dbPath, "task", "abc", "--json")
+	if code != exitUsage {
+		t.Fatalf("invalid task id exit = %d, stderr = %s; want %d", code, stderr, exitUsage)
+	}
+}
+
+func taskIDs(items []api.TaskCenterItem) []int64 {
+	out := make([]int64, 0, len(items))
+	for _, item := range items {
+		out = append(out, item.Task.ID)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
 }
 
 func TestShowByIDCodeAndPart(t *testing.T) {

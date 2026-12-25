@@ -55,6 +55,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		runErr = runTags(global, commandArgs, stdout, stderr)
 	case "playlists":
 		runErr = runPlaylists(global, commandArgs, stdout, stderr)
+	case "tasks":
+		runErr = runTasks(global, commandArgs, stdout, stderr)
+	case "task":
+		runErr = runTask(global, commandArgs, stdout, stderr)
 	case "facets":
 		runErr = runFacets(global, commandArgs, stdout, stderr)
 	case "fields":
@@ -157,6 +161,8 @@ func printRootHelp(w io.Writer) {
   actors    查看演员索引
   tags      查看标签及出现次数
   playlists 查看片单（含内置的稍后再看）
+  tasks     查看统一任务中心的任务与可重试状态
+  task      查看单个任务详情、重试记录与工作项
   facets    查看可筛选的元数据取值分布
   fields    查看所有可筛选字段（机器可读契约）
   stats     查看片库统计
@@ -183,6 +189,8 @@ func printRootHelp(w io.Writer) {
   muse-cli playlists --json
   muse-cli list --studio FALENO --year 2024 --with-metadata --json
   muse-cli show ABW-180 --json
+  muse-cli tasks --retryable --json
+  muse-cli task 42 --json
   muse-cli facets --json
   muse-cli fields --json
 

@@ -171,6 +171,34 @@ func (v *optionalDate) Set(raw string) error {
 	return nil
 }
 
+type int64List []int64
+
+func (v *int64List) String() string {
+	parts := make([]string, len(*v))
+	for i, value := range *v {
+		parts[i] = strconv.FormatInt(value, 10)
+	}
+	return strings.Join(parts, ",")
+}
+
+func (v *int64List) Set(raw string) error {
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		value, err := strconv.ParseInt(part, 10, 64)
+		if err != nil || value <= 0 {
+			return fmt.Errorf("需要正整数，收到 %q", part)
+		}
+		*v = append(*v, value)
+	}
+	if len(*v) == 0 {
+		return fmt.Errorf("值不能为空")
+	}
+	return nil
+}
+
 type yearList []int
 
 func (v *yearList) String() string {

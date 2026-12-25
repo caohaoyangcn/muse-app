@@ -16,6 +16,7 @@ import (
 	"muse-app/backend/javdb"
 	"muse-app/backend/platform"
 	"muse-app/backend/playlist"
+	"muse-app/backend/tasks"
 	"muse-app/backend/video"
 )
 
@@ -83,11 +84,16 @@ func openLibrary(global globalOptions, stderr io.Writer) (*libraryHandle, error)
 	cloudSvc := cloud.NewService(cloud.NewSQLiteRepository(db), nil, log)
 	playlistSvc := playlist.NewService(playlist.NewSQLiteRepository(db), nil)
 	javdbSvc := javdb.NewService(javdb.NewSQLiteRepository(db), nil, nil, log)
+	// The manager is never started: it is used only as the read path over the
+	// durable tasks/task_attempts/task_work_items tables, so no worker can
+	// write to a read-only handle.
+	taskManager := tasks.NewManager(tasks.NewSQLiteStore(db), log)
 	lib := api.New(videoSvc, log)
 	lib.SetJavService(javSvc)
 	lib.SetCloudService(cloudSvc)
 	lib.SetPlaylistService(playlistSvc)
 	lib.SetJavDBService(javdbSvc)
+	lib.SetTaskManager(taskManager)
 
 	return &libraryHandle{
 		lib:           lib,
