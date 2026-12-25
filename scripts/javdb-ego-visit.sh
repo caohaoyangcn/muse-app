@@ -22,6 +22,7 @@ detail_dwell_min=2500
 detail_dwell_max=8000
 max_wait=60
 stop_file=""
+log_file=""
 dry_run=0
 
 usage() {
@@ -51,6 +52,7 @@ usage() {
   --detail-dwell-max <毫秒>  详情页采集后随机停留的最大毫秒数（默认 8000）
   --max-wait <秒>        打开详情页后等待 Muse 写入快照的最长秒数（默认 60）
   --stop-file <路径>     该文件存在时在下一个检查点停止脚本（默认不启用）
+  --log-file <路径>      实时追加进度日志（含下次激活时间；默认只输出到 stdout）
   --dry-run              只随机选出下一部候选，不打开浏览器
   -h, --help             显示本帮助
 
@@ -80,6 +82,7 @@ while [[ $# -gt 0 ]]; do
     --detail-dwell-max) detail_dwell_max=${2:?--detail-dwell-max 需要毫秒数}; shift 2 ;;
     --max-wait) max_wait=${2:?--max-wait 需要秒数}; shift 2 ;;
     --stop-file) stop_file=${2:?--stop-file 需要路径}; shift 2 ;;
+    --log-file) log_file=${2:?--log-file 需要路径}; shift 2 ;;
     --dry-run) dry_run=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "未知参数: $1" >&2; usage >&2; exit 2 ;;
@@ -136,7 +139,7 @@ if [[ -z "$db" || ! -f "$db" ]]; then
   exit 1
 fi
 
-config_json=$(node - "$db" "$profile" "$count" "$delay_min" "$delay_max" "$session_min" "$session_max" "$rest_min" "$rest_max" "$active_start" "$active_end" "$search_dwell_min" "$search_dwell_max" "$detail_dwell_min" "$detail_dwell_max" "$max_wait" "$stop_file" "$dry_run" <<'NODE'
+config_json=$(node - "$db" "$profile" "$count" "$delay_min" "$delay_max" "$session_min" "$session_max" "$rest_min" "$rest_max" "$active_start" "$active_end" "$search_dwell_min" "$search_dwell_max" "$detail_dwell_min" "$detail_dwell_max" "$max_wait" "$stop_file" "$log_file" "$dry_run" <<'NODE'
 const [
   dbPath,
   profileId,
@@ -155,6 +158,7 @@ const [
   detailDwellMax,
   maxWait,
   stopFile,
+  logFile,
   dryRun,
 ] = process.argv.slice(2);
 console.log(JSON.stringify({
@@ -175,6 +179,7 @@ console.log(JSON.stringify({
   detailDwellMaxMs: Number(detailDwellMax),
   maxWaitSeconds: Number(maxWait),
   stopFile,
+  logFile,
   dryRun: dryRun === "1",
 }));
 NODE

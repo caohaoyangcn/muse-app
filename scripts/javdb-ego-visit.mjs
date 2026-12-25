@@ -9,7 +9,8 @@
 // performs the real collection and submits it to Muse as usual.
 
 const { DatabaseSync } = await import("node:sqlite");
-const { existsSync } = await import("node:fs");
+const { existsSync, appendFileSync, mkdirSync } = await import("node:fs");
+const { dirname } = await import("node:path");
 
 const CONFIG = {
   dbPath: "",
@@ -31,6 +32,7 @@ const CONFIG = {
   activeEndHour: 23.5,
   nightSessionProbability: 0.05,
   stopFile: "",
+  logFile: "",
   maxWaitSeconds: 60,
   searchDwellMinMs: 1200,
   searchDwellMaxMs: 4500,
@@ -96,6 +98,11 @@ for (const [minKey, maxKey] of [
   ) {
     throw new Error(`时间区间无效：${minKey} / ${maxKey}`);
   }
+}
+if (CONFIG.logFile) {
+  try {
+    mkdirSync(dirname(CONFIG.logFile), { recursive: true });
+  } catch {}
 }
 
 const CANDIDATE_SQL = `
@@ -226,8 +233,33 @@ function hasPartMarker(fileName, code) {
   );
 }
 
+function formatLocalDateTime(date) {
+  const pad = (value) => String(value).padStart(2, "0");
+  const offsetMinutes = -date.getTimezoneOffset();
+  const sign = offsetMinutes >= 0 ? "+" : "-";
+  const offsetHours = Math.floor(Math.abs(offsetMinutes) / 60);
+  const offsetMins = Math.abs(offsetMinutes) % 60;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())} UTC${sign}${pad(offsetHours)}:${pad(offsetMins)}`;
+}
+
+function formatLogPart(part) {
+  if (typeof part === "string") return part;
+  try {
+    return JSON.stringify(part);
+  } catch {
+    return String(part);
+  }
+}
+
 function log(...parts) {
-  console.log(new Date().toISOString(), ...parts);
+  const line = `${formatLocalDateTime(new Date())} ${parts.map(formatLogPart).join(" ")}`;
+  console.log(line);
+  if (!CONFIG.logFile) return;
+  try {
+    appendFileSync(CONFIG.logFile, `${line}\n`, "utf8");
+  } catch (error) {
+    console.log(`日志写入失败：${error?.message ?? error}`);
+  }
 }
 
 function randomBetween(minSeconds, maxSeconds) {
@@ -282,13 +314,17 @@ function isActiveTime(date) {
   return hours >= CONFIG.activeStartHour && hours < CONFIG.activeEndHour;
 }
 
-function nextActiveStartDelayMs(date) {
+function nextActiveStartMs(date) {
   const startHour = Math.floor(CONFIG.activeStartHour);
   const startMinute = Math.round((CONFIG.activeStartHour - startHour) * 60);
   const next = new Date(date);
   next.setHours(startHour, startMinute, 0, 0);
   if (next.getTime() <= date.getTime()) next.setDate(next.getDate() + 1);
-  return next.getTime() - date.getTime() + randomInt(0, 20 * 60 * 1000);
+  return next.getTime();
+}
+
+function nextActiveStartDelayMs(date) {
+  return nextActiveStartMs(date) - date.getTime() + randomInt(0, 20 * 60 * 1000);
 }
 
 function openDatabase() {
@@ -761,7 +797,10 @@ try {
           log(`夜间短会话，计划浏览 ${sessionSize} 部`);
         } else {
           const waitMs = nextActiveStartDelayMs(new Date());
-          log(`当前为非活跃时段，等待 ${formatDuration(waitMs)} 后进入下一个会话`);
+          const wakeAt = new Date(Date.now() + waitMs);
+          log(
+            `当前为非活跃时段，等待 ${formatDuration(waitMs)}，预计下次激活时间 ${formatLocalDateTime(wakeAt)}`,
+          );
           if (await waitWithStop(waitMs)) {
             stoppedByFile = true;
             break;
@@ -830,10 +869,19 @@ try {
       const restSeconds = useLongRest
         ? randomBetween(CONFIG.longRestMinSeconds, CONFIG.longRestMaxSeconds)
         : randomBetween(CONFIG.restMinSeconds, CONFIG.restMaxSeconds);
+      const restMs = restSeconds * 1000;
+      const restEndsAt = new Date(Date.now() + restMs);
+      const restEndsInActiveTime = isActiveTime(restEndsAt);
+      const expectedWakeAt = restEndsInActiveTime
+        ? restEndsAt
+        : new Date(nextActiveStartMs(restEndsAt));
+      const activeWindowHint = restEndsInActiveTime
+        ? ""
+        : "（休息结束时为非活跃时段，预计顺延到活跃时段开始，另加 0–20 分钟随机抖动）";
       log(
-        `${useLongRest ? "会话结束，长休息" : "会话结束，休息"} ${formatDuration(restSeconds * 1000)} 后再开始下一轮`,
+        `${useLongRest ? "会话结束，长休息" : "会话结束，休息"} ${formatDuration(restMs)}，预计下次激活时间 ${formatLocalDateTime(expectedWakeAt)}${activeWindowHint}`,
       );
-      if (await waitWithStop(restSeconds * 1000)) {
+      if (await waitWithStop(restMs)) {
         stoppedByFile = true;
         break;
       }
