@@ -80,13 +80,19 @@ browser-extension 文件夹里是一个 Chrome / Edge 扩展：在 JavDB 的影�
   .\muse-cli.exe info --json
   .\muse-cli.exe list --limit 20 --json
   .\muse-cli.exe list --min-height 2160 --min-size 2GB --json
+  .\muse-cli.exe list --watch-later --json
+  .\muse-cli.exe playlists --json
+  .\muse-cli.exe list --min-rating 4 --preview ready --json
+  .\muse-cli.exe tasks --retryable --json
+  .\muse-cli.exe previews --json
   .\muse-cli.exe show ABW-180 --json
   .\muse-cli.exe facets --json
 
 list 支持按本地文件元数据（大小、时长、分辨率、帧率、码率、编码、所在盘、
-文件状态、加入/播放时间）和刮削元数据（演员、标签、片商、系列、发行年份、
-刮削/封面状态）筛选；加 --json 便于脚本读取。默认读取与 Muse 相同的数据目录，
-也可以用 --data-dir 指定。完整参数运行 .\muse-cli.exe --help。
+文件状态、加入/播放时间）、刮削元数据（演员、标签、片商、系列、发行年份、
+刮削/封面状态）、稍后再看/片单、JavDB 评分和预览缓存状态筛选；tasks 查询
+统一任务中心，previews 汇总悬停预览缓存；加 --json 便于脚本读取。默认读取与
+Muse 相同的数据目录，也可以用 --data-dir 指定。完整参数运行 .\muse-cli.exe --help。
 
 六、数据存在哪里
 --------------------------------------------------

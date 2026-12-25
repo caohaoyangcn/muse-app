@@ -80,7 +80,7 @@ api.Library ──► video.Service / jav.Service / cloud.Service ──► SQLi
   └─ server.go (HTTP)  Web 专属能力（Range 串流/静态 SPA/图片 URL）
 ```
 
-另有 `cmd/muse-cli`：只读打开 `app.db`（不迁移、不写入），复用 `api.Library` 与 `jav.Service`，给脚本/agent 提供 `list`、`show`、`actors`、`tags`、`facets`、`fields`、`stats`、`trash` 等命令和稳定 JSON 契约。
+另有 `cmd/muse-cli`：只读打开 `app.db`（不迁移、不写入），复用 `api.Library` 及其只读服务（`jav`、`cloud`、`playlist`、`javdb`、不启动的 `tasks.Manager`），给脚本/agent 提供 `list`、`show`、`actors`、`tags`、`playlists`、`tasks`、`task`、`previews`、`facets`、`fields`、`stats`、`trash` 等命令和稳定 JSON 契约。
 
 开发时遵守以下边界：
 

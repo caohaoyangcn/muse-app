@@ -136,6 +136,13 @@ macOS:   ~/Library/Application Support/Muse/
 .\muse-cli.exe list --min-height 2160 --video-codec hevc --min-size 2GB --json
 .\muse-cli.exe list --actor "三上悠亜" --status available --json
 .\muse-cli.exe list --studio FALENO --year 2024 --with-metadata --json
+.\muse-cli.exe list --watch-later --json
+.\muse-cli.exe list --playlist 稍后再看 --json
+.\muse-cli.exe playlists --json
+.\muse-cli.exe list --min-rating 4 --preview ready --json
+.\muse-cli.exe tasks --retryable --json
+.\muse-cli.exe task 42 --json
+.\muse-cli.exe previews --json
 .\muse-cli.exe show ABW-180 --json
 .\muse-cli.exe facets --json
 .\muse-cli.exe fields --json
@@ -143,7 +150,11 @@ macOS:   ~/Library/Application Support/Muse/
 
 - **本地文件元数据**：扩展名、大小、时长、宽高、帧率、码率、视频/音频编码、所在盘、文件状态、加入/播放时间、点赞数、是否破马、是否已探测。
 - **刮削元数据**：演员、标签、片商、系列、刮削来源、发行日期/年份、有码/无码、刮削状态、封面状态、中文译名状态；`--scraped` / `--unscraped` 可按是否刮削成功分流。
-- **机器可读**：加 `--json`。`list` 返回 `{items,total,returned,limit,offset}`，`show` 返回 `{video,metadata}`；错误写 stderr，退出码 0/2/3/4/5 分别表示成功、参数错误、未找到、匹配到多个、数据库或 schema 不可用。
+- **稍后再看与片单**：`--watch-later`、`--playlist <ID|名称>`（ID `0` 为稍后再看）筛选，`--sort watch-later` 排序；`playlists` 列出内置与自定义片单，`show` 会返回影片所属片单。
+- **JavDB 数据**：`--min-rating` / `--max-rating` / `--rated` / `--unrated` 筛选，`--sort rating` 排序；`show` 带 JavDB 快照（评分、同步状态、热门评论），`--no-javdb` 可跳过。
+- **统一任务中心**：`tasks` 按类型、控制面状态、结果、触发来源、复合状态、`--retryable`、关联影片与关键词筛选，返回分页与 facets；`task <ID>` 查看单次尝试历史与工作项。
+- **预览缓存**：`previews` 汇总 ready / failed / none 与持久化的批量预览开关，`list --preview ready|failed|none` 筛选，`show` 带持久化缓存行。进程内队列与批量进度不跨进程共享，CLI 只报告缓存表和持久化开关。
+- **机器可读**：加 `--json`。`list` 返回 `{items,total,returned,limit,offset}`，`show` 返回 `{video,metadata,playlists,javdb,preview}`，`tasks` 额外带 `facets`；错误写 stderr，退出码 0/2/3/4/5 分别表示成功、参数错误、未找到、匹配到多个、数据库或 schema 不可用。
 - **数据目录**：默认自动探测；可用 `--data-dir D:\MuseData`、`--db D:\MuseData\app.db` 或环境变量 `MUSE_DATA_DIR` 覆盖。schema 比 CLI 新或旧都会明确报错，不会偷偷写库。
 - 完整参数用 `muse-cli --help` 查看；`muse-cli fields --json` 是稳定的字段契约，`facets --json` 用来发现片商、系列、编码、分辨率等真实取值。
 

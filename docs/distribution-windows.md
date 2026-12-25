@@ -38,7 +38,7 @@ WebView2Loader 是纯 Go 实现，不需要 mingw-w64，也不需要 Windows 机
 ```
 Muse-1.0.0-win64/
 ├── Muse.exe               # 17 MB，应用本体
-├── muse-cli.exe           # 只读命令行查询（list/show/facets/fields…，JSON 输出）
+├── muse-cli.exe           # 只读命令行查询（list/show/playlists/tasks/previews…，JSON 输出）
 ├── ffmpeg.exe             # 缩略图 / 封面选帧
 ├── ffprobe.exe            # 时长、分辨率、编码信息
 ├── avcodec-63.dll 等 7 个 DLL   # 仅 shared 版本需要
