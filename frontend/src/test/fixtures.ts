@@ -1,4 +1,12 @@
-import type { Highlight, HighlightItem, HighlightPreview, PreviewState, TaskRecord, Video } from "../types";
+import type {
+  Highlight,
+  HighlightItem,
+  HighlightPreview,
+  PreviewBatchState,
+  PreviewState,
+  TaskRecord,
+  Video,
+} from "../types";
 
 /**
  * Test fixtures for the view-model layer.
@@ -107,6 +115,26 @@ export function makePreviewState(overrides: Partial<PreviewState> = {}): Preview
     status: "ready",
     mediaPath: "previews/pv-1.mp4",
     updatedAt: 1_700_000_000_000,
+    ...overrides,
+  };
+}
+
+/** One background full-library preview-batch snapshot, running with progress. */
+export function makePreviewBatchState(
+  overrides: Partial<PreviewBatchState> = {},
+): PreviewBatchState {
+  return {
+    status: "running",
+    auto: true,
+    total: 1423,
+    checked: 335,
+    generated: 312,
+    skipped: 20,
+    failed: 3,
+    currentVideoId: 42,
+    currentName: "sample.mp4",
+    elapsedMs: 18 * 60_000,
+    etaMs: 42 * 60_000,
     ...overrides,
   };
 }

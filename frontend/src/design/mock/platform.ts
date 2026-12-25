@@ -33,6 +33,130 @@ const SERVER_IDLE = {
   port: 8899,
 };
 
+// The settings-page preview-batch panel reads its snapshot through Wails
+// bindings, not through MuseClient, so the design preview keeps a small mutable
+// mock here. `?previewBatch=paused|done|off|empty|error|long` picks a starting
+// state for screenshots; otherwise it starts in the running state.
+type MockPreviewBatchState = {
+  status: string;
+  auto: boolean;
+  total: number;
+  checked: number;
+  generated: number;
+  skipped: number;
+  failed: number;
+  currentVideoId?: number;
+  currentName?: string;
+  elapsedMs?: number;
+  etaMs?: number;
+  error?: string;
+};
+
+const previewBatchMode = new URLSearchParams(window.location.search).get("previewBatch");
+const previewBatchTotal = VIDEOS.length;
+const previewBatchChecked = Math.max(1, Math.floor(previewBatchTotal * 0.3));
+const previewBatchCurrent = VIDEOS[previewBatchChecked] ?? VIDEOS[0];
+
+function initialPreviewBatchState(): MockPreviewBatchState {
+  switch (previewBatchMode) {
+    case "paused":
+      return {
+        status: "paused",
+        auto: true,
+        total: previewBatchTotal,
+        checked: previewBatchChecked,
+        generated: Math.max(0, previewBatchChecked - 1),
+        skipped: 1,
+        failed: 0,
+        currentVideoId: previewBatchCurrent?.id,
+        currentName: previewBatchCurrent?.fileName,
+        elapsedMs: 18 * 60_000,
+      };
+    case "done":
+      return {
+        status: "done",
+        auto: true,
+        total: previewBatchTotal,
+        checked: previewBatchTotal,
+        generated: Math.max(0, previewBatchTotal - 1),
+        skipped: Math.min(1, previewBatchTotal),
+        failed: 0,
+        elapsedMs: 26 * 60_000,
+      };
+    case "off":
+      return { status: "off", auto: false, total: 0, checked: 0, generated: 0, skipped: 0, failed: 0 };
+    case "empty":
+      return { status: "done", auto: true, total: 0, checked: 0, generated: 0, skipped: 0, failed: 0 };
+    case "error":
+      return {
+        status: "error",
+        auto: true,
+        total: 0,
+        checked: 0,
+        generated: 0,
+        skipped: 0,
+        failed: 0,
+        error: "读取收藏库失败：数据目录不可写",
+      };
+    case "long":
+      return {
+        status: "running",
+        auto: true,
+        total: 12408,
+        checked: 9876,
+        generated: 9612,
+        skipped: 252,
+        failed: 12,
+        currentVideoId: previewBatchCurrent?.id,
+        currentName:
+          "MIDE-998 特别版 4K 修复合集 第一卷 完整无删减导演剪辑双碟装 附带幕后花絮与特典字幕组精校版 最终章 下集 全收录收藏者限定版 附 60 页画册扫描与未公开访谈完整音轨 双版本对照",
+        elapsedMs: (12 * 60 + 40) * 60_000,
+        etaMs: (3 * 60 + 10) * 60_000,
+      };
+    default:
+      return {
+        status: "running",
+        auto: true,
+        total: previewBatchTotal,
+        checked: previewBatchChecked,
+        generated: Math.max(0, previewBatchChecked - 1),
+        skipped: 1,
+        failed: 0,
+        currentVideoId: previewBatchCurrent?.id,
+        currentName: previewBatchCurrent?.fileName,
+        elapsedMs: 18 * 60_000,
+        etaMs: 42 * 60_000,
+      };
+  }
+}
+
+let previewBatchState = initialPreviewBatchState();
+const previewBatchSnapshot = (): MockPreviewBatchState => ({ ...previewBatchState });
+const previewBatchRunning = (): MockPreviewBatchState => {
+  if (
+    previewBatchState.status === "done" ||
+    previewBatchState.status === "error" ||
+    previewBatchState.status === "off" ||
+    previewBatchState.total === 0
+  ) {
+    return {
+      status: "running",
+      auto: true,
+      total: previewBatchTotal,
+      checked: 0,
+      generated: 0,
+      skipped: 0,
+      failed: 0,
+      currentVideoId: VIDEOS[0]?.id,
+      currentName: VIDEOS[0]?.fileName,
+      elapsedMs: 0,
+      etaMs: 0,
+      error: undefined,
+    };
+  }
+  return { ...previewBatchState, status: "running", auto: true };
+};
+
 const STUBS: Record<string, Stub> = {
   // ---- settings surface ----
   GetTourSeen: () => true, // the guided tour stays closed unless asked for
@@ -52,6 +176,31 @@ const STUBS: Record<string, Stub> = {
   GetLanAccessKey: () => "muse-design-preview",
   RotateLanAccessKey: () => "muse-design-preview",
   GetTrashRetentionDays: () => 14,
+  GetPreviewBatchState: () => previewBatchSnapshot(),
+  SetPreviewBatchAuto: (enabled: unknown) => {
+    if (enabled) {
+      previewBatchState = previewBatchRunning();
+    } else {
+      previewBatchState = { status: "off", auto: false, total: 0, checked: 0, generated: 0, skipped: 0, failed: 0 };
+    }
+    return previewBatchSnapshot();
+  },
+  PausePreviewBatch: () => {
+    if (previewBatchState.status === "running") {
+      previewBatchState = { ...previewBatchState, status: "paused" };
+    }
+    return previewBatchSnapshot();
+  },
+  ResumePreviewBatch: () => {
+    if (previewBatchState.status === "paused") {
+      previewBatchState = { ...previewBatchState, status: "running" };
+    }
+    return previewBatchSnapshot();
+  },
+  RecheckPreviewBatch: () => {
+    previewBatchState = previewBatchRunning();
+    return previewBatchSnapshot();
+  },
   ServerStatus: () => SERVER_IDLE,
   StartServer: () => ({ ...SERVER_IDLE, running: true, local: "http://127.0.0.1:8899" }),
   StopServer: noop,

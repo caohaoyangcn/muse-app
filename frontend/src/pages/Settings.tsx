@@ -12,6 +12,7 @@ import type {
 import { BrowserOpenURL } from "../../wailsjs/runtime";
 import { invalidate } from "../services/live";
 import ConfirmDialog from "../components/ConfirmDialog";
+import PreviewBatchPanel from "../components/PreviewBatchPanel";
 import { CheckboxInput, Switch } from "../ui/astryx";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -280,6 +281,8 @@ function AppearanceSection({
           预览片是本地生成的派生文件，位于数据目录 <code className="rounded bg-[var(--panel-2)] px-1 py-0.5 font-mono text-[10.5px] text-[var(--text)]">previews/</code>，只读取源视频，不会改动源文件。关闭后悬停只保留封面、▶ 与现有元信息浮层；系统开启「减少动态效果」时也不会自动播放。此设置只保存在本机，不影响局域网移动端；移动端长按封面预览不受此开关影响。
         </p>
       </div>
+
+      <PreviewBatchPanel />
     </section>
   );
 }

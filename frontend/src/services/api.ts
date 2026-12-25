@@ -16,6 +16,11 @@ import {
   DeleteVideoPermanently,
   EmptyTrash as EmptyTrashBinding,
   EnsureVideoPreview,
+  GetPreviewBatchState,
+  PausePreviewBatch,
+  RecheckPreviewBatch,
+  ResumePreviewBatch,
+  SetPreviewBatchAuto,
   GetTrashRetentionDays,
   GetServerPort,
   GetScrapeProxy,
@@ -156,6 +161,7 @@ import type {
   Highlight,
   HighlightItem,
   HighlightPreview,
+  PreviewBatchState,
   PreviewState,
   TaskCenterDetail,
   TaskCenterPage,
@@ -250,6 +256,26 @@ export const listVideoHighlights = (videoId: number): Promise<Highlight[]> =>
 /** 确保本地影片的悬停 / 长按预览片存在；需要时排队生成，立即返回当前状态。 */
 export const ensureVideoPreview = (videoId: number): Promise<PreviewState> =>
   EnsureVideoPreview(videoId);
+
+/** 设置页的全库预览预处理进度快照（纯内存，不读盘）。 */
+export const getPreviewBatchState = (): Promise<PreviewBatchState> =>
+  GetPreviewBatchState();
+
+/** 保存并立即应用「启动时自动续跑」开关。 */
+export const setPreviewBatchAuto = (enabled: boolean): Promise<PreviewBatchState> =>
+  SetPreviewBatchAuto(enabled);
+
+/** 暂停正在运行的全库预览预处理，已生成缓存保留。 */
+export const pausePreviewBatch = (): Promise<PreviewBatchState> =>
+  PausePreviewBatch();
+
+/** 继续已暂停的全库预览预处理。 */
+export const resumePreviewBatch = (): Promise<PreviewBatchState> =>
+  ResumePreviewBatch();
+
+/** 重新扫描收藏库补预览缺口；复用已有缓存，不删除文件。 */
+export const recheckPreviewBatch = (): Promise<PreviewBatchState> =>
+  RecheckPreviewBatch();
 
 /**
  * 新增一条精彩时刻：`endMs` 传 0 表示时刻截图，否则生成该时间段的循环 GIF。
