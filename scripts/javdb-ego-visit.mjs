@@ -54,8 +54,110 @@ const CANDIDATE_SQL = `
       AND j.status IN ('waiting', 'login_required')
     )
   ORDER BY RANDOM()
-  LIMIT 1
+  LIMIT 100
 `;
+
+// Muse keys a favorite with a part marker separately from the bare work
+// ("ABC-123-1" vs "ABC-123"), while a JavDB detail page only knows the base
+// code. Opening such a page reports a success to the extension but matches no
+// favorite in Muse, so the visit waits forever. These helpers mirror
+// backend/jav/check.go and backend/jav/extractor.go closely enough to skip
+// those candidates here.
+const FC2_CODE_PATTERN =
+  /(?:^|[^a-z0-9])FC2(?:[-_ ]?PPV)?(?:[-_ ]*|\)\()([0-9]{6,10})(?:[-_. ]+([0-9]{1,3})([^0-9a-z]|$)|[-_. ]*([a-z])([^0-9a-z]|$))?/di;
+const NAME_CODE_PATTERN =
+  /([a-z]{2,6})[-_ ]?([0-9]{2,5})(?:[-_. ]+([0-9]{1,3})([^0-9a-z]|$)|[-_. ]*([a-z])([^0-9a-z]|$))?/dgi;
+const FC2_MARKER_PATTERN = /(?:^|[^a-z0-9])FC2(?:[-_ ]?PPV)?(?:\b|[-_ ])/i;
+const IGNORED_CODE_PREFIXES = new Set([
+  "VIDEO",
+  "MOVIE",
+  "SAMPLE",
+  "HOLIDAY",
+  "SEASON",
+  "EPISODE",
+  "RESOLUTION",
+  "PART",
+  "DISC",
+  "VOL",
+]);
+
+function normalizeCode(value) {
+  return String(value ?? "")
+    .replace(/[\u200b\ufeff]/g, "")
+    .replace(/[\s\u00a0\u3000]+/g, " ")
+    .trim()
+    .toUpperCase()
+    .replace(/^FC2-PPV-/, "FC2-");
+}
+
+function partFromMatch(base, indices, numericPart, numericBoundary, letterPart, letterBoundary) {
+  const pick = (partIndex, boundaryIndex, letter) => {
+    const partRange = indices[partIndex];
+    const boundaryRange = indices[boundaryIndex];
+    if (!partRange || !boundaryRange) return "";
+    const [start, end] = partRange;
+    const [boundaryStart, boundaryEnd] = boundaryRange;
+    if (
+      boundaryEnd - boundaryStart === 1 &&
+      base[boundaryStart] === "." &&
+      boundaryEnd < base.length &&
+      /[0-9]/.test(base[boundaryEnd])
+    ) {
+      return "";
+    }
+    const part = base.slice(start, end);
+    if (letter) return part.toUpperCase();
+    return part.replace(/^0+/, "") || "0";
+  };
+  return (
+    pick(numericPart, numericBoundary, false) ||
+    pick(letterPart, letterBoundary, true)
+  );
+}
+
+function extractNameCodes(fileName) {
+  const base = String(fileName ?? "")
+    .replace(/^.*[\\/]/, "")
+    .replace(/\.[^.]+$/, "");
+  const fc2 = FC2_CODE_PATTERN.exec(base);
+  if (fc2) {
+    const number = fc2[1].replace(/^0+/, "") || "0";
+    if (number.length >= 6 && number.length <= 7) {
+      return [
+        {
+          code: `FC2-${number}`,
+          part: partFromMatch(base, fc2.indices, 2, 3, 4, 5),
+        },
+      ];
+    }
+  }
+  if (FC2_MARKER_PATTERN.test(base)) return [];
+  const out = [];
+  const seen = new Set();
+  NAME_CODE_PATTERN.lastIndex = 0;
+  let match;
+  while ((match = NAME_CODE_PATTERN.exec(base)) !== null) {
+    const prefix = match[1].toUpperCase();
+    if (IGNORED_CODE_PREFIXES.has(prefix)) continue;
+    let number = match[2];
+    if (number.length >= 4) number = number.replace(/^0+/, "") || "0";
+    const code = `${prefix}-${number}`;
+    const part = partFromMatch(base, match.indices, 3, 4, 5, 6);
+    const key = `${code}\0${part}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ code, part });
+  }
+  return out;
+}
+
+function hasPartMarker(fileName, code) {
+  const target = normalizeCode(code);
+  if (!target) return false;
+  return extractNameCodes(fileName).some(
+    (candidate) => candidate.code === target && candidate.part !== "",
+  );
+}
 
 function log(...parts) {
   console.log(new Date().toISOString(), ...parts);
@@ -76,15 +178,20 @@ function openDatabase() {
 }
 
 function pickCandidate(db) {
-  const row = db.prepare(CANDIDATE_SQL).get();
-  if (!row) return null;
-  return {
-    videoId: Number(row.videoId),
-    code: String(row.code),
-    fileName: String(row.fileName ?? ""),
-    commentsStatus: String(row.commentsStatus ?? ""),
-    jobStatus: String(row.jobStatus ?? ""),
-  };
+  const rows = db.prepare(CANDIDATE_SQL).all();
+  for (const row of rows) {
+    const code = String(row.code ?? "");
+    const fileName = String(row.fileName ?? "");
+    if (hasPartMarker(fileName, code)) continue;
+    return {
+      videoId: Number(row.videoId),
+      code,
+      fileName,
+      commentsStatus: String(row.commentsStatus ?? ""),
+      jobStatus: String(row.jobStatus ?? ""),
+    };
+  }
+  return null;
 }
 
 function readState(db, videoId) {
