@@ -241,6 +241,9 @@ type filters struct {
 	MosaicRestored bool
 	Unprobed       bool
 
+	WatchLater bool
+	Playlist   string
+
 	Studios       stringList
 	Series        stringList
 	Providers     stringList
@@ -304,6 +307,9 @@ func (f *filters) validate() error {
 	if f.NeverOpened && (f.OpenedAfter.set || f.OpenedBefore.set) {
 		return usageError("--never-opened 不能与 --opened-after/--opened-before 同时使用")
 	}
+	if f.WatchLater && strings.TrimSpace(f.Playlist) != "" {
+		return usageError("--watch-later 不能与 --playlist 同时使用")
+	}
 	switch f.Status {
 	case "any", "available", "missing", "offline":
 	default:
@@ -315,7 +321,7 @@ func (f *filters) validate() error {
 		return usageError("--title-zh 只能是 any、present、none 或 failed")
 	}
 	switch f.Sort {
-	case "created", "opened", "title", "code", "name", "duration", "size", "width", "height", "resolution", "bitrate", "fps", "likes", "release", "studio":
+	case "created", "opened", "title", "code", "name", "duration", "size", "width", "height", "resolution", "bitrate", "fps", "likes", "release", "studio", "watch-later":
 	default:
 		return usageError("不支持的排序字段 %q", f.Sort)
 	}

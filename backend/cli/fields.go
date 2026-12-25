@@ -36,6 +36,8 @@ func fieldSpecs() []fieldSpec {
 		{Name: "createdAt", Group: "local", Type: "date", Unit: "unix ms", Filters: []string{"--added-after", "--added-before"}},
 		{Name: "lastOpenedAt", Group: "local", Type: "date", Unit: "unix ms", Filters: []string{"--opened-after", "--opened-before", "--never-opened"}},
 		{Name: "likeCount", Group: "library", Type: "int", Filters: []string{"--min-likes", "--max-likes"}},
+		{Name: "watchLaterAt", Group: "library", Type: "date", Unit: "unix ms", Description: "稍后再看加入时间，0 表示不在队列", Filters: []string{"--watch-later"}},
+		{Name: "playlist", Group: "library", Type: "array<int>", Description: "所属片单 ID（0 为稍后再看）", Filters: []string{"--playlist"}},
 		{Name: "mosaicRestored", Group: "library", Type: "bool", Filters: []string{"--mosaic-restored"}},
 		{Name: "unprobed", Group: "local", Type: "bool", Description: "视频编码为空", Filters: []string{"--unprobed"}},
 		{Name: "actors", Group: "scraped", Type: "array<string>", Filters: []string{"--actor"}},

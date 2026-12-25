@@ -13,6 +13,7 @@ import (
 
 	"muse-app/backend/database"
 	"muse-app/backend/jav"
+	"muse-app/backend/playlist"
 	"muse-app/backend/video"
 )
 
@@ -193,6 +194,19 @@ func fixture(t *testing.T) (string, map[string]int64) {
 		IsUncensored: &uncensored, Provider: "avmoo",
 	}, jav.StatusFailed, jav.CoverNone, "")
 
+	if err := videos.SetWatchLaterAt(ids["v1"], created(2024, time.April, 2)); err != nil {
+		t.Fatalf("set watch later fixture: %v", err)
+	}
+	playlists := playlist.NewSQLiteRepository(db)
+	customPlaylist, err := playlists.Create("待看片单", created(2024, time.April, 3))
+	if err != nil {
+		t.Fatalf("create playlist fixture: %v", err)
+	}
+	if err := playlists.AddVideos(customPlaylist.ID, []int64{ids["v2"], ids["v3"]}, created(2024, time.April, 3)); err != nil {
+		t.Fatalf("add playlist fixture: %v", err)
+	}
+	ids["playlist"] = customPlaylist.ID
+
 	if err := db.Close(); err != nil {
 		t.Fatalf("close fixture database: %v", err)
 	}
@@ -289,6 +303,95 @@ func TestListScrapedMetadataFilters(t *testing.T) {
 				t.Fatalf("v3 metadata = %#v, want nil", item.Metadata)
 			}
 		}
+	}
+}
+
+func TestWatchLaterAndPlaylists(t *testing.T) {
+	dbPath, ids := fixture(t)
+	listTests := []struct {
+		name string
+		args []string
+		want []int64
+	}{
+		{"watch later flag", []string{"--watch-later"}, []int64{ids["v1"]}},
+		{"watch later playlist id", []string{"--playlist", "0"}, []int64{ids["v1"]}},
+		{"watch later playlist name", []string{"--playlist", "稍后再看"}, []int64{ids["v1"]}},
+		{"custom playlist id", []string{"--playlist", strconv.FormatInt(ids["playlist"], 10)}, []int64{ids["v2"], ids["v3"]}},
+		{"custom playlist name", []string{"--playlist", "待看片单"}, []int64{ids["v2"], ids["v3"]}},
+		{"sort watch later", []string{"--sort", "watch-later", "--order", "desc", "--limit", "1"}, []int64{ids["v1"]}},
+	}
+	for _, tt := range listTests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, output, stderr := runCLI(t, dbPath, append([]string{"list", "--json"}, tt.args...)...)
+			if code != 0 {
+				t.Fatalf("exit = %d, stderr = %s", code, stderr)
+			}
+			assertIDs(t, listIDs(decodeList(t, output)), tt.want)
+		})
+	}
+
+	code, _, stderr := runCLI(t, dbPath, "list", "--json", "--watch-later", "--playlist", "0")
+	if code != exitUsage {
+		t.Fatalf("conflicting flags exit = %d, stderr = %s; want %d", code, stderr, exitUsage)
+	}
+	code, _, stderr = runCLI(t, dbPath, "list", "--json", "--playlist", "不存在的片单")
+	if code != exitNotFound {
+		t.Fatalf("missing playlist exit = %d, stderr = %s; want %d", code, stderr, exitNotFound)
+	}
+
+	code, output, stderr := runCLI(t, dbPath, "playlists", "--json")
+	if code != 0 {
+		t.Fatalf("playlists exit = %d, stderr = %s", code, stderr)
+	}
+	var lists playlistListResponse
+	if err := json.Unmarshal([]byte(output), &lists); err != nil {
+		t.Fatalf("decode playlists: %v\n%s", err, output)
+	}
+	if lists.Total != 2 || len(lists.Items) != 2 {
+		t.Fatalf("playlists = %#v", lists)
+	}
+	watch := lists.Items[0]
+	if watch.ID != playlist.WatchLaterID || watch.Name != playlist.WatchLaterName || !watch.BuiltIn || watch.Count != 1 {
+		t.Fatalf("built-in playlist = %#v", watch)
+	}
+	custom := lists.Items[1]
+	if custom.ID != ids["playlist"] || custom.Name != "待看片单" || custom.BuiltIn || custom.Count != 2 {
+		t.Fatalf("custom playlist = %#v", custom)
+	}
+
+	code, output, stderr = runCLI(t, dbPath, "show", strconv.FormatInt(ids["v1"], 10), "--json")
+	if code != 0 {
+		t.Fatalf("show v1 exit = %d, stderr = %s", code, stderr)
+	}
+	var shown showResponse
+	if err := json.Unmarshal([]byte(output), &shown); err != nil {
+		t.Fatalf("decode show v1: %v", err)
+	}
+	if len(shown.Playlists) != 1 || shown.Playlists[0].ID != playlist.WatchLaterID || !shown.Playlists[0].BuiltIn {
+		t.Fatalf("v1 playlists = %#v", shown.Playlists)
+	}
+	code, output, stderr = runCLI(t, dbPath, "show", strconv.FormatInt(ids["v2"], 10), "--json")
+	if code != 0 {
+		t.Fatalf("show v2 exit = %d, stderr = %s", code, stderr)
+	}
+	shown = showResponse{}
+	if err := json.Unmarshal([]byte(output), &shown); err != nil {
+		t.Fatalf("decode show v2: %v", err)
+	}
+	if len(shown.Playlists) != 1 || shown.Playlists[0].ID != ids["playlist"] || shown.Playlists[0].Name != "待看片单" {
+		t.Fatalf("v2 playlists = %#v", shown.Playlists)
+	}
+
+	code, output, stderr = runCLI(t, dbPath, "stats", "--json")
+	if code != 0 {
+		t.Fatalf("stats exit = %d, stderr = %s", code, stderr)
+	}
+	var stats statsResponse
+	if err := json.Unmarshal([]byte(output), &stats); err != nil {
+		t.Fatalf("decode stats: %v", err)
+	}
+	if stats.WatchLater != 1 || stats.Playlists != 2 {
+		t.Fatalf("stats = %#v", stats)
 	}
 }
 

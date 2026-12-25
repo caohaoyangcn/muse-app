@@ -53,6 +53,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		runErr = runActors(global, commandArgs, stdout, stderr)
 	case "tags":
 		runErr = runTags(global, commandArgs, stdout, stderr)
+	case "playlists":
+		runErr = runPlaylists(global, commandArgs, stdout, stderr)
 	case "facets":
 		runErr = runFacets(global, commandArgs, stdout, stderr)
 	case "fields":
@@ -154,6 +156,7 @@ func printRootHelp(w io.Writer) {
   show      按 ID、番号、文件名或路径查看一部影片
   actors    查看演员索引
   tags      查看标签及出现次数
+  playlists 查看片单（含内置的稍后再看）
   facets    查看可筛选的元数据取值分布
   fields    查看所有可筛选字段（机器可读契约）
   stats     查看片库统计
@@ -174,6 +177,9 @@ func printRootHelp(w io.Writer) {
   muse-cli list --min-height 1080 --video-codec hevc --min-size 2GB --json
   muse-cli list --ext mkv --min-duration 60m --sort bitrate --order desc --json
   muse-cli list --never-opened --status available --json
+  muse-cli list --watch-later --json
+  muse-cli list --playlist 稍后再看 --json
+  muse-cli playlists --json
   muse-cli list --studio FALENO --year 2024 --with-metadata --json
   muse-cli show ABW-180 --json
   muse-cli facets --json

@@ -14,6 +14,7 @@ import (
 	"muse-app/backend/database"
 	"muse-app/backend/jav"
 	"muse-app/backend/platform"
+	"muse-app/backend/playlist"
 	"muse-app/backend/video"
 )
 
@@ -79,9 +80,11 @@ func openLibrary(global globalOptions, stderr io.Writer) (*libraryHandle, error)
 	videoSvc := video.NewService(videoRepo, nil, dataDir, log, nil)
 	javSvc := jav.NewService(jav.NewSQLiteRepository(db), videoRepo, nil, filepath.Join(dataDir, "covers", "jav"), nil, log, 1)
 	cloudSvc := cloud.NewService(cloud.NewSQLiteRepository(db), nil, log)
+	playlistSvc := playlist.NewService(playlist.NewSQLiteRepository(db), nil)
 	lib := api.New(videoSvc, log)
 	lib.SetJavService(javSvc)
 	lib.SetCloudService(cloudSvc)
+	lib.SetPlaylistService(playlistSvc)
 
 	return &libraryHandle{
 		lib:           lib,

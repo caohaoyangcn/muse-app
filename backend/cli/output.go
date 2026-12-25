@@ -60,7 +60,7 @@ func printListTable(w io.Writer, rows []videoRow, withMetadata bool) {
 	_ = tw.Flush()
 }
 
-func printShow(w io.Writer, v video.Video, metadata *jav.Detail) {
+func printShow(w io.Writer, v video.Video, metadata *jav.Detail, playlists []playlistRef) {
 	printKV(w, "ID", fmt.Sprintf("%d", v.ID))
 	printKV(w, "Code", emptyDash(displayCode(v)))
 	printKV(w, "Title", emptyDash(displayTitle(v)))
@@ -85,6 +85,8 @@ func printShow(w io.Writer, v video.Video, metadata *jav.Detail) {
 	printKV(w, "Last opened", formatTimeMillis(v.LastOpenedAt))
 	printKV(w, "Likes", fmt.Sprintf("%d", v.LikeCount))
 	printKV(w, "Mosaic restored", yesNo(v.MosaicRestored))
+	printKV(w, "Watch later", formatTimeMillis(v.WatchLaterAt))
+	printKV(w, "Playlists", formatPlaylistRefs(playlists))
 	printKV(w, "Actors", emptyDash(strings.Join(v.Actors, ", ")))
 	printKV(w, "Tags", emptyDash(strings.Join(v.Tags, ", ")))
 	if v.Notes != "" {
@@ -218,6 +220,8 @@ func printStats(w io.Writer, stats statsResponse) {
 	printKV(w, "Scraped", fmt.Sprintf("%d", stats.Scraped))
 	printKV(w, "With actors", fmt.Sprintf("%d", stats.WithActors))
 	printKV(w, "With tags", fmt.Sprintf("%d", stats.WithTags))
+	printKV(w, "Watch later", fmt.Sprintf("%d", stats.WatchLater))
+	printKV(w, "Playlists", fmt.Sprintf("%d", stats.Playlists))
 }
 
 func printInfo(w io.Writer, info infoResponse) {

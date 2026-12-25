@@ -25,8 +25,9 @@ type listResponse struct {
 }
 
 type showResponse struct {
-	Video    video.Video `json:"video"`
-	Metadata *jav.Detail `json:"metadata"`
+	Video     video.Video    `json:"video"`
+	Metadata  *jav.Detail    `json:"metadata"`
+	Playlists []playlistRef  `json:"playlists"`
 }
 
 type actorListResponse struct {
@@ -73,6 +74,8 @@ type statsResponse struct {
 	Scraped         int   `json:"scraped"`
 	WithActors      int   `json:"withActors"`
 	WithTags        int   `json:"withTags"`
+	WatchLater      int   `json:"watchLater"`
+	Playlists       int   `json:"playlists"`
 }
 
 type infoResponse struct {
@@ -134,6 +137,13 @@ func runList(global globalOptions, args []string, stdout, stderr io.Writer) erro
 		return err
 	}
 	filtered := filterVideos(videos, metadata, f)
+	if strings.TrimSpace(f.Playlist) != "" {
+		members, err := playlistMembership(handle.lib, f.Playlist)
+		if err != nil {
+			return err
+		}
+		filtered = filterByIDSet(filtered, members)
+	}
 	sortVideos(filtered, metadata, f.Sort, f.Order)
 	total := len(filtered)
 	page := paginate(filtered, f.Limit, f.Offset)
@@ -195,6 +205,8 @@ func registerListFlags(fs *flag.FlagSet, f *filters) {
 	fs.Var(&f.MaxLikes, "max-likes", "最高点赞数")
 	fs.BoolVar(&f.MosaicRestored, "mosaic-restored", false, "只看马赛克破解标记的影片")
 	fs.BoolVar(&f.Unprobed, "unprobed", false, "只看尚未探测出视频编码的影片")
+	fs.BoolVar(&f.WatchLater, "watch-later", false, "只看稍后再看队列中的影片")
+	fs.StringVar(&f.Playlist, "playlist", "", "只看指定片单中的影片：ID（0 为稍后再看）或名称")
 
 	fs.Var(&f.Studios, "studio", "片商，精确匹配，可重复")
 	fs.Var(&f.Series, "series", "系列，精确匹配，可重复")
@@ -213,7 +225,7 @@ func registerListFlags(fs *flag.FlagSet, f *filters) {
 	fs.BoolVar(&f.NoCover, "no-cover", false, "只看没有刮削封面的影片")
 	fs.BoolVar(&f.WithMetadata, "with-metadata", false, "在结果中包含刮削元数据对象")
 
-	fs.StringVar(&f.Sort, "sort", "created", "排序字段：created、opened、title、code、name、duration、size、width、height、resolution、bitrate、fps、likes、release、studio")
+	fs.StringVar(&f.Sort, "sort", "created", "排序字段：created、opened、title、code、name、duration、size、width、height、resolution、bitrate、fps、likes、release、studio、watch-later")
 	fs.StringVar(&f.Order, "order", "desc", "排序方向：asc 或 desc")
 	fs.IntVar(&f.Limit, "limit", 50, "返回条数；0 表示不限制")
 	fs.IntVar(&f.Offset, "offset", 0, "跳过条数")
@@ -257,10 +269,14 @@ flags:
 		}
 	}
 
-	if global.JSON {
-		return writeJSON(stdout, showResponse{Video: selected, Metadata: metadata})
+	playlists, err := videoPlaylists(handle.lib, selected.ID)
+	if err != nil {
+		return err
 	}
-	printShow(stdout, selected, metadata)
+	if global.JSON {
+		return writeJSON(stdout, showResponse{Video: selected, Metadata: metadata, Playlists: playlists})
+	}
+	printShow(stdout, selected, metadata, playlists)
 	return nil
 }
 
@@ -598,10 +614,15 @@ func collectStats(handle *libraryHandle) (statsResponse, error) {
 	if err != nil {
 		return statsResponse{}, databaseError("读取归档失败：%v", err)
 	}
+	playlists, err := handle.lib.ListPlaylists()
+	if err != nil {
+		return statsResponse{}, databaseError("读取片单失败：%v", err)
+	}
 	stats := statsResponse{
-		Videos:   len(videos),
-		Trashed:  len(trash.Videos),
-		Archived: len(archived),
+		Videos:    len(videos),
+		Trashed:   len(trash.Videos),
+		Archived:  len(archived),
+		Playlists: len(playlists),
 	}
 	for _, v := range videos {
 		stats.TotalSizeBytes += v.FileSize
@@ -627,6 +648,9 @@ func collectStats(handle *libraryHandle) (statsResponse, error) {
 		}
 		if len(v.Tags) > 0 {
 			stats.WithTags++
+		}
+		if v.WatchLaterAt > 0 {
+			stats.WatchLater++
 		}
 	}
 	return stats, nil

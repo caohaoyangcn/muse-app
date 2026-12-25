@@ -164,6 +164,9 @@ func matchesLocal(v video.Video, f *filters) bool {
 	if f.Unprobed && v.VideoCodec != "" {
 		return false
 	}
+	if f.WatchLater && v.WatchLaterAt <= 0 {
+		return false
+	}
 	return true
 }
 
@@ -375,6 +378,8 @@ func compareVideos(a, b video.Video, metadata map[int64]jav.Detail, field string
 		return compareText(detailValue(metadata, a.ID).Studio, detailValue(metadata, b.ID).Studio)
 	case "release":
 		return compareInt64(releaseValue(metadata, a.ID), releaseValue(metadata, b.ID))
+	case "watch-later":
+		return compareInt64(a.WatchLaterAt, b.WatchLaterAt)
 	default:
 		return compareInt64(a.CreatedAt, b.CreatedAt)
 	}
