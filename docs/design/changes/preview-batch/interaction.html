@@ -1,0 +1,1288 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>全库预览预处理 · 设置页 · 本地 UI 稿</title>
+    <link rel="icon" href="data:," />
+    <style>
+      @font-face {
+        font-family: "Sarasa UI SC";
+        src: url("../../../../frontend/src/assets/fonts/SarasaUiSC-Regular.woff2") format("woff2");
+        font-weight: 400;
+        font-display: block;
+      }
+
+      :root {
+        --bg: #17171b;
+        --panel: #1d1d23;
+        --panel-2: #232329;
+        --card: #26262d;
+        --border: #32323a;
+        --text: #e9e9ec;
+        --muted: #9b9ba5;
+        --faint: #75757f;
+        --accent: #7c5cff;
+        --accent-text: #b3a2ff;
+        --accent-bg: #2a2642;
+        --danger: #e5534b;
+        --success: #7ad9a2;
+        --warning: #e0b64f;
+        --media: #111114;
+        --radius: 10px;
+        --review-bg: #0f0f13;
+        --review-border: #292932;
+        --font: "Sarasa UI SC", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+      }
+
+      * { box-sizing: border-box; }
+
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background: var(--review-bg);
+        color: var(--text);
+        font-family: var(--font);
+        font-size: 13px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      button, input { font: inherit; color: inherit; }
+      button { cursor: pointer; }
+
+      .icon {
+        width: 16px;
+        height: 16px;
+        flex: 0 0 auto;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .icon-sm { width: 12px; height: 12px; }
+      .icon-xs { width: 10px; height: 10px; }
+
+      /* ---- review chrome ---- */
+      .review-bar {
+        position: sticky;
+        top: 0;
+        z-index: 100;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px 22px;
+        padding: 12px 24px;
+        border-bottom: 1px solid var(--review-border);
+        background: rgba(15, 15, 19, 0.96);
+        backdrop-filter: blur(14px);
+      }
+
+      .review-title {
+        display: flex;
+        flex: 1 1 280px;
+        align-items: center;
+        gap: 11px;
+        min-width: 250px;
+      }
+
+      .review-mark {
+        display: grid;
+        width: 30px;
+        height: 30px;
+        flex: 0 0 30px;
+        place-items: center;
+        border: 1px solid rgba(124, 92, 255, 0.42);
+        border-radius: 9px;
+        background: rgba(124, 92, 255, 0.14);
+        color: var(--accent-text);
+      }
+
+      .review-title h1 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 1.35;
+      }
+
+      .review-title p {
+        margin: 1px 0 0;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.4;
+      }
+
+      .control-group,
+      .segmented {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+
+      .control-label {
+        color: var(--faint);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .segmented {
+        flex-wrap: wrap;
+        gap: 2px;
+        padding: 3px;
+        border: 1px solid var(--review-border);
+        border-radius: 8px;
+        background: #15151a;
+      }
+
+      .segmented button {
+        height: 26px;
+        padding: 0 9px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .segmented button:hover { color: var(--text); }
+      .segmented button.active { background: var(--accent-bg); color: var(--accent-text); }
+
+      .zoom-chip {
+        flex: 0 0 auto;
+        padding: 4px 9px;
+        border: 1px solid var(--review-border);
+        border-radius: 999px;
+        background: #15151a;
+        color: var(--muted);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      /* ---- stage ---- */
+      .stage-shell { padding: 20px 22px 34px; }
+
+      .stage-head {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 16px;
+        max-width: 1440px;
+        margin: 0 auto 12px;
+      }
+
+      .stage-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
+
+      .stage-head p {
+        max-width: 840px;
+        margin: 3px 0 0;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.6;
+      }
+
+      .state-chip {
+        flex: 0 0 auto;
+        padding: 4px 10px;
+        border: 1px solid rgba(124, 92, 255, 0.35);
+        border-radius: 999px;
+        background: rgba(124, 92, 255, 0.1);
+        color: var(--accent-text);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .stage-scroll { max-width: 1440px; margin: 0 auto; }
+      .stage-fit { position: relative; margin: 0 auto; }
+
+      .device-frame {
+        position: absolute;
+        top: 0;
+        left: 0;
+        overflow: hidden;
+        border: 1px solid #3a3a45;
+        border-radius: 12px;
+        background: var(--bg);
+        box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45);
+        transform-origin: top left;
+      }
+
+      .notes-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+        max-width: 1440px;
+        margin: 14px auto 0;
+      }
+
+      .notes-grid > div,
+      .touch-note {
+        padding: 9px 11px;
+        border: 1px solid var(--review-border);
+        border-radius: 8px;
+        background: #141419;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.55;
+      }
+
+      .notes-grid strong,
+      .touch-note strong {
+        display: block;
+        margin-bottom: 2px;
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .touch-note { max-width: 1440px; margin: 8px auto 0; }
+      .touch-note strong { display: inline; margin: 0 6px 0 0; }
+
+      /* ---- settings page ---- */
+      .app {
+        display: flex;
+        width: 100%;
+        height: 100%;
+        flex-direction: column;
+        background: var(--bg);
+      }
+
+      .settings-header {
+        display: flex;
+        height: 46px;
+        flex: 0 0 46px;
+        align-items: center;
+        gap: 12px;
+        padding: 0 20px;
+        border-bottom: 1px solid var(--border);
+        background: var(--panel);
+      }
+
+      .settings-header h1 {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 600;
+        letter-spacing: 0.2px;
+      }
+
+      .back-btn {
+        height: 30px;
+        margin-left: auto;
+        padding: 0 12px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--panel-2);
+        color: var(--text);
+        font-size: 12px;
+      }
+
+      .settings-body {
+        display: flex;
+        min-height: 0;
+        flex: 1;
+      }
+
+      .settings-nav {
+        display: flex;
+        width: 200px;
+        flex: 0 0 200px;
+        flex-direction: column;
+        gap: 2px;
+        padding: 10px;
+        border-right: 1px solid var(--border);
+        background: var(--panel);
+      }
+
+      .nav-item {
+        display: flex;
+        height: 32px;
+        align-items: center;
+        gap: 8px;
+        padding: 0 8px;
+        border-radius: 6px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .nav-item.active {
+        background: var(--accent-bg);
+        color: var(--text);
+        font-weight: 500;
+      }
+
+      .settings-main {
+        min-width: 0;
+        flex: 1;
+        overflow-y: auto;
+        padding: 24px 24px 28px;
+      }
+
+      .appearance {
+        max-width: 820px;
+      }
+
+      .appearance > h2 {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 600;
+        line-height: 24px;
+      }
+
+      .appearance > .lede {
+        max-width: 600px;
+        margin: 4px 0 20px;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 20px;
+      }
+
+      .card {
+        margin-top: 16px;
+        padding: 20px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--panel);
+      }
+
+      .card:first-of-type { margin-top: 0; }
+
+      .card-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .card h3 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+        line-height: 20px;
+      }
+
+      .card-desc {
+        max-width: 560px;
+        margin: 4px 0 0;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 20px;
+      }
+
+      .tiny-note {
+        margin: 14px 0 0;
+        padding-top: 12px;
+        border-top: 1px solid var(--border);
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 18px;
+      }
+
+      .tiny-note code {
+        padding: 1px 4px;
+        border-radius: 4px;
+        background: var(--panel-2);
+        color: var(--text);
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-size: 10.5px;
+      }
+
+      .pill {
+        display: inline-flex;
+        height: 22px;
+        align-items: center;
+        gap: 4px;
+        padding: 0 8px;
+        border-radius: 999px;
+        background: rgba(155, 155, 165, 0.14);
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1;
+        white-space: nowrap;
+      }
+
+      .pill.success { background: rgba(122, 217, 162, 0.12); color: var(--success); }
+      .pill.warning { background: rgba(224, 182, 79, 0.13); color: var(--warning); }
+      .pill.danger { background: rgba(229, 83, 75, 0.13); color: var(--danger); }
+      .pill.accent { background: rgba(124, 92, 255, 0.16); color: var(--accent-text); }
+
+      /* context-only compact cards */
+      .mini-options {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-top: 12px;
+      }
+
+      .mini-option {
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--bg);
+      }
+
+      .mini-option.selected {
+        border-color: var(--accent);
+        background: rgba(124, 92, 255, 0.08);
+        box-shadow: 0 0 0 1px rgba(124, 92, 255, 0.32);
+      }
+
+      .mini-option b {
+        display: block;
+        font-size: 12px;
+        font-weight: 500;
+      }
+
+      .mini-option span {
+        display: block;
+        margin-top: 2px;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 16px;
+      }
+
+      .switch-row {
+        display: flex;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .switch-label {
+        color: var(--muted);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      .switch {
+        position: relative;
+        width: 36px;
+        height: 20px;
+        flex: 0 0 36px;
+        padding: 0;
+        border: 0;
+        border-radius: 999px;
+        background: #4a4a56;
+        transition: background 0.16s ease;
+      }
+
+      .switch::after {
+        content: "";
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: #f4f4f6;
+        transition: transform 0.16s ease;
+      }
+
+      .switch[aria-checked="true"] { background: var(--accent); }
+      .switch[aria-checked="true"]::after { transform: translateX(16px); }
+      .switch:disabled { opacity: 0.5; cursor: default; }
+
+      /* ---- batch panel ---- */
+      .batch-title-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .batch-body { margin-top: 16px; }
+
+      .progress-meta {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .progress-meta strong {
+        color: var(--text);
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .progress-meta .pct {
+        color: var(--text);
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .progress-track {
+        position: relative;
+        height: 6px;
+        overflow: hidden;
+        margin-top: 8px;
+        border-radius: 999px;
+        background: var(--panel-2);
+      }
+
+      .progress-fill {
+        height: 100%;
+        border-radius: inherit;
+        background: var(--accent);
+        transition: width 0.25s ease;
+      }
+
+      .current-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 34px;
+        margin-top: 12px;
+        padding: 7px 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--bg);
+      }
+
+      .current-text {
+        min-width: 0;
+        flex: 1;
+      }
+
+      .current-label {
+        display: block;
+        color: var(--faint);
+        font-size: 10px;
+        line-height: 14px;
+      }
+
+      .current-name {
+        display: block;
+        overflow: hidden;
+        color: var(--text);
+        font-size: 12px;
+        line-height: 17px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .current-name.wrap {
+        display: -webkit-box;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+      }
+
+      .priority-hint {
+        flex: 0 0 auto;
+        color: var(--muted);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .spinner {
+        width: 14px;
+        height: 14px;
+        flex: 0 0 14px;
+        border: 2px solid rgba(124, 92, 255, 0.25);
+        border-top-color: var(--accent-text);
+        border-radius: 50%;
+        animation: spin 0.9s linear infinite;
+      }
+
+      .pause-mark {
+        display: inline-flex;
+        width: 14px;
+        height: 14px;
+        flex: 0 0 14px;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        color: var(--warning);
+      }
+
+      .pause-mark i {
+        display: block;
+        width: 3px;
+        height: 10px;
+        border-radius: 1px;
+        background: currentColor;
+      }
+
+      @keyframes spin { to { transform: rotate(360deg); } }
+
+      .stats-row {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 10px;
+      }
+
+      .stat {
+        display: flex;
+        min-width: 0;
+        align-items: baseline;
+        gap: 5px;
+        padding: 7px 10px;
+        border-radius: 8px;
+        background: var(--panel-2);
+        color: var(--muted);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .stat b {
+        overflow: hidden;
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        text-overflow: ellipsis;
+      }
+
+      .stat.is-failed b { color: var(--danger); }
+
+      .batch-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-top: 12px;
+      }
+
+      .btn {
+        display: inline-flex;
+        height: 30px;
+        align-items: center;
+        gap: 5px;
+        padding: 0 11px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--panel-2);
+        color: var(--text);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      .btn:hover { border-color: #43434f; background: #292930; }
+      .btn.primary { border-color: var(--accent); background: var(--accent); color: #fff; }
+      .btn.primary:hover { background: #8f74ff; }
+      .btn:disabled { opacity: 0.45; cursor: default; }
+
+      .batch-foot {
+        margin-top: 12px;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 17px;
+      }
+
+      .batch-foot code {
+        padding: 1px 4px;
+        border-radius: 4px;
+        background: var(--panel-2);
+        color: var(--text);
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-size: 10.5px;
+      }
+
+      .done-banner,
+      .empty-state,
+      .error-box {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: var(--bg);
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 18px;
+      }
+
+      .done-banner { border: 1px solid rgba(122, 217, 162, 0.22); background: rgba(122, 217, 162, 0.06); }
+      .done-banner .icon { color: var(--success); margin-top: 2px; }
+      .done-banner strong { display: block; color: var(--text); font-weight: 600; }
+
+      .empty-state {
+        align-items: center;
+        padding: 18px 12px;
+        border: 1px dashed var(--border);
+        background: transparent;
+      }
+
+      .empty-icon {
+        display: grid;
+        width: 30px;
+        height: 30px;
+        flex: 0 0 30px;
+        place-items: center;
+        border-radius: 8px;
+        background: var(--panel-2);
+        color: var(--muted);
+      }
+
+      .empty-state strong { display: block; color: var(--text); font-weight: 500; }
+
+      .error-box {
+        border: 1px solid rgba(229, 83, 75, 0.26);
+        background: rgba(229, 83, 75, 0.07);
+      }
+
+      .error-box .icon { color: var(--danger); margin-top: 2px; }
+      .error-box strong { display: block; color: var(--text); font-weight: 600; }
+      .error-detail { margin-top: 2px; color: var(--muted); }
+
+      .skeleton {
+        overflow: hidden;
+        position: relative;
+        border-radius: 6px;
+        background: var(--panel-2);
+      }
+
+      .skeleton::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.05), transparent);
+        transform: translateX(-100%);
+        animation: shimmer 1.3s ease infinite;
+      }
+
+      @keyframes shimmer { to { transform: translateX(100%); } }
+
+      .sk-line { height: 10px; }
+      .sk-track { height: 6px; margin-top: 12px; border-radius: 999px; }
+      .sk-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+      .sk-stat { height: 32px; border-radius: 8px; }
+
+      @media (max-width: 900px) {
+        .stage-head { align-items: flex-start; flex-direction: column; }
+        .notes-grid { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="review-bar">
+      <div class="review-title">
+        <span class="review-mark" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M4 5h16v14H4z" /><path d="m10 9 5 3-5 3z" /></svg>
+        </span>
+        <div>
+          <h1>全库预览预处理 · 设置页</h1>
+          <p>Muse Video · 界面 / 悬停自动预览下方 · 桌面专属面板</p>
+        </div>
+      </div>
+      <div class="control-group">
+        <span class="control-label">状态</span>
+        <div class="segmented" id="stateControl" role="group" aria-label="面板状态"></div>
+      </div>
+      <span class="zoom-chip">1440×900 · 桌面</span>
+    </header>
+
+    <main class="stage-shell">
+      <div class="stage-head">
+        <div>
+          <h2 id="stageTitle">设置 → 界面：全库预览预处理</h2>
+          <p id="stageDescription"></p>
+        </div>
+        <span class="state-chip">仅桌面设置页；移动端无此入口</span>
+      </div>
+
+      <div class="stage-scroll" id="stageScroll">
+        <div class="stage-fit" id="stageFit">
+          <div class="device-frame" id="deviceFrame">
+            <div class="app">
+              <header class="settings-header">
+                <h1>设置</h1>
+                <button class="back-btn" type="button">← 返回</button>
+              </header>
+              <div class="settings-body">
+                <nav class="settings-nav" aria-label="设置分类">
+                  <div class="nav-item">◉ 新手引导</div>
+                  <div class="nav-item active">▤ 界面</div>
+                  <div class="nav-item">▣ 局域网访问</div>
+                  <div class="nav-item">▤ 目录监控</div>
+                  <div class="nav-item">▤ 回收站</div>
+                  <div class="nav-item">▤ 网盘（可选）</div>
+                  <div class="nav-item">▤ 网络代理</div>
+                  <div class="nav-item">▤ JavBus</div>
+                  <div class="nav-item">▤ FC2CMADB</div>
+                  <div class="nav-item">▤ 片名翻译</div>
+                  <div class="nav-item">▤ JavDB 与评论</div>
+                </nav>
+                <main class="settings-main">
+                  <section class="appearance">
+                    <h2>界面</h2>
+                    <p class="lede">调整桌面端的工作区标签栏布局。设置会立即生效并保存在本机，不影响局域网移动端。</p>
+
+                    <div class="card">
+                      <div class="card-head">
+                        <div>
+                          <h3>工作区标签栏方向</h3>
+                          <p class="card-desc">上下文卡片：与本次变更无关，仅保留位置关系供对照。</p>
+                        </div>
+                        <span class="pill success">✓ 已保存</span>
+                      </div>
+                      <div class="mini-options">
+                        <div class="mini-option selected">
+                          <b>◉ 水平（默认）</b>
+                          <span>位于顶栏下方，侧边栏保持 240px。</span>
+                        </div>
+                        <div class="mini-option">
+                          <b>○ 垂直</b>
+                          <span>位于侧边栏与主界面之间，可拖拽调宽。</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="card">
+                      <div class="card-head">
+                        <div>
+                          <div class="batch-title-row">
+                            <h3>悬停自动预览</h3>
+                            <span class="pill success">已开启</span>
+                          </div>
+                          <p class="card-desc">
+                            鼠标在收藏库卡片上停留 0.25 秒后，自动播放约 15 秒的静音循环预览；首次悬停需要生成，之后直接命中缓存。
+                          </p>
+                        </div>
+                        <button class="switch" type="button" role="switch" aria-checked="true" aria-label="悬停自动预览" disabled></button>
+                      </div>
+                      <p class="tiny-note">
+                        预览片是本地生成的派生文件，位于数据目录 <code>previews/</code>，只读取源视频，不会改动源文件。此设置只保存在本机，不影响局域网移动端；移动端长按封面预览不受此开关影响。
+                      </p>
+                    </div>
+
+                    <div class="card" id="batchCard"></div>
+                  </section>
+                </main>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="notes-grid">
+        <div>
+          <strong>交互范围</strong>
+          只新增「全库预览预处理」面板；上方两张卡片为上下文简化稿，结构、文案与交互均不变。
+        </div>
+        <div>
+          <strong>持久化与控制</strong>
+          开关「启动时自动续跑」存后端设置；开启即开始检查全库，关闭即停止本次后台作业。暂停只停当前会话，重启后仍按开关续跑。
+        </div>
+        <div>
+          <strong>只读源视频</strong>
+          与按需预览共用同一套 <code>previews/</code> 缓存和指纹；后台只补缺口，已就绪 / 可复用的记录不重新编码。
+        </div>
+      </div>
+      <div class="touch-note">
+        <strong>已确认规则（2026-12-25）</strong>
+        关闭开关立即停止本次作业且下次启动不续跑；暂停只停当前会话，继续从当前视频接着生成；已完成点「重新检查」重新扫描补缺口，不删除既有缓存、不重新编码已就绪项；失败条目计入「失败」并沿用 10 分钟冷却。交互优先：悬停 / 长按的按需请求插到批量当前视频之后优先执行。
+      </div>
+    </main>
+
+    <script>
+      const STATES = {
+        running: {
+          label: "运行中",
+          title: "设置 → 界面：全库预览预处理 · 运行中",
+          description:
+            "默认状态：启动后自动扫描全库并串行生成；展示进度、当前视频与成功 / 跳过 / 失败统计，可暂停，也可关闭自动续跑停止。",
+        },
+        paused: {
+          label: "已暂停",
+          title: "设置 → 界面：全库预览预处理 · 已暂停",
+          description:
+            "用户暂停后保留已生成缓存与当前进度；可一键继续。关闭「启动时自动续跑」会停止并在下次启动保持关闭。",
+        },
+        done: {
+          label: "已完成",
+          title: "设置 → 界面：全库预览预处理 · 已完成",
+          description:
+            "所有视频检查完毕；保留跳过原因与失败统计，并提供「重新检查」入口补新增视频或重试冷却后的失败项。",
+        },
+        off: {
+          label: "未开启",
+          title: "设置 → 界面：全库预览预处理 · 未开启",
+          description:
+            "「启动时自动续跑」关闭时不启动后台作业，也不显示进度条；悬停与长按仍按需生成单条预览。",
+        },
+        empty: {
+          label: "空库",
+          title: "设置 → 界面：全库预览预处理 · 无可处理视频",
+          description:
+            "库为空，或全部视频都属于网盘、缺失、离线目录、过短等不进入后台队列的类型。",
+        },
+        loading: {
+          label: "读取中",
+          title: "设置 → 界面：全库预览预处理 · 读取中",
+          description:
+            "进入设置页时异步读取后端作业状态；骨架保持面板高度稳定，避免数字与按钮跳动。",
+        },
+        error: {
+          label: "读取失败",
+          title: "设置 → 界面：全库预览预处理 · 读取失败",
+          description:
+            "状态接口失败（如数据目录不可写或后端尚未就绪）时显示错误与重试；已生成的缓存不受影响。",
+        },
+        long: {
+          label: "超长内容",
+          title: "设置 → 界面：全库预览预处理 · 超长内容",
+          description:
+            "极长片名与大库计数：当前片名最多两行截断（悬停查看全名），统计数字保持不换行、不撑破卡片。",
+        },
+      };
+
+      const stateKeys = Object.keys(STATES);
+      const params = new URLSearchParams(location.search);
+      let currentState = stateKeys.includes(params.get("state")) ? params.get("state") : "running";
+      let loadingTimer = 0;
+
+      const stateControl = document.getElementById("stateControl");
+      const batchCard = document.getElementById("batchCard");
+      const stageTitle = document.getElementById("stageTitle");
+      const stageDescription = document.getElementById("stageDescription");
+
+      function button(label, action, variant) {
+        return `<button class="btn${variant ? " " + variant : ""}" type="button" data-action="${action}">${label}</button>`;
+      }
+
+      function switchButton(checked, disabled) {
+        return `<button class="switch" type="button" role="switch" aria-checked="${checked}" data-action="toggle-auto" aria-label="启动时自动续跑"${disabled ? " disabled" : ""}></button>`;
+      }
+
+      function statsRow({ generated, skipped, failed }) {
+        return `
+          <div class="stats-row">
+            <div class="stat"><b>${generated}</b><span>新生成</span></div>
+            <div class="stat"><b>${skipped}</b><span>跳过</span></div>
+            <div class="stat${failed ? " is-failed" : ""}"><b>${failed}</b><span>失败</span></div>
+          </div>`;
+      }
+
+      function renderBatch() {
+        if (currentState === "running") {
+          return `
+            <div class="card-head">
+              <div>
+                <div class="batch-title-row">
+                  <h3>全库预览预处理</h3>
+                  <span class="pill accent"><span class="spinner" style="width:10px;height:10px;border-width:1.5px;flex-basis:10px"></span>后台生成中</span>
+                </div>
+                <p class="card-desc">启动后在后台按顺序为全库视频生成预览，不进入任务中心。已生成的指纹一致缓存直接复用；网盘、缺失、离线与不足 1 秒的视频自动跳过。</p>
+              </div>
+              <div class="switch-row">
+                <span class="switch-label">启动时自动续跑</span>
+                ${switchButton(true, false)}
+              </div>
+            </div>
+            <div class="batch-body">
+              <div class="progress-meta">
+                <span>已检查 <strong>335</strong> / 1,423 部视频</span>
+                <span class="pct">24%</span>
+              </div>
+              <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="24"><div class="progress-fill" style="width:24%"></div></div>
+              <div class="current-row">
+                <span class="spinner" aria-hidden="true"></span>
+                <div class="current-text">
+                  <span class="current-label">正在生成</span>
+                  <span class="current-name" title="SSIS-982 夏の終わりに、彼女が…">SSIS-982 夏の終わりに、彼女が…</span>
+                </div>
+                <span class="priority-hint">悬停 / 长按优先插队</span>
+              </div>
+              ${statsRow({ generated: 312, skipped: 20, failed: 3 })}
+              <div class="batch-actions">${button("暂停", "pause")}</div>
+              <p class="batch-foot">已用约 18 分钟，预计还需约 42 分钟。预览写至数据目录 <code>previews/</code>，只读源视频；按 640p / 15 秒规格，单条约 0.5 MB。退出或暂停会保留已生成的缓存。</p>
+            </div>`;
+        }
+
+        if (currentState === "paused") {
+          return `
+            <div class="card-head">
+              <div>
+                <div class="batch-title-row">
+                  <h3>全库预览预处理</h3>
+                  <span class="pill warning">已暂停</span>
+                </div>
+                <p class="card-desc">后台作业已暂停，不会继续占用 CPU；已生成的预览和当前进度都会保留。</p>
+              </div>
+              <div class="switch-row">
+                <span class="switch-label">启动时自动续跑</span>
+                ${switchButton(true, false)}
+              </div>
+            </div>
+            <div class="batch-body">
+              <div class="progress-meta">
+                <span>已检查 <strong>335</strong> / 1,423 部视频</span>
+                <span class="pct">24%</span>
+              </div>
+              <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="24"><div class="progress-fill" style="width:24%"></div></div>
+              <div class="current-row">
+                <span class="pause-mark" aria-hidden="true"><i></i><i></i></span>
+                <div class="current-text">
+                  <span class="current-label">已暂停在</span>
+                  <span class="current-name" title="SSIS-982 夏の終わりに、彼女が…">SSIS-982 夏の終わりに、彼女が…</span>
+                </div>
+                <span class="priority-hint">继续后从这条接着生成</span>
+              </div>
+              ${statsRow({ generated: 312, skipped: 20, failed: 3 })}
+              <div class="batch-actions">${button("继续", "resume", "primary")}</div>
+              <p class="batch-foot">点击「继续」会从当前视频接着生成。关闭「启动时自动续跑」会停止本次作业，并在下次启动时保持关闭。</p>
+            </div>`;
+        }
+
+        if (currentState === "done") {
+          return `
+            <div class="card-head">
+              <div>
+                <div class="batch-title-row">
+                  <h3>全库预览预处理</h3>
+                  <span class="pill success">已完成</span>
+                </div>
+                <p class="card-desc">启动后在后台按顺序为全库视频生成预览，不进入任务中心。已生成的指纹一致缓存直接复用。</p>
+              </div>
+              <div class="switch-row">
+                <span class="switch-label">启动时自动续跑</span>
+                ${switchButton(true, false)}
+              </div>
+            </div>
+            <div class="batch-body">
+              <div class="progress-meta">
+                <span>已检查 <strong>1,423</strong> / 1,423 部视频</span>
+                <span class="pct">100%</span>
+              </div>
+              <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div class="progress-fill" style="width:100%"></div></div>
+              ${statsRow({ generated: "1,312", skipped: "108", failed: "3" })}
+              <div class="done-banner" style="margin-top:12px">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+                <div>
+                  <strong>全部视频已检查，无需再处理</strong>
+                  失败条目已记录 10 分钟冷却；稍后可点「重新检查」重试。新增收藏会在下次启动或重新检查时补入。
+                </div>
+              </div>
+              <div class="batch-actions">${button("重新检查", "recheck")}</div>
+              <p class="batch-foot">预览写至数据目录 <code>previews/</code>，只读源视频；关闭「启动时自动续跑」不会删除任何缓存。</p>
+            </div>`;
+        }
+
+        if (currentState === "empty") {
+          return `
+            <div class="card-head">
+              <div>
+                <div class="batch-title-row">
+                  <h3>全库预览预处理</h3>
+                  <span class="pill">无可处理视频</span>
+                </div>
+                <p class="card-desc">启动后在后台按顺序为全库视频生成预览；网盘、缺失、离线与不足 1 秒的视频不会进入后台队列。</p>
+              </div>
+              <div class="switch-row">
+                <span class="switch-label">启动时自动续跑</span>
+                ${switchButton(true, false)}
+              </div>
+            </div>
+            <div class="batch-body">
+              <div class="empty-state">
+                <span class="empty-icon" aria-hidden="true">
+                  <svg class="icon" viewBox="0 0 24 24"><path d="M4 5h16v14H4z" /><path d="m10 9 5 3-5 3z" /></svg>
+                </span>
+                <div>
+                  <strong>暂无需要预处理的视频</strong>
+                  收藏库为空，或视频源文件不可用（网盘、缺失、磁盘离线、时长过短）。
+                </div>
+              </div>
+              <p class="batch-foot">开关保持开启；今后加入视频并重启应用后，会自动续跑检查。</p>
+            </div>`;
+        }
+
+        if (currentState === "loading") {
+          return `
+            <div class="card-head">
+              <div>
+                <div class="batch-title-row">
+                  <h3>全库预览预处理</h3>
+                  <span class="pill">读取中</span>
+                </div>
+                <p class="card-desc">正在读取后台预处理状态与进度…</p>
+              </div>
+              <div class="switch-row">
+                <span class="switch-label">启动时自动续跑</span>
+                ${switchButton(true, true)}
+              </div>
+            </div>
+            <div class="batch-body" aria-busy="true">
+              <div class="skeleton sk-line" style="width:180px"></div>
+              <div class="skeleton sk-track"></div>
+              <div class="skeleton" style="height:36px;margin-top:12px;border-radius:8px"></div>
+              <div class="sk-row">
+                <div class="skeleton sk-stat"></div>
+                <div class="skeleton sk-stat"></div>
+                <div class="skeleton sk-stat"></div>
+              </div>
+              <div class="skeleton sk-line" style="width:58%;margin-top:14px"></div>
+            </div>`;
+        }
+
+        if (currentState === "error") {
+          return `
+            <div class="card-head">
+              <div>
+                <div class="batch-title-row">
+                  <h3>全库预览预处理</h3>
+                  <span class="pill danger">状态不可用</span>
+                </div>
+                <p class="card-desc">后台预处理无法读取当前进度；已有预览缓存和按需悬停不受影响。</p>
+              </div>
+              <div class="switch-row">
+                <span class="switch-label">启动时自动续跑</span>
+                ${switchButton(true, false)}
+              </div>
+            </div>
+            <div class="batch-body">
+              <div class="error-box">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4" /><path d="M12 17h.01" /><path d="M10.3 3.9 2.5 18a2 2 0 0 0 1.7 3h15.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>
+                <div>
+                  <strong>无法读取后台预处理状态</strong>
+                  <div class="error-detail">数据目录不可写，或后端服务暂未就绪。已生成的预览文件不会受影响。</div>
+                </div>
+              </div>
+              <div class="batch-actions">${button("重试", "retry")}</div>
+              <p class="batch-foot">重试只会重新读取状态并补查缺口，不会重新编码已经就绪的预览。</p>
+            </div>`;
+        }
+
+        if (currentState === "long") {
+          const longName = "MIDE-998 特别版 4K 修复合集 第一卷 完整无删减导演剪辑双碟装 附带幕后花絮与特典字幕组精校版 最终章 下集 全收录收藏者限定版 附 60 页画册扫描与未公开访谈完整音轨 双版本对照";
+          return `
+            <div class="card-head">
+              <div style="min-width:0">
+                <div class="batch-title-row">
+                  <h3>全库预览预处理</h3>
+                  <span class="pill accent">后台生成中</span>
+                </div>
+                <p class="card-desc">大库与超长片名：进度与统计不换行，当前片名最多两行截断，不把操作按钮挤出视野。</p>
+              </div>
+              <div class="switch-row">
+                <span class="switch-label">启动时自动续跑</span>
+                ${switchButton(true, false)}
+              </div>
+            </div>
+            <div class="batch-body">
+              <div class="progress-meta">
+                <span>已检查 <strong>9,876</strong> / 12,408 部视频</span>
+                <span class="pct">80%</span>
+              </div>
+              <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="80"><div class="progress-fill" style="width:80%"></div></div>
+              <div class="current-row">
+                <span class="spinner" aria-hidden="true"></span>
+                <div class="current-text" style="min-width:0">
+                  <span class="current-label">正在生成</span>
+                  <span class="current-name wrap" title="${longName}">${longName}</span>
+                </div>
+                <span class="priority-hint">悬停 / 长按优先插队</span>
+              </div>
+              ${statsRow({ generated: "9,612", skipped: "252", failed: "12" })}
+              <div class="batch-actions">${button("暂停", "pause")}</div>
+              <p class="batch-foot">已用约 12 小时 40 分钟，预计还需约 3 小时 10 分钟。数字使用千分位；失败累计 12 条，均保留冷却记录。</p>
+            </div>`;
+        }
+
+        // off
+        return `
+          <div class="card-head">
+            <div>
+              <div class="batch-title-row">
+                <h3>全库预览预处理</h3>
+                <span class="pill">未开启</span>
+              </div>
+              <p class="card-desc">后台不会主动预处理，也不会显示进度。开启后立即检查全库并开始，之后每次启动自动续跑；悬停与长按仍会按需生成单条预览。</p>
+            </div>
+            <div class="switch-row">
+              <span class="switch-label">启动时自动续跑</span>
+              ${switchButton(false, false)}
+            </div>
+          </div>
+          <div class="batch-body">
+            <div class="empty-state">
+              <span class="empty-icon" aria-hidden="true">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M4 5h16v14H4z" /><path d="m10 9 5 3-5 3z" /></svg>
+              </span>
+              <div>
+                <strong>后台预处理已关闭</strong>
+                打开右侧开关即可从当前缓存缺口开始检查；已有预览不会删除，按需预览继续可用。
+              </div>
+            </div>
+            <p class="batch-foot">只读源视频，预览只写入数据目录 <code>previews/</code>。</p>
+          </div>`;
+      }
+
+      function render() {
+        stateControl.querySelectorAll("button").forEach((btn) => {
+          btn.classList.toggle("active", btn.dataset.state === currentState);
+          btn.setAttribute("aria-pressed", String(btn.dataset.state === currentState));
+        });
+        const copy = STATES[currentState];
+        stageTitle.textContent = copy.title;
+        stageDescription.textContent = copy.description;
+        batchCard.innerHTML = renderBatch();
+        document.title = `${copy.label} · 全库预览预处理 · 本地 UI 稿`;
+      }
+
+      function setState(next) {
+        window.clearTimeout(loadingTimer);
+        currentState = next;
+        render();
+      }
+
+      function buildReviewBar() {
+        stateControl.innerHTML = "";
+        stateKeys.forEach((key) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.dataset.state = key;
+          btn.textContent = STATES[key].label;
+          btn.addEventListener("click", () => setState(key));
+          stateControl.appendChild(btn);
+        });
+      }
+
+      batchCard.addEventListener("click", (event) => {
+        const trigger = event.target.closest("[data-action]");
+        if (!trigger || trigger.disabled) return;
+        const action = trigger.dataset.action;
+        if (action === "pause") setState("paused");
+        if (action === "resume") setState("running");
+        if (action === "toggle-auto") {
+          if (currentState === "off") setState("running");
+          else if (currentState === "running" || currentState === "paused" || currentState === "done") setState("off");
+          else if (currentState === "error") setState("off");
+          else if (currentState === "empty") setState("off");
+        }
+        if (action === "recheck" || action === "retry") {
+          setState("loading");
+          loadingTimer = window.setTimeout(() => {
+            currentState = action === "retry" ? "running" : "running";
+            render();
+          }, 900);
+        }
+      });
+
+      function scaleStage() {
+        const stageScroll = document.getElementById("stageScroll");
+        const stageFit = document.getElementById("stageFit");
+        const deviceFrame = document.getElementById("deviceFrame");
+        const width = 1440;
+        const height = 900;
+        const scale = Math.min(1, Math.max(0.3, (stageScroll.clientWidth - 44) / width));
+        stageFit.style.width = `${Math.round(width * scale)}px`;
+        stageFit.style.height = `${Math.round(height * scale)}px`;
+        deviceFrame.style.width = `${width}px`;
+        deviceFrame.style.height = `${height}px`;
+        deviceFrame.style.transform = `scale(${scale})`;
+      }
+
+      buildReviewBar();
+      render();
+      scaleStage();
+      window.addEventListener("resize", scaleStage);
+    </script>
+  </body>
+</html>
