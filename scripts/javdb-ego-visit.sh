@@ -10,6 +10,10 @@ profile="Profile 1"
 count=1
 delay_min=600
 delay_max=1800
+search_dwell_min=1200
+search_dwell_max=4500
+detail_dwell_min=2500
+detail_dwell_max=8000
 max_wait=60
 dry_run=0
 
@@ -27,6 +31,10 @@ usage() {
   --count <N>            访问数量；0 表示无限循环（默认 1；循环模式必须满足延迟安全）
   --delay-min <秒>       两次访问之间随机等待的最小秒数（默认 600）
   --delay-max <秒>       两次访问之间随机等待的最大秒数（默认 1800）
+  --search-dwell-min <毫秒>  搜索页点击前随机停留的最小毫秒数（默认 1200）
+  --search-dwell-max <毫秒>  搜索页点击前随机停留的最大毫秒数（默认 4500）
+  --detail-dwell-min <毫秒>  详情页采集后随机停留的最小毫秒数（默认 2500）
+  --detail-dwell-max <毫秒>  详情页采集后随机停留的最大毫秒数（默认 8000）
   --max-wait <秒>        打开详情页后等待 Muse 写入快照的最长秒数（默认 60）
   --dry-run              只随机选出下一部候选，不打开浏览器
   -h, --help             显示本帮助
@@ -45,6 +53,10 @@ while [[ $# -gt 0 ]]; do
     --count) count=${2:?--count 需要数字}; shift 2 ;;
     --delay-min) delay_min=${2:?--delay-min 需要秒数}; shift 2 ;;
     --delay-max) delay_max=${2:?--delay-max 需要秒数}; shift 2 ;;
+    --search-dwell-min) search_dwell_min=${2:?--search-dwell-min 需要毫秒数}; shift 2 ;;
+    --search-dwell-max) search_dwell_max=${2:?--search-dwell-max 需要毫秒数}; shift 2 ;;
+    --detail-dwell-min) detail_dwell_min=${2:?--detail-dwell-min 需要毫秒数}; shift 2 ;;
+    --detail-dwell-max) detail_dwell_max=${2:?--detail-dwell-max 需要毫秒数}; shift 2 ;;
     --max-wait) max_wait=${2:?--max-wait 需要秒数}; shift 2 ;;
     --dry-run) dry_run=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -102,14 +114,30 @@ if [[ -z "$db" || ! -f "$db" ]]; then
   exit 1
 fi
 
-config_json=$(node - "$db" "$profile" "$count" "$delay_min" "$delay_max" "$max_wait" "$dry_run" <<'NODE'
-const [dbPath, profileId, count, delayMin, delayMax, maxWait, dryRun] = process.argv.slice(2);
+config_json=$(node - "$db" "$profile" "$count" "$delay_min" "$delay_max" "$search_dwell_min" "$search_dwell_max" "$detail_dwell_min" "$detail_dwell_max" "$max_wait" "$dry_run" <<'NODE'
+const [
+  dbPath,
+  profileId,
+  count,
+  delayMin,
+  delayMax,
+  searchDwellMin,
+  searchDwellMax,
+  detailDwellMin,
+  detailDwellMax,
+  maxWait,
+  dryRun,
+] = process.argv.slice(2);
 console.log(JSON.stringify({
   dbPath,
   profileId,
   count: Number(count),
   delayMinSeconds: Number(delayMin),
   delayMaxSeconds: Number(delayMax),
+  searchDwellMinMs: Number(searchDwellMin),
+  searchDwellMaxMs: Number(searchDwellMax),
+  detailDwellMinMs: Number(detailDwellMin),
+  detailDwellMaxMs: Number(detailDwellMax),
   maxWaitSeconds: Number(maxWait),
   dryRun: dryRun === "1",
 }));

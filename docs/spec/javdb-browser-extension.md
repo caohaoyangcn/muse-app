@@ -71,7 +71,7 @@ api.Library.MatchJavCodes(codes)  ← 只读，不写库
 ```
 JavDB 详情页（content script，用户真实打开）
   │ 1. 读取页面已渲染的评分/人数、番号与评论
-  │ 2. 在页面同源上下文请求短评首页与下一页（各自随机等待）
+  │ 2. 在页面同源上下文请求短评首页，并按概率请求下一页（各自随机等待）
   │ 3. 通过 service worker 转发采集结果
   ▼
 扩展 service worker
@@ -270,7 +270,8 @@ match pattern 语法合法、manifest 里每个 host 在服务端都被允许、
   Cookie 不写入 `chrome.storage`，也不发送到 Muse；Muse 只需要扩展配对令牌。
 - **请求范围**：除了用户自己打开的详情页主文档与子资源，扩展只额外发两个同源请求：
   1. 短评首页（`.review-tab[data-url]`，默认 `/v/<id>/reviews/lastest`）；
-  2. 若返回页面有 `rel=next` / `.pagination-next` 且候选不足 30 条，再请求下一页。
+  2. 若返回页面有 `rel=next` / `.pagination-next` 且候选不足 30 条，再以约 35% 的概率
+     请求下一页，避免每次打开都固定翻两页。
   两个请求各自等待随机时间（首页约 1–2.6 秒，下一页约 1.5–4.2 秒）；最多翻 2 页，
   不跨站、不写 JavDB。扩展不请求搜索页、不请求详情页 HTML，也不打开后台标签页。
 - **同源请求头**：`X-Requested-With: XMLHttpRequest`、`Accept: text/html`，有页面

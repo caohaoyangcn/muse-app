@@ -208,6 +208,12 @@ if (!content.includes('message.type === "collectCurrentPage"')) {
 if (!content.includes("FIRST_REVIEW_DELAY_MS") || !content.includes("NEXT_PAGE_DELAY_MS")) {
   fail("content.js: review first-page and next-page requests must be spaced by randomized delays");
 }
+if (
+  !content.includes("NEXT_PAGE_FETCH_PROBABILITY") ||
+  !content.includes("Math.random() >= NEXT_PAGE_FETCH_PROBABILITY")
+) {
+  fail("content.js: next-page review requests must be skipped randomly rather than fetched on every visit");
+}
 if (!content.includes("credentials: \"same-origin\"")) {
   fail("content.js: review requests must run in the page context with same-origin credentials");
 }

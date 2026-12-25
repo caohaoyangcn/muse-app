@@ -17,6 +17,10 @@ const CONFIG = {
   delayMinSeconds: 600,
   delayMaxSeconds: 1800,
   maxWaitSeconds: 60,
+  searchDwellMinMs: 1200,
+  searchDwellMaxMs: 4500,
+  detailDwellMinMs: 2500,
+  detailDwellMaxMs: 8000,
   dryRun: false,
   ...(globalThis.__MUSE_VISIT_CONFIG__ ?? {}),
 };
@@ -29,6 +33,19 @@ if (CONFIG.delayMinSeconds < 0 || CONFIG.delayMaxSeconds < CONFIG.delayMinSecond
 }
 if (CONFIG.maxWaitSeconds <= 0) {
   throw new Error("--max-wait 必须大于 0");
+}
+for (const [minKey, maxKey] of [
+  ["searchDwellMinMs", "searchDwellMaxMs"],
+  ["detailDwellMinMs", "detailDwellMaxMs"],
+]) {
+  if (
+    !Number.isFinite(CONFIG[minKey]) ||
+    !Number.isFinite(CONFIG[maxKey]) ||
+    CONFIG[minKey] < 0 ||
+    CONFIG[maxKey] < CONFIG[minKey]
+  ) {
+    throw new Error(`页面停留时间区间无效：${minKey} / ${maxKey}`);
+  }
 }
 
 const CANDIDATE_SQL = `
@@ -265,6 +282,158 @@ async function readVisitAck(page, candidateCode) {
   }
 }
 
+function randomInt(min, max) {
+  const low = Math.ceil(min);
+  const high = Math.floor(max);
+  if (high <= low) return low;
+  return low + Math.floor(Math.random() * (high - low + 1));
+}
+
+async function pagePathname(page) {
+  try {
+    return new URL(await page.url()).pathname;
+  } catch {
+    return "";
+  }
+}
+
+async function viewportOf(page) {
+  return page
+    .evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+    .catch(() => ({ width: 1280, height: 800 }));
+}
+
+async function wanderPointer(page, viewport) {
+  const x = randomInt(Math.round(viewport.width * 0.08), Math.round(viewport.width * 0.92));
+  const y = randomInt(Math.round(viewport.height * 0.12), Math.round(viewport.height * 0.88));
+  await page.mouse
+    .move(x, y, { steps: randomInt(4, 16), label: "随意移动鼠标" })
+    .catch(() => undefined);
+}
+
+// A short, irregular read-like pause: move the pointer, scroll a little, and
+// never click. It gives the page some human-shaped input and braces the timing
+// between a search result and its detail page.
+async function simulateReading(page, minMs, maxMs) {
+  const viewport = await viewportOf(page);
+  const deadline = Date.now() + randomInt(minMs, maxMs);
+  let lastScrollAt = 0;
+  while (Date.now() < deadline) {
+    await wanderPointer(page, viewport);
+    await sleep(randomInt(180, 550));
+    if (Date.now() - lastScrollAt > 900 && Math.random() < 0.55) {
+      const down = Math.random() < 0.65;
+      const delta = randomInt(90, 380) * (down ? 1 : -1);
+      await page.mouse
+        .wheel(0, delta, { label: down ? "向下浏览页面" : "向上浏览页面" })
+        .catch(() => undefined);
+      lastScrollAt = Date.now();
+      await sleep(randomInt(220, 600));
+    }
+  }
+}
+
+async function locateCard(page, selector) {
+  const readRect = () =>
+    page
+      .evaluate((sel) => {
+        const node = document.querySelector(sel);
+        if (!node) return null;
+        const rect = node.getBoundingClientRect();
+        return {
+          x: rect.x,
+          y: rect.y,
+          width: rect.width,
+          height: rect.height,
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+        };
+      }, selector)
+      .catch(() => null);
+
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const rect = await readRect();
+    if (!rect) return null;
+    const margin = 48;
+    if (rect.y >= margin && rect.y + rect.height <= rect.viewportHeight - margin) {
+      return rect;
+    }
+    await page.mouse
+      .move(
+        randomInt(Math.round(rect.viewportWidth * 0.25), Math.round(rect.viewportWidth * 0.75)),
+        randomInt(Math.round(rect.viewportHeight * 0.3), Math.round(rect.viewportHeight * 0.7)),
+        { steps: randomInt(4, 10), label: "移向页面中部" },
+      )
+      .catch(() => undefined);
+    const centerY = rect.y + rect.height / 2;
+    const delta = Math.max(-500, Math.min(500, Math.round(centerY - rect.viewportHeight / 2)));
+    await page.mouse
+      .wheel(0, delta, { label: "滚动到目标卡片" })
+      .catch(() => undefined);
+    await sleep(randomInt(250, 550));
+  }
+  const finalRect = await readRect();
+  if (
+    finalRect &&
+    finalRect.y + finalRect.height > 48 &&
+    finalRect.y < finalRect.viewportHeight - 48
+  ) {
+    return finalRect;
+  }
+  return null;
+}
+
+async function clickCardLikeHuman(page, selector) {
+  const rect = await locateCard(page, selector);
+  if (!rect) throw new Error(`找不到目标卡片：${selector}`);
+  const clickX = Math.round(
+    Math.max(
+      rect.x + 6,
+      Math.min(
+        rect.x + rect.width - 6,
+        rect.x + rect.width * (0.3 + Math.random() * 0.4),
+      ),
+    ),
+  );
+  const clickY = Math.round(
+    Math.max(
+      rect.y + 6,
+      Math.min(
+        Math.min(rect.y + rect.height - 6, rect.viewportHeight - 6),
+        rect.y + rect.height * (0.25 + Math.random() * 0.5),
+      ),
+    ),
+  );
+  await page.mouse
+    .move(clickX + randomInt(-24, 24), clickY + randomInt(-16, 16), {
+      steps: randomInt(8, 20),
+      label: "移向作品卡片",
+    })
+    .catch(() => undefined);
+  await sleep(randomInt(120, 340));
+  await page.mouse
+    .move(clickX, clickY, { steps: randomInt(3, 7), label: "对准作品卡片" })
+    .catch(() => undefined);
+  await sleep(randomInt(60, 180));
+  await page.mouse.click(clickX, clickY, {
+    delay: randomInt(45, 110),
+    label: "打开详情页",
+  });
+}
+
+async function findDetailPage(task, fallbackPage) {
+  for (let attempt = 0; attempt < 16; attempt++) {
+    if (/^\/v\//.test(await pagePathname(fallbackPage))) return fallbackPage;
+    const pages = await task.pages().catch(() => []);
+    for (const page of pages) {
+      if (page.label === fallbackPage.label) continue;
+      if (/^\/v\//.test(await pagePathname(page))) return page;
+    }
+    await sleep(500);
+  }
+  return null;
+}
+
 async function visitCandidate(candidate, db) {
   const taskName = `javdb-visit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const task = await createTaskSpace(taskName, { profileId: CONFIG.profileId });
@@ -322,12 +491,23 @@ async function visitCandidate(candidate, db) {
     }
 
     const before = readState(db, candidate.videoId);
+    await simulateReading(page, CONFIG.searchDwellMinMs, CONFIG.searchDwellMaxMs);
+    const cardSelector = `a.box[href="${match.href}"]`;
     const startedAt = Date.now();
-    const receipt = await page.click(`css:a.box[href="${match.href}"]`);
-    let detailPage = page;
-    if (receipt?.popups?.length) {
-      detailPage = task.page(receipt.popups[0].label);
-      await detailPage.waitForLoadState().catch(() => undefined);
+    let detailPage = null;
+    try {
+      await clickCardLikeHuman(page, cardSelector);
+      detailPage = await findDetailPage(task, page);
+    } catch {
+      detailPage = null;
+    }
+    if (!detailPage) {
+      const receipt = await page.click(`css:${cardSelector}`);
+      detailPage = page;
+      if (receipt?.popups?.length) {
+        detailPage = task.page(receipt.popups[0].label);
+        await detailPage.waitForLoadState().catch(() => undefined);
+      }
     }
     await detailPage
       .waitForFunction(() => /^\/v\//.test(location.pathname), undefined, { timeout: 20000 })
@@ -402,13 +582,16 @@ async function visitCandidate(candidate, db) {
       latest = readState(db, candidate.videoId);
       if (snapshotUpdated(before, latest)) {
         if (ack?.ok && ack.result === "ok" && ack.updated > 0) {
+          const collectedAt = Date.now();
+          await simulateReading(detailPage, CONFIG.detailDwellMinMs, CONFIG.detailDwellMaxMs);
           return {
             status: "collected",
             detail: {
               rating: latest.snapshot?.rating ?? 0,
               ratingCount: latest.snapshot?.ratingCount ?? 0,
               commentsStatus: latest.snapshot?.commentsStatus ?? "",
-              elapsedMs: Date.now() - startedAt,
+              elapsedMs: collectedAt - startedAt,
+              dwellMs: Date.now() - collectedAt,
               ack: { result: ack.result, updated: ack.updated },
             },
           };

@@ -500,6 +500,10 @@
   const LOGIN_WALL_PATTERN = /短評請[\s\S]{0,24}登入後查看|短评请[\s\S]{0,24}登录后查看/i;
   const FIRST_REVIEW_DELAY_MS = [1000, 2600];
   const NEXT_PAGE_DELAY_MS = [1500, 4200];
+  // Not every visit should paginate 短评: a constant two-page pattern is easy to
+  // separate from natural reading. The first page is always fetched; the next
+  // page is requested only some of the time.
+  const NEXT_PAGE_FETCH_PROBABILITY = 0.35;
 
   function randomDelay([minMs, maxMs]) {
     return Math.round(minMs + (maxMs - minMs) * Math.random());
@@ -537,7 +541,7 @@
   }
 
   /**
-   * Fetches the 短评 first page and (when the site offers one) its next page
+   * Fetches the 短评 first page and, with a random probability, the next page
    * from the page's own origin, with a random gap before each request. These
    * are the only JavDB requests the extension sends, and they happen only on a
    * detail page the user opened.
@@ -555,6 +559,7 @@
     let nextURL = new URL(tabEndpoint, window.location.origin).href;
     const visited = new Set();
     for (let page = 0; page < 2 && nextURL && all.length < MAX_REVIEW_CANDIDATES; page++) {
+      if (page > 0 && Math.random() >= NEXT_PAGE_FETCH_PROBABILITY) break;
       await sleep(randomDelay(page === 0 ? FIRST_REVIEW_DELAY_MS : NEXT_PAGE_DELAY_MS));
       if (window.location.href !== pageUrl) break;
       if (visited.has(nextURL)) break;
