@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"muse-app/backend/jav"
+	"muse-app/backend/javdb"
 	"muse-app/backend/video"
 )
 
@@ -30,13 +31,13 @@ func printListTable(w io.Writer, rows []videoRow, withMetadata bool) {
 	}
 	tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
 	if withMetadata {
-		writeln(tw, "ID\tCODE\tTITLE\tACTORS\tDURATION\tSIZE\tRES\tCODEC\tSTATUS\tSTUDIO\tYEAR")
+		writeln(tw, "ID\tCODE\tTITLE\tACTORS\tDURATION\tSIZE\tRES\tCODEC\tSTATUS\tRATING\tSTUDIO\tYEAR")
 	} else {
-		writeln(tw, "ID\tCODE\tTITLE\tACTORS\tDURATION\tSIZE\tRES\tCODEC\tSTATUS")
+		writeln(tw, "ID\tCODE\tTITLE\tACTORS\tDURATION\tSIZE\tRES\tCODEC\tSTATUS\tRATING")
 	}
 	for _, row := range rows {
 		v := row.Video
-		line := fmt.Sprintf("%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s",
+		line := fmt.Sprintf("%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s",
 			v.ID,
 			emptyDash(displayCode(v)),
 			truncate(displayTitle(v), 48),
@@ -46,6 +47,7 @@ func printListTable(w io.Writer, rows []videoRow, withMetadata bool) {
 			formatResolution(v.Width, v.Height),
 			emptyDash(v.VideoCodec),
 			statusLabel(v),
+			formatRating(v.JavDBRating, 0),
 		)
 		if withMetadata {
 			studio, year := "-", "-"
@@ -60,7 +62,7 @@ func printListTable(w io.Writer, rows []videoRow, withMetadata bool) {
 	_ = tw.Flush()
 }
 
-func printShow(w io.Writer, v video.Video, metadata *jav.Detail, playlists []playlistRef) {
+func printShow(w io.Writer, v video.Video, metadata *jav.Detail, playlists []playlistRef, snapshot *javdb.Snapshot) {
 	printKV(w, "ID", fmt.Sprintf("%d", v.ID))
 	printKV(w, "Code", emptyDash(displayCode(v)))
 	printKV(w, "Title", emptyDash(displayTitle(v)))
@@ -84,6 +86,26 @@ func printShow(w io.Writer, v video.Video, metadata *jav.Detail, playlists []pla
 	printKV(w, "Added", formatTimeMillis(v.CreatedAt))
 	printKV(w, "Last opened", formatTimeMillis(v.LastOpenedAt))
 	printKV(w, "Likes", fmt.Sprintf("%d", v.LikeCount))
+	printKV(w, "JavDB rating", formatRating(v.JavDBRating, v.JavDBRatingCount))
+	if snapshot != nil {
+		printKV(w, "JavDB sync", emptyDash(snapshot.SyncStatus))
+		printKV(w, "JavDB comments", emptyDash(snapshot.CommentsStatus))
+		printKV(w, "JavDB comments synced", formatTimeMillis(snapshot.CommentsSyncedAt))
+		if snapshot.ErrorMessage != "" {
+			printKV(w, "JavDB error", snapshot.ErrorMessage)
+		}
+		for i, comment := range snapshot.Comments {
+			writef(w, "  [%d] %s", i+1, emptyDash(comment.Author))
+			if comment.PostedAt != "" {
+				writef(w, " · %s", comment.PostedAt)
+			}
+			if comment.UsefulCount > 0 {
+				writef(w, " · %d 有用", comment.UsefulCount)
+			}
+			writeln(w)
+			writef(w, "      %s\n", truncate(strings.Join(strings.Fields(comment.Content), " "), 120))
+		}
+	}
 	printKV(w, "Mosaic restored", yesNo(v.MosaicRestored))
 	printKV(w, "Watch later", formatTimeMillis(v.WatchLaterAt))
 	printKV(w, "Playlists", formatPlaylistRefs(playlists))
@@ -317,6 +339,16 @@ func formatOptionalBool(value *bool) string {
 		return "unknown"
 	}
 	return yesNo(*value)
+}
+
+func formatRating(value float64, count int) string {
+	if value <= 0 {
+		return "-"
+	}
+	if count <= 0 {
+		return fmt.Sprintf("%.2f", value)
+	}
+	return fmt.Sprintf("%.2f (%d)", value, count)
 }
 
 func releaseYear(metadata jav.Detail) string {

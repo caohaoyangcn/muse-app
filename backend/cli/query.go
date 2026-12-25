@@ -158,6 +158,23 @@ func matchesLocal(v video.Video, f *filters) bool {
 	if f.MaxLikes.set && v.LikeCount > f.MaxLikes.value {
 		return false
 	}
+	if f.Rated && v.JavDBRating <= 0 {
+		return false
+	}
+	if f.Unrated && v.JavDBRating > 0 {
+		return false
+	}
+	// A rating range only matches rated videos: an unrated favorite is not
+	// "rated zero", so --max-rating must not silently sweep it in.
+	if (f.MinRating.set || f.MaxRating.set) && v.JavDBRating <= 0 {
+		return false
+	}
+	if f.MinRating.set && v.JavDBRating < f.MinRating.value {
+		return false
+	}
+	if f.MaxRating.set && v.JavDBRating > f.MaxRating.value {
+		return false
+	}
 	if f.MosaicRestored && !v.MosaicRestored {
 		return false
 	}
@@ -374,6 +391,8 @@ func compareVideos(a, b video.Video, metadata map[int64]jav.Detail, field string
 		return compareFloat(a.FrameRate, b.FrameRate)
 	case "likes":
 		return compareInt64(a.LikeCount, b.LikeCount)
+	case "rating":
+		return compareFloat(a.JavDBRating, b.JavDBRating)
 	case "studio":
 		return compareText(detailValue(metadata, a.ID).Studio, detailValue(metadata, b.ID).Studio)
 	case "release":

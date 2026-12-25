@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"muse-app/backend/jav"
+	"muse-app/backend/javdb"
 	"muse-app/backend/video"
 )
 
@@ -25,9 +26,10 @@ type listResponse struct {
 }
 
 type showResponse struct {
-	Video     video.Video    `json:"video"`
-	Metadata  *jav.Detail    `json:"metadata"`
-	Playlists []playlistRef  `json:"playlists"`
+	Video     video.Video     `json:"video"`
+	Metadata  *jav.Detail     `json:"metadata"`
+	Playlists []playlistRef   `json:"playlists"`
+	JavDB     *javdb.Snapshot `json:"javdb"`
 }
 
 type actorListResponse struct {
@@ -205,6 +207,10 @@ func registerListFlags(fs *flag.FlagSet, f *filters) {
 	fs.Var(&f.MaxLikes, "max-likes", "最高点赞数")
 	fs.BoolVar(&f.MosaicRestored, "mosaic-restored", false, "只看马赛克破解标记的影片")
 	fs.BoolVar(&f.Unprobed, "unprobed", false, "只看尚未探测出视频编码的影片")
+	fs.Var(&f.MinRating, "min-rating", "最低 JavDB 评分，例如 4.0")
+	fs.Var(&f.MaxRating, "max-rating", "最高 JavDB 评分")
+	fs.BoolVar(&f.Rated, "rated", false, "只看有 JavDB 评分的影片")
+	fs.BoolVar(&f.Unrated, "unrated", false, "只看没有 JavDB 评分的影片")
 	fs.BoolVar(&f.WatchLater, "watch-later", false, "只看稍后再看队列中的影片")
 	fs.StringVar(&f.Playlist, "playlist", "", "只看指定片单中的影片：ID（0 为稍后再看）或名称")
 
@@ -225,23 +231,24 @@ func registerListFlags(fs *flag.FlagSet, f *filters) {
 	fs.BoolVar(&f.NoCover, "no-cover", false, "只看没有刮削封面的影片")
 	fs.BoolVar(&f.WithMetadata, "with-metadata", false, "在结果中包含刮削元数据对象")
 
-	fs.StringVar(&f.Sort, "sort", "created", "排序字段：created、opened、title、code、name、duration、size、width、height、resolution、bitrate、fps、likes、release、studio、watch-later")
+	fs.StringVar(&f.Sort, "sort", "created", "排序字段：created、opened、title、code、name、duration、size、width、height、resolution、bitrate、fps、likes、release、studio、watch-later、rating")
 	fs.StringVar(&f.Order, "order", "desc", "排序方向：asc 或 desc")
 	fs.IntVar(&f.Limit, "limit", 50, "返回条数；0 表示不限制")
 	fs.IntVar(&f.Offset, "offset", 0, "跳过条数")
 }
 
 func runShow(global globalOptions, args []string, stdout, stderr io.Writer) error {
-	selector, part, noMetadata, help, err := parseShowArgs(args)
+	parsed, err := parseShowArgs(args)
 	if err != nil {
 		return err
 	}
-	if help {
+	if parsed.help {
 		_, _ = fmt.Fprint(stdout, `usage: muse-cli show [flags] <id|番号|文件名|路径>
 
 flags:
   --part <值>       只匹配指定上下集标记，例如 1、2、A
   --no-metadata     不读取刮削详情
+  --no-javdb        不读取 JavDB 评分与评论快照
 `)
 		return nil
 	}
@@ -252,12 +259,12 @@ flags:
 	}
 	defer handle.Close()
 
-	selected, selectErr := resolveSelector(handle.lib, selector, part)
+	selected, selectErr := resolveSelector(handle.lib, parsed.selector, parsed.part)
 	if selectErr != nil {
 		return selectErr
 	}
 	var metadata *jav.Detail
-	if !noMetadata {
+	if !parsed.noMetadata {
 		detail, err := handle.lib.VideoJav(selected.ID)
 		switch {
 		case err == nil:
@@ -268,57 +275,78 @@ flags:
 			return databaseError("读取影片刮削详情失败：%v", err)
 		}
 	}
+	var snapshot *javdb.Snapshot
+	if !parsed.noJavDB {
+		snapshot, err = handle.lib.JavDBSnapshot(selected.ID)
+		if err != nil {
+			return databaseError("读取 JavDB 快照失败：%v", err)
+		}
+	}
 
 	playlists, err := videoPlaylists(handle.lib, selected.ID)
 	if err != nil {
 		return err
 	}
 	if global.JSON {
-		return writeJSON(stdout, showResponse{Video: selected, Metadata: metadata, Playlists: playlists})
+		return writeJSON(stdout, showResponse{
+			Video: selected, Metadata: metadata, Playlists: playlists, JavDB: snapshot,
+		})
 	}
-	printShow(stdout, selected, metadata, playlists)
+	printShow(stdout, selected, metadata, playlists, snapshot)
 	return nil
+}
+
+type showArgs struct {
+	selector   string
+	part       string
+	noMetadata bool
+	noJavDB    bool
+	help       bool
 }
 
 // parseShowArgs accepts flags on either side of the selector, so an agent can
 // write both `show ABW-180 --part 1` and `show --part 1 ABW-180`.
-func parseShowArgs(args []string) (selector, part string, noMetadata, help bool, err error) {
+func parseShowArgs(args []string) (showArgs, error) {
+	var parsed showArgs
 	positionals := make([]string, 0, 1)
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
 		case arg == "--part":
 			if i+1 >= len(args) {
-				return "", "", false, false, usageError("--part 需要一个值")
+				return showArgs{}, usageError("--part 需要一个值")
 			}
 			i++
-			part = args[i]
+			parsed.part = args[i]
 		case strings.HasPrefix(arg, "--part="):
-			part = strings.TrimPrefix(arg, "--part=")
+			parsed.part = strings.TrimPrefix(arg, "--part=")
 		case arg == "--no-metadata":
-			noMetadata = true
+			parsed.noMetadata = true
+		case arg == "--no-javdb":
+			parsed.noJavDB = true
 		case arg == "-h" || arg == "--help":
-			help = true
+			parsed.help = true
 		case arg == "--":
 			positionals = append(positionals, args[i+1:]...)
 			i = len(args)
 		case strings.HasPrefix(arg, "-"):
-			return "", "", false, false, usageError("show 不支持参数 %q", arg)
+			return showArgs{}, usageError("show 不支持参数 %q", arg)
 		default:
 			positionals = append(positionals, arg)
 		}
 	}
-	if help {
-		return "", "", false, true, nil
+	if parsed.help {
+		return parsed, nil
 	}
 	if len(positionals) != 1 {
-		return "", "", false, false, usageError("show 需要一个 ID、番号、文件名或路径")
+		return showArgs{}, usageError("show 需要一个 ID、番号、文件名或路径")
 	}
-	selector = strings.TrimSpace(positionals[0])
-	if selector == "" {
-		return "", "", false, false, usageError("show 的查询值不能为空")
+	parsed.selector = strings.TrimSpace(positionals[0])
+	if parsed.selector == "" {
+		return showArgs{}, usageError("show 的查询值不能为空")
 	}
-	return selector, strings.TrimSpace(part), noMetadata, false, nil
+	parsed.part = strings.TrimSpace(parsed.part)
+	return parsed, nil
 }
 
 func resolveSelector(lib interface {

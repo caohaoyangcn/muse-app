@@ -152,8 +152,8 @@ func printRootHelp(w io.Writer) {
   muse-cli [全局参数] <命令> [命令参数]
 
 命令:
-  list      列出影片，支持本地文件元数据与刮削元数据筛选
-  show      按 ID、番号、文件名或路径查看一部影片
+  list      列出影片，支持本地文件元数据、刮削与 JavDB 元数据筛选
+  show      按 ID、番号、文件名或路径查看一部影片（含 JavDB 评分与评论）
   actors    查看演员索引
   tags      查看标签及出现次数
   playlists 查看片单（含内置的稍后再看）
@@ -178,6 +178,7 @@ func printRootHelp(w io.Writer) {
   muse-cli list --ext mkv --min-duration 60m --sort bitrate --order desc --json
   muse-cli list --never-opened --status available --json
   muse-cli list --watch-later --json
+  muse-cli list --min-rating 4 --json
   muse-cli list --playlist 稍后再看 --json
   muse-cli playlists --json
   muse-cli list --studio FALENO --year 2024 --with-metadata --json

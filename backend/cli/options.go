@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -95,8 +96,8 @@ func (v *optionalFloat) String() string {
 
 func (v *optionalFloat) Set(raw string) error {
 	n, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
-	if err != nil {
-		return fmt.Errorf("需要数字")
+	if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
+		return fmt.Errorf("需要有限数字")
 	}
 	v.set, v.value = true, n
 	return nil
@@ -241,6 +242,11 @@ type filters struct {
 	MosaicRestored bool
 	Unprobed       bool
 
+	MinRating optionalFloat
+	MaxRating optionalFloat
+	Rated     bool
+	Unrated   bool
+
 	WatchLater bool
 	Playlist   string
 
@@ -310,6 +316,18 @@ func (f *filters) validate() error {
 	if f.WatchLater && strings.TrimSpace(f.Playlist) != "" {
 		return usageError("--watch-later 不能与 --playlist 同时使用")
 	}
+	if f.Rated && f.Unrated {
+		return usageError("--rated 与 --unrated 不能同时使用")
+	}
+	if f.MinRating.set && f.MinRating.value < 0 {
+		return usageError("--min-rating 不能为负数")
+	}
+	if f.MaxRating.set && f.MaxRating.value < 0 {
+		return usageError("--max-rating 不能为负数")
+	}
+	if f.MinRating.set && f.MaxRating.set && f.MinRating.value > f.MaxRating.value {
+		return usageError("--min-rating 不能大于 --max-rating")
+	}
 	switch f.Status {
 	case "any", "available", "missing", "offline":
 	default:
@@ -321,7 +339,7 @@ func (f *filters) validate() error {
 		return usageError("--title-zh 只能是 any、present、none 或 failed")
 	}
 	switch f.Sort {
-	case "created", "opened", "title", "code", "name", "duration", "size", "width", "height", "resolution", "bitrate", "fps", "likes", "release", "studio", "watch-later":
+	case "created", "opened", "title", "code", "name", "duration", "size", "width", "height", "resolution", "bitrate", "fps", "likes", "release", "studio", "watch-later", "rating":
 	default:
 		return usageError("不支持的排序字段 %q", f.Sort)
 	}

@@ -13,6 +13,7 @@ import (
 
 	"muse-app/backend/database"
 	"muse-app/backend/jav"
+	"muse-app/backend/javdb"
 	"muse-app/backend/playlist"
 	"muse-app/backend/video"
 )
@@ -207,6 +208,20 @@ func fixture(t *testing.T) (string, map[string]int64) {
 	}
 	ids["playlist"] = customPlaylist.ID
 
+	jdSnapshotAt := created(2024, time.May, 2)
+	javdbRepo := javdb.NewSQLiteRepository(db)
+	if err := javdbRepo.SaveSnapshot(ids["v1"], "ABW-180", 4.43, 2302, javdb.CommentsReady, []javdb.Comment{
+		{Author: "alice", Content: "剧情很好，值得收藏", UsefulCount: 12, PostedAt: "2024-04-30"},
+	}, 6, false, false, jdSnapshotAt); err != nil {
+		t.Fatalf("save JavDB snapshot fixture: %v", err)
+	}
+	if _, err := javdbRepo.EnsureJob(ids["v1"], "ABW-180", 1, jdSnapshotAt); err != nil {
+		t.Fatalf("ensure JavDB job fixture: %v", err)
+	}
+	if _, err := db.Exec(`UPDATE javdb_sync_jobs SET status=? WHERE video_id=?`, javdb.JobSucceeded, ids["v1"]); err != nil {
+		t.Fatalf("finish JavDB job fixture: %v", err)
+	}
+
 	if err := db.Close(); err != nil {
 		t.Fatalf("close fixture database: %v", err)
 	}
@@ -392,6 +407,91 @@ func TestWatchLaterAndPlaylists(t *testing.T) {
 	}
 	if stats.WatchLater != 1 || stats.Playlists != 2 {
 		t.Fatalf("stats = %#v", stats)
+	}
+}
+
+func TestJavDBRatingAndSnapshot(t *testing.T) {
+	dbPath, ids := fixture(t)
+	listTests := []struct {
+		name string
+		args []string
+		want []int64
+	}{
+		{"min rating", []string{"--min-rating", "4"}, []int64{ids["v1"]}},
+		{"min rating above value", []string{"--min-rating", "4.5"}, []int64{}},
+		{"max rating", []string{"--max-rating", "5"}, []int64{ids["v1"]}},
+		{"rated", []string{"--rated"}, []int64{ids["v1"]}},
+		{"unrated", []string{"--unrated"}, []int64{ids["v2"], ids["v3"]}},
+		{"sort rating", []string{"--sort", "rating", "--order", "desc", "--limit", "1"}, []int64{ids["v1"]}},
+	}
+	for _, tt := range listTests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, output, stderr := runCLI(t, dbPath, append([]string{"list", "--json"}, tt.args...)...)
+			if code != 0 {
+				t.Fatalf("exit = %d, stderr = %s", code, stderr)
+			}
+			response := decodeList(t, output)
+			if len(tt.want) == 0 {
+				if len(response.Items) != 0 {
+					t.Fatalf("items = %d, want none", len(response.Items))
+				}
+				return
+			}
+			assertIDs(t, listIDs(response), tt.want)
+		})
+	}
+
+	for _, args := range [][]string{
+		{"--rated", "--unrated"},
+		{"--min-rating", "-1"},
+		{"--min-rating", "5", "--max-rating", "4"},
+	} {
+		code, _, stderr := runCLI(t, dbPath, append([]string{"list", "--json"}, args...)...)
+		if code != exitUsage {
+			t.Fatalf("args %v exit = %d, stderr = %s; want %d", args, code, stderr, exitUsage)
+		}
+	}
+
+	code, output, stderr := runCLI(t, dbPath, "show", strconv.FormatInt(ids["v1"], 10), "--json")
+	if code != 0 {
+		t.Fatalf("show v1 exit = %d, stderr = %s", code, stderr)
+	}
+	var shown showResponse
+	if err := json.Unmarshal([]byte(output), &shown); err != nil {
+		t.Fatalf("decode show v1: %v", err)
+	}
+	if shown.Video.JavDBRating != 4.43 || shown.Video.JavDBRatingCount != 2302 {
+		t.Fatalf("video rating = %v (%d)", shown.Video.JavDBRating, shown.Video.JavDBRatingCount)
+	}
+	if shown.JavDB == nil || shown.JavDB.Rating != 4.43 || shown.JavDB.RatingCount != 2302 {
+		t.Fatalf("snapshot = %#v", shown.JavDB)
+	}
+	if shown.JavDB.SyncStatus != javdb.JobSucceeded || len(shown.JavDB.Comments) != 1 || shown.JavDB.Comments[0].Author != "alice" {
+		t.Fatalf("snapshot detail = %#v", shown.JavDB)
+	}
+
+	code, output, stderr = runCLI(t, dbPath, "show", strconv.FormatInt(ids["v1"], 10), "--json", "--no-javdb")
+	if code != 0 {
+		t.Fatalf("show --no-javdb exit = %d, stderr = %s", code, stderr)
+	}
+	shown = showResponse{}
+	if err := json.Unmarshal([]byte(output), &shown); err != nil {
+		t.Fatalf("decode show --no-javdb: %v", err)
+	}
+	if shown.JavDB != nil {
+		t.Fatalf("snapshot = %#v, want nil", shown.JavDB)
+	}
+
+	code, output, stderr = runCLI(t, dbPath, "show", strconv.FormatInt(ids["v2"], 10), "--json")
+	if code != 0 {
+		t.Fatalf("show v2 exit = %d, stderr = %s", code, stderr)
+	}
+	shown = showResponse{}
+	if err := json.Unmarshal([]byte(output), &shown); err != nil {
+		t.Fatalf("decode show v2: %v", err)
+	}
+	if shown.JavDB != nil || shown.Video.JavDBRating != 0 {
+		t.Fatalf("v2 snapshot = %#v, rating = %v", shown.JavDB, shown.Video.JavDBRating)
 	}
 }
 
