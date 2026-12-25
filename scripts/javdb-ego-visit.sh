@@ -8,41 +8,56 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 db=""
 profile="Profile 1"
 count=1
-delay_min=600
-delay_max=1800
+delay_min=40
+delay_max=180
+session_min=1
+session_max=5
+rest_min=1800
+rest_max=9000
+active_start=9
+active_end=23.5
 search_dwell_min=1200
 search_dwell_max=4500
 detail_dwell_min=2500
 detail_dwell_max=8000
 max_wait=60
+stop_file=""
 dry_run=0
 
 usage() {
   cat <<'EOF'
 用法: scripts/javdb-ego-visit.sh [选项]
 
-随机构造 JavDB 详情页访问，让已加载到 ego 浏览器的 Muse 扩展自动采集评论。
-默认访问 1 部影片；设为 --count 0 表示持续随机访问，直到登录失效或验证拦截。
+按浏览会话随机构造 JavDB 详情页访问，让已加载到 ego 浏览器的 Muse 扩展自动采集评论。
+每次会话连续浏览 1–5 部，会话内间隔较短，会话之间休息较久，夜间默认休眠。
+默认访问 1 部影片；设为 --count 0 表示持续访问，直到登录失效、验证拦截或停止文件出现。
 
 选项:
   --db <路径>            Muse app.db 路径（默认依次读取 MUSE_DB、MUSE_DATA_DIR、
                          build/bin/muse.config.json、系统默认数据目录）
   --profile <id>         ego 浏览器 profile id（默认 Profile 1）
-  --count <N>            访问数量；0 表示无限循环（默认 1；循环模式必须满足延迟安全）
-  --delay-min <秒>       两次访问之间随机等待的最小秒数（默认 600）
-  --delay-max <秒>       两次访问之间随机等待的最大秒数（默认 1800）
+  --count <N>            访问数量；0 表示无限循环（默认 1）
+  --delay-min <秒>       同一会话内两次访问间随机等待的最小秒数（默认 40）
+  --delay-max <秒>       同一会话内两次访问间随机等待的最大秒数（默认 180）
+  --session-min <部>     每次浏览会话的最少访问部数（默认 1）
+  --session-max <部>     每次浏览会话的最多访问部数（默认 5）
+  --rest-min <秒>        两个会话之间随机休息的最小秒数（默认 1800）
+  --rest-max <秒>        两个会话之间随机休息的最大秒数（默认 9000）
+  --active-start <小时>  活跃时段开始（默认 9）
+  --active-end <小时>    活跃时段结束（默认 23.5）
   --search-dwell-min <毫秒>  搜索页点击前随机停留的最小毫秒数（默认 1200）
   --search-dwell-max <毫秒>  搜索页点击前随机停留的最大毫秒数（默认 4500）
   --detail-dwell-min <毫秒>  详情页采集后随机停留的最小毫秒数（默认 2500）
   --detail-dwell-max <毫秒>  详情页采集后随机停留的最大毫秒数（默认 8000）
   --max-wait <秒>        打开详情页后等待 Muse 写入快照的最长秒数（默认 60）
+  --stop-file <路径>     该文件存在时在下一个检查点停止脚本（默认不启用）
   --dry-run              只随机选出下一部候选，不打开浏览器
   -h, --help             显示本帮助
 
 示例:
   scripts/javdb-ego-visit.sh --dry-run
   scripts/javdb-ego-visit.sh --count 1
-  scripts/javdb-ego-visit.sh --count 0 --delay-min 600 --delay-max 1800
+  scripts/javdb-ego-visit.sh --count 0 --stop-file D:/MuseData/logs/javdb-ego-visit.stop
 EOF
 }
 
@@ -53,11 +68,18 @@ while [[ $# -gt 0 ]]; do
     --count) count=${2:?--count 需要数字}; shift 2 ;;
     --delay-min) delay_min=${2:?--delay-min 需要秒数}; shift 2 ;;
     --delay-max) delay_max=${2:?--delay-max 需要秒数}; shift 2 ;;
+    --session-min) session_min=${2:?--session-min 需要数字}; shift 2 ;;
+    --session-max) session_max=${2:?--session-max 需要数字}; shift 2 ;;
+    --rest-min) rest_min=${2:?--rest-min 需要秒数}; shift 2 ;;
+    --rest-max) rest_max=${2:?--rest-max 需要秒数}; shift 2 ;;
+    --active-start) active_start=${2:?--active-start 需要小时数}; shift 2 ;;
+    --active-end) active_end=${2:?--active-end 需要小时数}; shift 2 ;;
     --search-dwell-min) search_dwell_min=${2:?--search-dwell-min 需要毫秒数}; shift 2 ;;
     --search-dwell-max) search_dwell_max=${2:?--search-dwell-max 需要毫秒数}; shift 2 ;;
     --detail-dwell-min) detail_dwell_min=${2:?--detail-dwell-min 需要毫秒数}; shift 2 ;;
     --detail-dwell-max) detail_dwell_max=${2:?--detail-dwell-max 需要毫秒数}; shift 2 ;;
     --max-wait) max_wait=${2:?--max-wait 需要秒数}; shift 2 ;;
+    --stop-file) stop_file=${2:?--stop-file 需要路径}; shift 2 ;;
     --dry-run) dry_run=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "未知参数: $1" >&2; usage >&2; exit 2 ;;
@@ -114,18 +136,25 @@ if [[ -z "$db" || ! -f "$db" ]]; then
   exit 1
 fi
 
-config_json=$(node - "$db" "$profile" "$count" "$delay_min" "$delay_max" "$search_dwell_min" "$search_dwell_max" "$detail_dwell_min" "$detail_dwell_max" "$max_wait" "$dry_run" <<'NODE'
+config_json=$(node - "$db" "$profile" "$count" "$delay_min" "$delay_max" "$session_min" "$session_max" "$rest_min" "$rest_max" "$active_start" "$active_end" "$search_dwell_min" "$search_dwell_max" "$detail_dwell_min" "$detail_dwell_max" "$max_wait" "$stop_file" "$dry_run" <<'NODE'
 const [
   dbPath,
   profileId,
   count,
   delayMin,
   delayMax,
+  sessionMin,
+  sessionMax,
+  restMin,
+  restMax,
+  activeStart,
+  activeEnd,
   searchDwellMin,
   searchDwellMax,
   detailDwellMin,
   detailDwellMax,
   maxWait,
+  stopFile,
   dryRun,
 ] = process.argv.slice(2);
 console.log(JSON.stringify({
@@ -134,11 +163,18 @@ console.log(JSON.stringify({
   count: Number(count),
   delayMinSeconds: Number(delayMin),
   delayMaxSeconds: Number(delayMax),
+  sessionMinSize: Number(sessionMin),
+  sessionMaxSize: Number(sessionMax),
+  restMinSeconds: Number(restMin),
+  restMaxSeconds: Number(restMax),
+  activeStartHour: Number(activeStart),
+  activeEndHour: Number(activeEnd),
   searchDwellMinMs: Number(searchDwellMin),
   searchDwellMaxMs: Number(searchDwellMax),
   detailDwellMinMs: Number(detailDwellMin),
   detailDwellMaxMs: Number(detailDwellMax),
   maxWaitSeconds: Number(maxWait),
+  stopFile,
   dryRun: dryRun === "1",
 }));
 NODE

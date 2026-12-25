@@ -9,13 +9,28 @@
 // performs the real collection and submits it to Muse as usual.
 
 const { DatabaseSync } = await import("node:sqlite");
+const { existsSync } = await import("node:fs");
 
 const CONFIG = {
   dbPath: "",
   profileId: "Profile 1",
   count: 1,
-  delayMinSeconds: 600,
-  delayMaxSeconds: 1800,
+  delayMinSeconds: 40,
+  delayMaxSeconds: 180,
+  sessionMinSize: 1,
+  sessionMaxSize: 5,
+  restMinSeconds: 1800,
+  restMaxSeconds: 9000,
+  longRestProbability: 0.08,
+  longRestMinSeconds: 7200,
+  longRestMaxSeconds: 14400,
+  intraPauseProbability: 0.18,
+  intraPauseMinSeconds: 300,
+  intraPauseMaxSeconds: 600,
+  activeStartHour: 9,
+  activeEndHour: 23.5,
+  nightSessionProbability: 0.05,
+  stopFile: "",
   maxWaitSeconds: 60,
   searchDwellMinMs: 1200,
   searchDwellMaxMs: 4500,
@@ -31,12 +46,47 @@ if (!CONFIG.dbPath) {
 if (CONFIG.delayMinSeconds < 0 || CONFIG.delayMaxSeconds < CONFIG.delayMinSeconds) {
   throw new Error("随机等待区间无效：--delay-max 不能小于 --delay-min");
 }
+if (CONFIG.restMinSeconds < 0 || CONFIG.restMaxSeconds < CONFIG.restMinSeconds) {
+  throw new Error("会话休息区间无效：--rest-max 不能小于 --rest-min");
+}
+if (
+  !Number.isInteger(CONFIG.sessionMinSize) ||
+  !Number.isInteger(CONFIG.sessionMaxSize) ||
+  CONFIG.sessionMinSize < 1 ||
+  CONFIG.sessionMaxSize < CONFIG.sessionMinSize
+) {
+  throw new Error("会话长度无效：--session-min 至少为 1 且不能大于 --session-max");
+}
+if (
+  !Number.isFinite(CONFIG.activeStartHour) ||
+  !Number.isFinite(CONFIG.activeEndHour) ||
+  CONFIG.activeStartHour < 0 ||
+  CONFIG.activeEndHour > 24 ||
+  CONFIG.activeStartHour >= CONFIG.activeEndHour
+) {
+  throw new Error("活跃时段无效：需要 0 <= --active-start < --active-end <= 24");
+}
+if (
+  !Number.isFinite(CONFIG.longRestProbability) ||
+  CONFIG.longRestProbability < 0 ||
+  CONFIG.longRestProbability > 1 ||
+  !Number.isFinite(CONFIG.intraPauseProbability) ||
+  CONFIG.intraPauseProbability < 0 ||
+  CONFIG.intraPauseProbability > 1 ||
+  !Number.isFinite(CONFIG.nightSessionProbability) ||
+  CONFIG.nightSessionProbability < 0 ||
+  CONFIG.nightSessionProbability > 1
+) {
+  throw new Error("概率配置无效：需要 0 到 1 之间");
+}
 if (CONFIG.maxWaitSeconds <= 0) {
   throw new Error("--max-wait 必须大于 0");
 }
 for (const [minKey, maxKey] of [
   ["searchDwellMinMs", "searchDwellMaxMs"],
   ["detailDwellMinMs", "detailDwellMaxMs"],
+  ["longRestMinSeconds", "longRestMaxSeconds"],
+  ["intraPauseMinSeconds", "intraPauseMaxSeconds"],
 ]) {
   if (
     !Number.isFinite(CONFIG[minKey]) ||
@@ -44,7 +94,7 @@ for (const [minKey, maxKey] of [
     CONFIG[minKey] < 0 ||
     CONFIG[maxKey] < CONFIG[minKey]
   ) {
-    throw new Error(`页面停留时间区间无效：${minKey} / ${maxKey}`);
+    throw new Error(`时间区间无效：${minKey} / ${maxKey}`);
   }
 }
 
@@ -188,6 +238,57 @@ function randomBetween(minSeconds, maxSeconds) {
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function stopRequested() {
+  return Boolean(CONFIG.stopFile) && existsSync(CONFIG.stopFile);
+}
+
+// Long waits sleep in short chunks so a stop file is noticed promptly even
+// while the script is between sessions or waiting for the active window.
+async function waitWithStop(ms) {
+  let remainingMs = Math.max(0, Math.round(ms));
+  while (remainingMs > 0) {
+    if (stopRequested()) return true;
+    const chunk = Math.min(remainingMs, 3000);
+    await sleep(chunk);
+    remainingMs -= chunk;
+  }
+  return stopRequested();
+}
+
+function formatDuration(ms) {
+  const totalSeconds = Math.max(0, Math.round(ms / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours > 0) return `${hours} 小时 ${minutes} 分`;
+  if (minutes > 0) return `${minutes} 分 ${seconds} 秒`;
+  return `${seconds} 秒`;
+}
+
+function pickSessionSize() {
+  const min = CONFIG.sessionMinSize;
+  const max = CONFIG.sessionMaxSize;
+  if (max <= min) return min;
+  // Triangular distribution peaking near the middle (2–3 works for 1..5).
+  const u = Math.random();
+  const triangular = u < 0.5 ? Math.sqrt(u / 2) : 1 - Math.sqrt((1 - u) / 2);
+  return Math.min(max, Math.max(min, Math.round(min + triangular * (max - min))));
+}
+
+function isActiveTime(date) {
+  const hours = date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600;
+  return hours >= CONFIG.activeStartHour && hours < CONFIG.activeEndHour;
+}
+
+function nextActiveStartDelayMs(date) {
+  const startHour = Math.floor(CONFIG.activeStartHour);
+  const startMinute = Math.round((CONFIG.activeStartHour - startHour) * 60);
+  const next = new Date(date);
+  next.setHours(startHour, startMinute, 0, 0);
+  if (next.getTime() <= date.getTime()) next.setDate(next.getDate() + 1);
+  return next.getTime() - date.getTime() + randomInt(0, 20 * 60 * 1000);
 }
 
 function openDatabase() {
@@ -637,45 +738,110 @@ try {
   } else {
     let visits = 0;
     let stopReason = "";
+    let stoppedByFile = false;
+    let nightSessionUsed = false;
     const skippedVideoIds = new Set();
-    while (CONFIG.count === 0 || visits < CONFIG.count) {
-      const candidate = pickCandidate(db, skippedVideoIds);
-      if (!candidate) {
-        log("没有等待采集评论的候选");
-        break;
-      }
-      log(`[${visits + 1}] 随机访问 ${candidate.code}（video ${candidate.videoId}）`);
-      const result = await visitCandidate(candidate, db);
-      visits++;
-      log(`结果 ${candidate.code}: ${result.status}`, result.detail ?? "");
+    const remainingLimit = () => CONFIG.count === 0 || visits < CONFIG.count;
 
-      if (result.status === "unmatched") {
-        skippedVideoIds.add(candidate.videoId);
-      }
-      if (
-        result.status === "login_required" ||
-        result.status === "blocked" ||
-        result.status === "auth_required"
-      ) {
-        stopReason = result.status;
+    mainLoop: while (remainingLimit()) {
+      if (stopRequested()) {
+        stoppedByFile = true;
         break;
       }
-      if (result.status === "timeout" || result.status === "error") {
-        stopReason = result.status;
-        break;
+      let sessionSize = pickSessionSize();
+      if (CONFIG.count !== 0) {
+        sessionSize = Math.min(sessionSize, CONFIG.count - visits);
       }
-      if (CONFIG.count !== 0 && visits >= CONFIG.count) break;
-      if (
-        result.status === "collected" ||
-        result.status === "not_found" ||
-        result.status === "unmatched"
-      ) {
-        const waitSeconds = randomBetween(CONFIG.delayMinSeconds, CONFIG.delayMaxSeconds);
-        log(`随机等待 ${Math.round(waitSeconds)} 秒后继续`);
-        await sleep(waitSeconds * 1000);
+      if (sessionSize <= 0) break;
+
+      if (!isActiveTime(new Date())) {
+        if (!nightSessionUsed && Math.random() < CONFIG.nightSessionProbability) {
+          nightSessionUsed = true;
+          sessionSize = Math.min(sessionSize, randomInt(1, 2));
+          log(`夜间短会话，计划浏览 ${sessionSize} 部`);
+        } else {
+          const waitMs = nextActiveStartDelayMs(new Date());
+          log(`当前为非活跃时段，等待 ${formatDuration(waitMs)} 后进入下一个会话`);
+          if (await waitWithStop(waitMs)) {
+            stoppedByFile = true;
+            break;
+          }
+          continue;
+        }
+      } else {
+        nightSessionUsed = false;
+        log(`开始浏览会话，计划浏览 ${sessionSize} 部（本轮已完成 ${visits} 部）`);
+      }
+
+      for (let slot = 0; slot < sessionSize && remainingLimit(); slot++) {
+        if (stopRequested()) {
+          stoppedByFile = true;
+          break mainLoop;
+        }
+        const candidate = pickCandidate(db, skippedVideoIds);
+        if (!candidate) {
+          log("没有等待采集评论的候选");
+          break mainLoop;
+        }
+        log(
+          `[${visits + 1}] 随机访问 ${candidate.code}（video ${candidate.videoId}，会话 ${slot + 1}/${sessionSize}）`,
+        );
+        const result = await visitCandidate(candidate, db);
+        visits++;
+        log(`结果 ${candidate.code}: ${result.status}`, result.detail ?? "");
+
+        if (result.status === "unmatched") {
+          skippedVideoIds.add(candidate.videoId);
+        }
+        if (
+          result.status === "login_required" ||
+          result.status === "blocked" ||
+          result.status === "auth_required"
+        ) {
+          stopReason = result.status;
+          break mainLoop;
+        }
+        if (result.status === "timeout" || result.status === "error") {
+          stopReason = result.status;
+          break mainLoop;
+        }
+        if (!remainingLimit()) break mainLoop;
+        if (
+          result.status === "collected" ||
+          result.status === "not_found" ||
+          result.status === "unmatched"
+        ) {
+          if (slot + 1 < sessionSize) {
+            const usePause = Math.random() < CONFIG.intraPauseProbability;
+            const waitSeconds = usePause
+              ? randomBetween(CONFIG.intraPauseMinSeconds, CONFIG.intraPauseMaxSeconds)
+              : randomBetween(CONFIG.delayMinSeconds, CONFIG.delayMaxSeconds);
+            log(`${usePause ? "会话中临时停顿" : "会话内等待"} ${Math.round(waitSeconds)} 秒后继续`);
+            if (await waitWithStop(waitSeconds * 1000)) {
+              stoppedByFile = true;
+              break mainLoop;
+            }
+          }
+        }
+      }
+
+      if (!remainingLimit()) break;
+      const useLongRest = Math.random() < CONFIG.longRestProbability;
+      const restSeconds = useLongRest
+        ? randomBetween(CONFIG.longRestMinSeconds, CONFIG.longRestMaxSeconds)
+        : randomBetween(CONFIG.restMinSeconds, CONFIG.restMaxSeconds);
+      log(
+        `${useLongRest ? "会话结束，长休息" : "会话结束，休息"} ${formatDuration(restSeconds * 1000)} 后再开始下一轮`,
+      );
+      if (await waitWithStop(restSeconds * 1000)) {
+        stoppedByFile = true;
+        break;
       }
     }
-    if (stopReason) {
+
+    if (stoppedByFile) {
+      log(`检测到停止文件，结束本轮（本次访问 ${visits} 部）`);
+    } else if (stopReason) {
       log(`已停止：${stopReason}`);
       process.exitCode = 2;
     } else {

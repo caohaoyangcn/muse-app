@@ -51,20 +51,24 @@ Muse 后端统一回答，细节见 `docs/spec/javdb-browser-extension.md`。
 ```bash
 scripts/javdb-ego-visit.sh --dry-run                 # 只随机选一部待采集候选
 scripts/javdb-ego-visit.sh --count 1                 # 随机访问 1 部并等待采集完成
-scripts/javdb-ego-visit.sh --count 0                 # 持续随机访问，默认间隔 10–30 分钟
-scripts/javdb-ego-visit.sh --count 0 --delay-min 900 --delay-max 2700
+scripts/javdb-ego-visit.sh --count 0                 # 持续按浏览会话访问
+scripts/javdb-ego-visit.sh --count 0 --stop-file D:/MuseData/logs/javdb-ego-visit.stop
 ```
 
 前提：Muse 正在运行；ego 浏览器中的扩展已经加载并配对（端口指向当前 Muse 端口），
 且该 profile 已登录 JavDB。脚本会从 Muse 数据库随机挑一部「评论尚未抓取完成」的收藏，
-打开 JavDB 搜索页并点击对应详情页，等 Muse 写入新快照后再随机等待下一次；遇到登录失效
-或验证拦截会立即停止。搜索页会随机停留 1.2–4.5 秒并伴随少量鼠标移动与滚动后再点击卡片，
-详情页采集完成后也会随机停留 2.5–8 秒再关闭；停留区间可用 `--search-dwell-min` /
-`--search-dwell-max` / `--detail-dwell-min` / `--detail-dwell-max`（毫秒）调整。脚本还会读取扩展写回详情页的提交回执（`data-muse-javdb-visit`），
-在提交失败、未匹配到收藏等情况立即给出明确结果，而不是白等到超时。文件名带上下集标记
-（如 `ABC-123-1.mp4`）的收藏会被跳过，因为 JavDB 详情页只有基础番号，Muse 不会把它
-匹配到单独的上下集条目。它只读取数据库，不修改 Muse 数据；实际写入仍由扩展和 Muse
-后端完成。
+按**浏览会话**访问：每次会话连续浏览 1–5 部（会话内间隔默认 40–180 秒，偶尔插入 5–10
+分钟停顿），随后休息默认 30–150 分钟，偶尔进入 2–4 小时长休息；默认活跃时段为
+9:00–23:30，夜间休眠（仅 5% 概率发起 1–2 部的短会话）。遇到登录失效或验证拦截会立即
+停止；创建 `--stop-file` 指定的文件后，脚本在等待期间约 3 秒内即可响应，正在进行的
+那一次访问会在完成后停止。
+搜索页会随机停留 1.2–4.5 秒并伴随少量鼠标移动与滚动后再点击卡片，详情页采集完成后也
+会随机停留 2.5–8 秒再关闭；停留区间可用 `--search-dwell-min` / `--search-dwell-max` /
+`--detail-dwell-min` / `--detail-dwell-max`（毫秒）调整。脚本还会读取扩展写回详情页的
+提交回执（`data-muse-javdb-visit`），在提交失败、未匹配到收藏等情况立即给出明确结果，
+而不是白等到超时。文件名带上下集标记（如 `ABC-123-1.mp4`）的收藏会被跳过，因为 JavDB
+详情页只有基础番号，Muse 不会把它匹配到单独的上下集条目。它只读取数据库，不修改 Muse
+数据；实际写入仍由扩展和 Muse 后端完成。
 
 ## 权限与隐私
 
