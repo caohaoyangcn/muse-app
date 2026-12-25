@@ -134,8 +134,8 @@ async function saveAndConnect() {
   let granted = await refreshAccess();
   if (!granted) {
     // Saving is a user gesture, so the permission prompt is allowed here.
-    granted = await requestOriginPermission(saved);
-    granted = granted || (await refreshAccess());
+    await requestOriginPermission(saved);
+    granted = await refreshAccess();
   }
   if (!granted) {
     setStatus("warn", `已保存 ${saved}，但浏览器尚未允许访问该地址。`);
