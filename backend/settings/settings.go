@@ -28,27 +28,28 @@ import (
 const DefaultServerPort = 8899
 
 const (
-	keyServerPort      = "server_port"
-	keyScrapeProxy     = "scrape_proxy"
-	minPort            = 1
-	maxPort            = 65535
-	keyJavBusCookie    = "javbus_cookie_dpapi"
-	keyFC2Cookie       = "fc2cmadb_cookie_dpapi"
-	keyWindowPlacement = "window_placement"
-	keyTourSeen        = "tour_seen"
-	keyHiddenTags      = "hidden_quick_tags"
-	keyTrashRetention  = "trash_retention_days"
-	keyLLMBaseURL      = "llm_base_url"
-	keyLLMModel        = "llm_model"
-	keyLLMEnabled      = "llm_enabled"
-	keyLLMResumeTitles = "llm_resume_missing_titles"
-	keyLLMAPIKey       = "llm_api_key_dpapi"
-	keyJavDBRatings    = "javdb_ratings_enabled"
-	keyJavDBComments   = "javdb_comments_enabled"
-	keyJavDBBackground = "javdb_background_sync"
-	keyJavDBRuleFilter = "javdb_rule_filter"
-	keyJavDBLLMReview  = "javdb_llm_review"
-	keyExtensionPair   = "extension_pairing_token"
+	keyServerPort       = "server_port"
+	keyScrapeProxy      = "scrape_proxy"
+	minPort             = 1
+	maxPort             = 65535
+	keyJavBusCookie     = "javbus_cookie_dpapi"
+	keyFC2Cookie        = "fc2cmadb_cookie_dpapi"
+	keyWindowPlacement  = "window_placement"
+	keyTourSeen         = "tour_seen"
+	keyHiddenTags       = "hidden_quick_tags"
+	keyTrashRetention   = "trash_retention_days"
+	keyLLMBaseURL       = "llm_base_url"
+	keyLLMModel         = "llm_model"
+	keyLLMEnabled       = "llm_enabled"
+	keyLLMResumeTitles  = "llm_resume_missing_titles"
+	keyPreviewBatchAuto = "preview_batch_auto"
+	keyLLMAPIKey        = "llm_api_key_dpapi"
+	keyJavDBRatings     = "javdb_ratings_enabled"
+	keyJavDBComments    = "javdb_comments_enabled"
+	keyJavDBBackground  = "javdb_background_sync"
+	keyJavDBRuleFilter  = "javdb_rule_filter"
+	keyJavDBLLMReview   = "javdb_llm_review"
+	keyExtensionPair    = "extension_pairing_token"
 	// Cookie headers are normally much smaller than this. The limit prevents
 	// accidentally persisting an unbounded paste while allowing complete
 	// browser Cookie headers with auxiliary session values.
@@ -362,6 +363,21 @@ func (s *Store) SetLLMResumeMissingTitles(enabled bool) error {
 		value = "1"
 	}
 	return s.set(keyLLMResumeTitles, value)
+}
+
+// PreviewBatchAuto reports whether starting the app should resume the
+// background pass that fills missing hover / long-press previews. It defaults
+// to true: the cache is cheap, derived from the user's own files, and a
+// missing preview should not wait for the first hover. The setting lives in
+// the app database so the backend can honour it before the desktop UI is
+// ready.
+func (s *Store) PreviewBatchAuto() (bool, error) {
+	return s.boolSetting(keyPreviewBatchAuto, true)
+}
+
+// SetPreviewBatchAuto persists the startup batch-preview switch.
+func (s *Store) SetPreviewBatchAuto(enabled bool) error {
+	return s.setBool(keyPreviewBatchAuto, enabled)
 }
 
 // SetLLMAPIKey securely persists the bearer token used by the translation

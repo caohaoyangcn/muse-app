@@ -1493,6 +1493,48 @@ func (l *Library) EnsureVideoPreview(videoID int64) (*video.PreviewState, error)
 	return l.videos.EnsureVideoPreview(videoID)
 }
 
+// GetPreviewBatchState returns the background full-library preview pass the
+// desktop settings page shows. It is a pure in-memory snapshot.
+func (l *Library) GetPreviewBatchState() (*video.PreviewBatchState, error) {
+	if l.videos == nil {
+		return nil, fmt.Errorf("视频服务未初始化")
+	}
+	return l.videos.PreviewBatchState(), nil
+}
+
+// SetPreviewBatchAuto persists and applies the startup preview-batch switch.
+func (l *Library) SetPreviewBatchAuto(enabled bool) (*video.PreviewBatchState, error) {
+	if l.videos == nil {
+		return nil, fmt.Errorf("视频服务未初始化")
+	}
+	return l.videos.SetPreviewBatchAuto(enabled)
+}
+
+// PausePreviewBatch pauses the running full-library preview pass.
+func (l *Library) PausePreviewBatch() (*video.PreviewBatchState, error) {
+	if l.videos == nil {
+		return nil, fmt.Errorf("视频服务未初始化")
+	}
+	return l.videos.PausePreviewBatch()
+}
+
+// ResumePreviewBatch resumes a paused full-library preview pass.
+func (l *Library) ResumePreviewBatch() (*video.PreviewBatchState, error) {
+	if l.videos == nil {
+		return nil, fmt.Errorf("视频服务未初始化")
+	}
+	return l.videos.ResumePreviewBatch()
+}
+
+// RecheckPreviewBatch rescans the library to fill preview gaps without
+// deleting cached files.
+func (l *Library) RecheckPreviewBatch() (*video.PreviewBatchState, error) {
+	if l.videos == nil {
+		return nil, fmt.Errorf("视频服务未初始化")
+	}
+	return l.videos.RecheckPreviewBatch()
+}
+
 // ---- Cloud sources (WebDAV) ----
 
 // ListCloudConnections returns the configured sources. It never touches the

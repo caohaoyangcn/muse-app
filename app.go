@@ -722,6 +722,33 @@ func (a *App) EnsureVideoPreview(videoID int64) (*video.PreviewState, error) {
 	return a.lib.EnsureVideoPreview(videoID)
 }
 
+// GetPreviewBatchState returns the settings-page progress snapshot for the
+// background full-library preview pass.
+func (a *App) GetPreviewBatchState() (*video.PreviewBatchState, error) {
+	return a.lib.GetPreviewBatchState()
+}
+
+// SetPreviewBatchAuto persists and applies the startup preview-batch switch.
+func (a *App) SetPreviewBatchAuto(enabled bool) (*video.PreviewBatchState, error) {
+	return a.lib.SetPreviewBatchAuto(enabled)
+}
+
+// PausePreviewBatch pauses the running full-library preview pass.
+func (a *App) PausePreviewBatch() (*video.PreviewBatchState, error) {
+	return a.lib.PausePreviewBatch()
+}
+
+// ResumePreviewBatch resumes a paused full-library preview pass.
+func (a *App) ResumePreviewBatch() (*video.PreviewBatchState, error) {
+	return a.lib.ResumePreviewBatch()
+}
+
+// RecheckPreviewBatch rescans the library to fill preview gaps without
+// deleting cached files.
+func (a *App) RecheckPreviewBatch() (*video.PreviewBatchState, error) {
+	return a.lib.RecheckPreviewBatch()
+}
+
 // CheckJavCodes answers "is this work already collected?" for 番号 taken from a
 // JavDB page. The desktop settings page uses it to prove that the same query
 // the browser extension makes over HTTP works from inside the app.

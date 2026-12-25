@@ -247,6 +247,9 @@ func main() {
 	})
 	settingsStore := settings.New(db)
 	app.SetSettings(settingsStore)
+	// The preview batch switch must be readable before any client opens the
+	// settings page, so it lives in the app database rather than localStorage.
+	videoSvc.SetPreviewBatchSettings(settingsStore.PreviewBatchAuto, settingsStore.SetPreviewBatchAuto)
 	// The recycle bin's retention is a user preference. The sweep reads it on
 	// every pass, so a changed value applies to entries that are already in the
 	// trash without restarting the app.

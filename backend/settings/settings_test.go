@@ -686,3 +686,34 @@ func TestLLMAPIKeyUnsupportedPlatform(t *testing.T) {
 		t.Fatalf("config = %+v, want no key and not usable", cfg)
 	}
 }
+
+// PreviewBatchAuto defaults to on so a fresh install starts filling previews
+// in the background, and the choice survives a rebuilt store (new process).
+func TestPreviewBatchAutoDefaultAndPersistence(t *testing.T) {
+	s := newStore(t)
+	got, err := s.PreviewBatchAuto()
+	if err != nil {
+		t.Fatalf("read default: %v", err)
+	}
+	if !got {
+		t.Error("fresh install should default preview batch auto to true")
+	}
+	if err := s.SetPreviewBatchAuto(false); err != nil {
+		t.Fatalf("set false: %v", err)
+	}
+	reopened := New(s.db)
+	got, err = reopened.PreviewBatchAuto()
+	if err != nil {
+		t.Fatalf("read persisted: %v", err)
+	}
+	if got {
+		t.Error("preview batch auto should persist false across store rebuilds")
+	}
+	if err := reopened.SetPreviewBatchAuto(true); err != nil {
+		t.Fatalf("set true: %v", err)
+	}
+	got, err = New(s.db).PreviewBatchAuto()
+	if err != nil || !got {
+		t.Errorf("persisted true = %v, %v", got, err)
+	}
+}

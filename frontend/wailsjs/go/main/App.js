@@ -166,6 +166,10 @@ export function GetLanAccessKey() {
   return window['go']['main']['App']['GetLanAccessKey']();
 }
 
+export function GetPreviewBatchState() {
+  return window['go']['main']['App']['GetPreviewBatchState']();
+}
+
 export function GetScrapeProxy() {
   return window['go']['main']['App']['GetScrapeProxy']();
 }
@@ -262,6 +266,10 @@ export function OpenVideo(arg1) {
   return window['go']['main']['App']['OpenVideo'](arg1);
 }
 
+export function PausePreviewBatch() {
+  return window['go']['main']['App']['PausePreviewBatch']();
+}
+
 export function PauseTask(arg1) {
   return window['go']['main']['App']['PauseTask'](arg1);
 }
@@ -294,6 +302,10 @@ export function QueryTasks(arg1) {
   return window['go']['main']['App']['QueryTasks'](arg1);
 }
 
+export function RecheckPreviewBatch() {
+  return window['go']['main']['App']['RecheckPreviewBatch']();
+}
+
 export function RefreshStatus(arg1) {
   return window['go']['main']['App']['RefreshStatus'](arg1);
 }
@@ -324,6 +336,10 @@ export function ResetVideoCover(arg1) {
 
 export function RestoreVideo(arg1) {
   return window['go']['main']['App']['RestoreVideo'](arg1);
+}
+
+export function ResumePreviewBatch() {
+  return window['go']['main']['App']['ResumePreviewBatch']();
 }
 
 export function ResumeTask(arg1) {
@@ -408,6 +424,10 @@ export function SetLibrary(arg1) {
 
 export function SetPlaylistMembership(arg1, arg2, arg3) {
   return window['go']['main']['App']['SetPlaylistMembership'](arg1, arg2, arg3);
+}
+
+export function SetPreviewBatchAuto(arg1) {
+  return window['go']['main']['App']['SetPreviewBatchAuto'](arg1);
 }
 
 export function SetScrapeProxy(arg1) {

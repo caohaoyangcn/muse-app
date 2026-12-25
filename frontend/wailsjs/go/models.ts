@@ -1577,6 +1577,40 @@ export namespace video {
 	        this.fps = source["fps"];
 	    }
 	}
+	export class PreviewBatchState {
+	    status: string;
+	    auto: boolean;
+	    total: number;
+	    checked: number;
+	    generated: number;
+	    skipped: number;
+	    failed: number;
+	    currentVideoId?: number;
+	    currentName?: string;
+	    elapsedMs?: number;
+	    etaMs?: number;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PreviewBatchState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = source["status"];
+	        this.auto = source["auto"];
+	        this.total = source["total"];
+	        this.checked = source["checked"];
+	        this.generated = source["generated"];
+	        this.skipped = source["skipped"];
+	        this.failed = source["failed"];
+	        this.currentVideoId = source["currentVideoId"];
+	        this.currentName = source["currentName"];
+	        this.elapsedMs = source["elapsedMs"];
+	        this.etaMs = source["etaMs"];
+	        this.error = source["error"];
+	    }
+	}
 	export class PreviewState {
 	    status: string;
 	    mediaPath?: string;

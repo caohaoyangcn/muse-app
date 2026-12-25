@@ -133,6 +133,11 @@ type previewState struct {
 	started bool
 	closed  bool
 
+	// batch is the optional full-library pass. It shares this mutex, worker
+	// and pending set with the interactive queue; interactive requests always
+	// win when both have work.
+	batch previewBatchRun
+
 	// Seams, wired by NewService or a test.
 	now      func() int64
 	generate func(ctx context.Context, videoPath string, durationMs int64, outPath string, timeout time.Duration) error
@@ -155,21 +160,47 @@ func (s *Service) initPreviewState() {
 	}
 }
 
-// StartVideoPreviews cleans .part leftovers from a previous process and starts
-// the single preview worker. A second call is a no-op. Calling it is optional:
-// the first EnsureVideoPreview lazily starts the worker too, so the LAN server
-// and tests do not depend on startup ordering.
+// StartVideoPreviews cleans .part leftovers from a previous process, starts
+// the single preview worker, and — when the persisted startup switch is on —
+// resumes the full-library batch pass. A second call does not restart the
+// worker. Calling it is optional for on-demand previews: the first
+// EnsureVideoPreview lazily starts the worker too, so the LAN server and tests
+// do not depend on startup ordering.
 func (s *Service) StartVideoPreviews() {
 	s.previews.mu.Lock()
-	defer s.previews.mu.Unlock()
-	if s.previews.started {
+	if !s.previews.started {
+		if s.previews.cond == nil {
+			s.initPreviewState()
+		}
+		s.purgeStalePreviewPartsLocked()
+		s.startPreviewWorkerLocked()
+	}
+	load := s.previews.batch.loadAuto
+	s.previews.mu.Unlock()
+
+	if load == nil {
 		return
 	}
-	if s.previews.cond == nil {
-		s.initPreviewState()
+	auto, err := load()
+	if err != nil {
+		s.log.Warn("read preview batch setting failed", "err", err)
+		return
 	}
-	s.purgeStalePreviewPartsLocked()
-	s.startPreviewWorkerLocked()
+	if !auto {
+		return
+	}
+	s.previews.mu.Lock()
+	alreadySettled := s.previews.batch.auto &&
+		(s.previews.batch.status == PreviewBatchStatusRunning ||
+			s.previews.batch.status == PreviewBatchStatusPaused ||
+			s.previews.batch.status == PreviewBatchStatusDone)
+	s.previews.mu.Unlock()
+	if alreadySettled {
+		return
+	}
+	if _, err := s.startPreviewBatchScan(); err != nil {
+		s.log.Warn("start preview batch failed", "err", err)
+	}
 }
 
 // CloseVideoPreviews cancels the running ffmpeg (if any), drops waiting work
@@ -322,74 +353,115 @@ func (s *Service) enqueuePreviewLocked(videoID int64) {
 	s.previews.cond.Signal()
 }
 
+type previewJob struct {
+	id     int64
+	batch  bool
+	epoch  uint64
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+// acquirePreviewJob blocks until the worker has something to do. Interactive
+// requests are checked first on every wake-up; a batch job is only handed out
+// when no hover / long-press request is waiting.
+func (s *Service) acquirePreviewJob() (previewJob, bool) {
+	s.previews.mu.Lock()
+	defer s.previews.mu.Unlock()
+	for {
+		if s.previews.closed {
+			return previewJob{}, false
+		}
+		if len(s.previews.queue) > 0 {
+			id := s.previews.queue[0]
+			s.previews.queue[0] = 0
+			s.previews.queue = s.previews.queue[1:]
+			return previewJob{id: id, ctx: s.previews.ctx}, true
+		}
+		if s.previews.batch.status == PreviewBatchStatusRunning {
+			if job, ok := s.jobFromBatchLocked(); ok {
+				return job, true
+			}
+		}
+		s.previews.cond.Wait()
+	}
+}
+
 // previewWorker renders queued videos one at a time. One worker is intentional:
-// ffmpeg is CPU and disk bound, and previews are a cache, not batch work.
+// ffmpeg is CPU and disk bound, and interactive previews share it with the
+// optional library-wide batch with priority over the batch.
 func (s *Service) previewWorker() {
 	defer s.previews.wg.Done()
 	for {
-		s.previews.mu.Lock()
-		for len(s.previews.queue) == 0 && !s.previews.closed {
-			s.previews.cond.Wait()
-		}
-		if s.previews.closed {
-			s.previews.mu.Unlock()
+		job, ok := s.acquirePreviewJob()
+		if !ok {
 			return
 		}
-		id := s.previews.queue[0]
-		s.previews.queue[0] = 0
-		s.previews.queue = s.previews.queue[1:]
-		ctx := s.previews.ctx
-		s.previews.mu.Unlock()
+		if job.batch {
+			s.processPreviewBatchItem(job)
+			continue
+		}
 
-		s.generateVideoPreview(ctx, id)
+		s.generateVideoPreview(job.ctx, job.id)
 
 		s.previews.mu.Lock()
-		delete(s.previews.pending, id)
+		delete(s.previews.pending, job.id)
 		s.previews.mu.Unlock()
 	}
 }
 
-func (s *Service) generateVideoPreview(ctx context.Context, videoID int64) {
+type previewOutcome int
+
+const (
+	previewOutcomeSkipped previewOutcome = iota
+	previewOutcomeReady
+	previewOutcomeFailed
+	previewOutcomeInterrupted
+)
+
+func (s *Service) generateVideoPreview(ctx context.Context, videoID int64) previewOutcome {
 	v, err := s.repo.GetAny(videoID)
 	if err != nil {
-		return
+		return previewOutcomeSkipped
 	}
 	if v.DeletedAt > 0 || v.IsRemote() || v.DurationMs < previewMinDurationMs {
-		return
+		return previewOutcomeSkipped
 	}
 	media, info, err := s.previewSource(v)
 	if err != nil {
-		return
+		return previewOutcomeSkipped
 	}
+	return s.generatePreviewForVideo(ctx, v, media, info)
+}
 
+func (s *Service) generatePreviewForVideo(ctx context.Context, v *Video, media string, info os.FileInfo) previewOutcome {
 	dir := filepath.Join(s.dataDir, PreviewRelativeDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		s.log.Warn("create preview dir failed", "dir", dir, "err", err)
-		return
+		return previewOutcomeFailed
 	}
-	outPath := filepath.Join(dir, PreviewFileName(videoID))
+	outPath := filepath.Join(dir, PreviewFileName(v.ID))
 	sourceSize, sourceMtime := info.Size(), info.ModTime().UnixNano()
 
 	if genErr := s.previews.generate(ctx, media, v.DurationMs, outPath, previewTimeout); genErr != nil {
 		if ctx.Err() != nil {
-			// Shutdown interrupted ffmpeg. Keep whatever previous row/file
-			// existed; the next process retries from scratch.
-			return
+			// Shutdown, pause or a recheck interrupted ffmpeg. Keep whatever
+			// previous row/file existed; the next attempt retries from scratch.
+			return previewOutcomeInterrupted
 		}
 		_ = os.Remove(outPath)
-		s.savePreviewFailure(videoID, sourceSize, sourceMtime, previewErrorText("生成预览失败："+genErr.Error()))
-		return
+		s.savePreviewFailure(v.ID, sourceSize, sourceMtime, previewErrorText("生成预览失败："+genErr.Error()))
+		return previewOutcomeFailed
 	}
 
 	bytes, statErr := s.previews.fileSize(outPath)
 	if statErr != nil || bytes <= 0 {
 		_ = os.Remove(outPath)
-		s.savePreviewFailure(videoID, sourceSize, sourceMtime, "生成预览失败：输出文件无效")
-		return
+		s.savePreviewFailure(v.ID, sourceSize, sourceMtime, "生成预览失败：输出文件无效")
+		return previewOutcomeFailed
 	}
 	saved, saveErr := s.repo.SaveVideoPreview(&VideoPreview{
-		VideoID:     videoID,
-		MediaPath:   previewRelativePath(videoID),
+		VideoID:     v.ID,
+		MediaPath:   previewRelativePath(v.ID),
 		SourceSize:  sourceSize,
 		SourceMtime: sourceMtime,
 		Bytes:       bytes,
@@ -398,16 +470,17 @@ func (s *Service) generateVideoPreview(ctx context.Context, videoID int64) {
 	})
 	if saveErr != nil {
 		_ = os.Remove(outPath)
-		s.log.Warn("save preview failed", "video", videoID, "err", saveErr)
-		return
+		s.log.Warn("save preview failed", "video", v.ID, "err", saveErr)
+		return previewOutcomeFailed
 	}
 	if !saved {
 		// The favorite was permanently deleted while ffmpeg ran. Its row is
 		// gone, so the file must go too instead of becoming an orphan.
 		_ = os.Remove(outPath)
-		return
+		return previewOutcomeSkipped
 	}
-	s.log.Info("preview generated", "video", videoID, "bytes", bytes, "path", previewRelativePath(videoID))
+	s.log.Info("preview generated", "video", v.ID, "bytes", bytes, "path", previewRelativePath(v.ID))
+	return previewOutcomeReady
 }
 
 func (s *Service) savePreviewFailure(videoID, sourceSize, sourceMtime int64, message string) {

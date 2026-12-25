@@ -95,6 +95,8 @@ export function GetLLMSettings():Promise<main.LLMSettings>;
 
 export function GetLanAccessKey():Promise<string>;
 
+export function GetPreviewBatchState():Promise<video.PreviewBatchState>;
+
 export function GetScrapeProxy():Promise<string>;
 
 export function GetServerPort():Promise<number>;
@@ -143,6 +145,8 @@ export function OpenContainingFolder(arg1:number):Promise<void>;
 
 export function OpenVideo(arg1:number):Promise<void>;
 
+export function PausePreviewBatch():Promise<video.PreviewBatchState>;
+
 export function PauseTask(arg1:number):Promise<void>;
 
 export function PickVideoFiles():Promise<Array<string>>;
@@ -159,6 +163,8 @@ export function PurgeExpiredTrash():Promise<number>;
 
 export function QueryTasks(arg1:tasks.Query):Promise<api.TaskCenterPage>;
 
+export function RecheckPreviewBatch():Promise<video.PreviewBatchState>;
+
 export function RefreshStatus(arg1:number):Promise<video.Video>;
 
 export function RefreshVolumes():Promise<Array<video.VolumeChange>>;
@@ -174,6 +180,8 @@ export function RescanWatchDirs():Promise<void>;
 export function ResetVideoCover(arg1:number):Promise<video.Video>;
 
 export function RestoreVideo(arg1:number):Promise<void>;
+
+export function ResumePreviewBatch():Promise<video.PreviewBatchState>;
 
 export function ResumeTask(arg1:number):Promise<void>;
 
@@ -216,6 +224,8 @@ export function SetLLMSettings(arg1:main.LLMSettingsInput):Promise<void>;
 export function SetLibrary(arg1:api.Library):Promise<void>;
 
 export function SetPlaylistMembership(arg1:number,arg2:Array<number>,arg3:boolean):Promise<void>;
+
+export function SetPreviewBatchAuto(arg1:boolean):Promise<video.PreviewBatchState>;
 
 export function SetScrapeProxy(arg1:string):Promise<void>;
 
