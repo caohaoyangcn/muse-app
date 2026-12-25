@@ -9,6 +9,7 @@ Muse Video 是一个面向 Windows / macOS 的本地视频收藏管理器，基�
 
 - `main.go`、`app.go` —— 程序入口与 Wails 绑定 API（`ListVideos`、`AddVideos`、`OpenVideo` 等）
 - `backend/api/` —— 唯一的业务门面 `Library`，桌面端与局域网 HTTP 服务共用
+- `cmd/muse-cli/`、`backend/cli/` —— 只读命令行工具 `muse-cli`：复用 `api.Library` 及其只读服务查询片库（`list`、`show`、`playlists`、`tasks`、`task`、`previews` 等），不写库、不迁移、不触发后台任务
 - `backend/database/` —— SQLite 打开与 schema 迁移
 - `backend/video/`、`backend/jav/`、`backend/watch/`、`backend/thumbnail/`、`backend/settings/` —— 各领域模型的 model/repository/service 代码，测试（`*_test.go`）与源码同目录
 - `backend/server/` —— 局域网 Web 服务（SPA + JSON API + Range 串流，数据端点受访问口令保护）；`webui/` 内嵌静态资源
@@ -24,6 +25,7 @@ Muse Video 是一个面向 Windows / macOS 的本地视频收藏管理器，基�
 
 - `wails dev` —— 热重载开发模式；自动重新生成 `frontend/wailsjs/` 绑定
 - `wails build` —— 产出 `build/bin/Muse.exe`
+- `go build -o build/bin/muse-cli.exe ./cmd/muse-cli` —— 编译只读命令行工具；`go test ./backend/cli/...` 跑其回归测试
 - `scripts/package-windows.sh` —— 交叉编译并打包 Windows 分发 zip（含 FFmpeg、首次运行说明），产出 `dist/Muse-<版本>-win64.zip`；细节见 `docs/distribution-windows.md`
 - `go test ./...` —— 后端单元测试（默认不跑集成测试）
 - 每次修改代码后必须运行对应范围的静态检查；修改 Go 代码必须运行 `golangci-lint run ./...`，修改前端代码必须运行 `npm run lint`、`npm run build` 与 `npm test`（均在 `frontend/` 下），并在提交前处理所有静态检查问题
@@ -63,6 +65,7 @@ Muse Video 是一个面向 Windows / macOS 的本地视频收藏管理器，基�
 ## 开发注意事项
 
 - 新业务逻辑一律经由 `api.Library`，避免桌面端与 HTTP 行为漂移；平台专属能力保留在各自分层中
+- `muse-cli` 必须保持只读：只经 `api.Library` 及其只读服务取数，不直接写 SQL、不运行迁移、不启动任务 worker 或触发预览生成；新增可筛选字段或只读能力时同步 `backend/cli/fields.go` 的字段契约与 `README.md` 的命令行说明
 - 局域网数据端点默认受访问口令保护（`backend/server/auth.go` 的 `withLANAuth`，默认拒绝）：新增 `/api`、串流或媒体路由会自动被保护，需要公开的豁免必须写清楚理由并在 `backend/server/auth_test.go` 补回归。设计见 `docs/spec/lan-auth.md`
 - 移除收藏只把记录移入回收站（可恢复）；彻底清理也只删数据库记录与它生成的图片——绝不触碰底层视频文件
 - 跨平台基元一律放 `frontend/src/ui/`，桌面 `components/` 与移动 `mobile/` 都从这里取；不要在业务文件里手搭按钮、对话框、提示条。`ui/` 只依赖 React、`lib/utils`、静态资源（图标等）与 `@astryxdesign/*`——设计系统只经 `ui/` 暴露，业务文件不得直接 import（`scripts/check-shared-ui.mjs` 会拦），layer 顺序与 token 桥接见 `docs/spec/astryx-design-system.md`
