@@ -44,6 +44,22 @@ Muse 后端统一回答，细节见 `docs/spec/javdb-browser-extension.md`。
 5. 在 Muse「设置 → JavDB 与评论」复制配对令牌，打开扩展选项页粘贴并保存，确认显示
    「Muse 已连接」和 JavDB 登录态。
 
+## 让 ego 浏览器随机访问待采集作品（可选）
+
+如果希望不靠人工逐个打开详情页，可以用仓库里的脚本驱动 ego 浏览器：
+
+```bash
+scripts/javdb-ego-visit.sh --dry-run                 # 只随机选一部待采集候选
+scripts/javdb-ego-visit.sh --count 1                 # 随机访问 1 部并等待采集完成
+scripts/javdb-ego-visit.sh --count 0                 # 持续随机访问，默认间隔 10–30 分钟
+scripts/javdb-ego-visit.sh --count 0 --delay-min 900 --delay-max 2700
+```
+
+前提：Muse 正在运行；ego 浏览器中的扩展已经加载并配对（端口指向当前 Muse 端口），
+且该 profile 已登录 JavDB。脚本会从 Muse 数据库随机挑一部「评论尚未抓取完成」的收藏，
+打开 JavDB 搜索页并点击对应详情页，等 Muse 写入新快照后再随机等待下一次；遇到登录失效
+或验证拦截会立即停止。它只读取数据库，不修改 Muse 数据；实际写入仍由扩展和 Muse 后端完成。
+
 ## 权限与隐私
 
 | 权限 | 为什么需要 |

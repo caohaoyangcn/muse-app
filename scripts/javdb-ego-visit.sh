@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Randomly visit JavDB detail pages for favorites without collected comments,
+# using the ego browser profile that has the Muse extension and JavDB login.
+# Requires Muse to be running (the opened page posts to /api/extension/javdb/visit).
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+db=""
+profile="Profile 1"
+count=1
+delay_min=600
+delay_max=1800
+max_wait=60
+dry_run=0
+
+usage() {
+  cat <<'EOF'
+用法: scripts/javdb-ego-visit.sh [选项]
+
+随机构造 JavDB 详情页访问，让已加载到 ego 浏览器的 Muse 扩展自动采集评论。
+默认访问 1 部影片；设为 --count 0 表示持续随机访问，直到登录失效或验证拦截。
+
+选项:
+  --db <路径>            Muse app.db 路径（默认依次读取 MUSE_DB、MUSE_DATA_DIR、
+                         build/bin/muse.config.json、系统默认数据目录）
+  --profile <id>         ego 浏览器 profile id（默认 Profile 1）
+  --count <N>            访问数量；0 表示无限循环（默认 1；循环模式必须满足延迟安全）
+  --delay-min <秒>       两次访问之间随机等待的最小秒数（默认 600）
+  --delay-max <秒>       两次访问之间随机等待的最大秒数（默认 1800）
+  --max-wait <秒>        打开详情页后等待 Muse 写入快照的最长秒数（默认 60）
+  --dry-run              只随机选出下一部候选，不打开浏览器
+  -h, --help             显示本帮助
+
+示例:
+  scripts/javdb-ego-visit.sh --dry-run
+  scripts/javdb-ego-visit.sh --count 1
+  scripts/javdb-ego-visit.sh --count 0 --delay-min 600 --delay-max 1800
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --db) db=${2:?--db 需要路径}; shift 2 ;;
+    --profile) profile=${2:?--profile 需要 id}; shift 2 ;;
+    --count) count=${2:?--count 需要数字}; shift 2 ;;
+    --delay-min) delay_min=${2:?--delay-min 需要秒数}; shift 2 ;;
+    --delay-max) delay_max=${2:?--delay-max 需要秒数}; shift 2 ;;
+    --max-wait) max_wait=${2:?--max-wait 需要秒数}; shift 2 ;;
+    --dry-run) dry_run=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "未知参数: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "需要 Node.js 来解析配置与生成脚本" >&2
+  exit 1
+fi
+if ! command -v ego-browser >/dev/null 2>&1; then
+  echo "找不到 ego-browser；请先安装 ego lite 并确认 ego-browser 在 PATH 中" >&2
+  exit 1
+fi
+
+if [[ -z "$db" ]]; then
+  if [[ -n "${MUSE_DB:-}" ]]; then
+    db=$MUSE_DB
+  elif [[ -n "${MUSE_DATA_DIR:-}" ]]; then
+    db="${MUSE_DATA_DIR%/}/app.db"
+  elif [[ -f "$root/build/bin/muse.config.json" ]]; then
+    db=$(node - "$root/build/bin/muse.config.json" <<'NODE'
+const fs = require("fs");
+const path = require("path");
+try {
+  const config = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+  if (config.dataDir) {
+    const dir = path.isAbsolute(config.dataDir)
+      ? config.dataDir
+      : path.resolve(path.dirname(process.argv[2]), config.dataDir);
+    console.log(path.join(dir, "app.db"));
+  }
+} catch {}
+NODE
+)
+  fi
+fi
+
+if [[ -z "$db" ]]; then
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+      if [[ -n "${LOCALAPPDATA:-}" ]]; then
+        db="$LOCALAPPDATA/Muse/app.db"
+      fi
+      ;;
+    Darwin)
+      db="$HOME/Library/Application Support/Muse/app.db"
+      ;;
+  esac
+fi
+
+if [[ -z "$db" || ! -f "$db" ]]; then
+  echo "找不到 Muse 数据库：${db:-未解析到路径}；请用 --db 指定 app.db" >&2
+  exit 1
+fi
+
+config_json=$(node - "$db" "$profile" "$count" "$delay_min" "$delay_max" "$max_wait" "$dry_run" <<'NODE'
+const [dbPath, profileId, count, delayMin, delayMax, maxWait, dryRun] = process.argv.slice(2);
+console.log(JSON.stringify({
+  dbPath,
+  profileId,
+  count: Number(count),
+  delayMinSeconds: Number(delayMin),
+  delayMaxSeconds: Number(delayMax),
+  maxWaitSeconds: Number(maxWait),
+  dryRun: dryRun === "1",
+}));
+NODE
+)
+
+tmp=$(mktemp "${TMPDIR:-/tmp}/javdb-ego-visit.XXXXXX.mjs")
+trap 'rm -f "$tmp"' EXIT
+{
+  printf 'globalThis.__MUSE_VISIT_CONFIG__ = %s;\n' "$config_json"
+  cat "$root/scripts/javdb-ego-visit.mjs"
+} > "$tmp"
+
+ego-browser nodejs < "$tmp"
