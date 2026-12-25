@@ -177,14 +177,16 @@ function openDatabase() {
   return new DatabaseSync(CONFIG.dbPath, { readOnly: true });
 }
 
-function pickCandidate(db) {
+function pickCandidate(db, excludedVideoIds = new Set()) {
   const rows = db.prepare(CANDIDATE_SQL).all();
   for (const row of rows) {
+    const videoId = Number(row.videoId);
+    if (excludedVideoIds.has(videoId)) continue;
     const code = String(row.code ?? "");
     const fileName = String(row.fileName ?? "");
     if (hasPartMarker(fileName, code)) continue;
     return {
-      videoId: Number(row.videoId),
+      videoId,
       code,
       fileName,
       commentsStatus: String(row.commentsStatus ?? ""),
@@ -231,6 +233,36 @@ function snapshotUpdated(before, after) {
   if (!after.snapshot) return false;
   if (!before.snapshot) return true;
   return after.snapshot.updatedAt > before.snapshot.updatedAt;
+}
+
+// The content script mirrors the extension's visit response onto the detail
+// page, so the script can distinguish an explicit "matched and queued" reply
+// from a silent no-op instead of waiting for the snapshot until timeout.
+const VISIT_ACK_ATTR = "data-muse-javdb-visit";
+
+async function readVisitAck(page, candidateCode) {
+  try {
+    const raw = await page.evaluate(
+      (attr) => document.documentElement?.getAttribute(attr) ?? "",
+      VISIT_ACK_ATTR,
+    );
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    if (normalizeCode(parsed.code) !== normalizeCode(candidateCode)) return null;
+    return {
+      ok: parsed.ok === true,
+      submitted: parsed.submitted === true,
+      code: String(parsed.code ?? ""),
+      result: String(parsed.result ?? ""),
+      updated: Number(parsed.updated) || 0,
+      reason: String(parsed.reason ?? ""),
+      message: String(parsed.message ?? ""),
+      at: Number(parsed.at) || 0,
+    };
+  } catch {
+    return null;
+  }
 }
 
 async function visitCandidate(candidate, db) {
@@ -319,19 +351,70 @@ async function visitCandidate(candidate, db) {
 
     const deadline = Date.now() + CONFIG.maxWaitSeconds * 1000;
     let latest = before;
+    let ack = null;
     while (Date.now() < deadline) {
       await sleep(1000);
+      ack = (await readVisitAck(detailPage, candidate.code)) ?? ack;
+      if (ack) {
+        if (!ack.ok) {
+          return {
+            status: "error",
+            detail: {
+              stage: "extension",
+              message: ack.message || ack.reason || "扩展提交失败",
+              ack,
+            },
+          };
+        }
+        if (ack.result === "auth_required") {
+          return { status: "login_required", detail: ack.message || "需要登录 JavDB" };
+        }
+        if (ack.result === "blocked") {
+          return { status: "blocked", detail: ack.message || "JavDB 验证拦截" };
+        }
+        if (!ack.submitted) {
+          return {
+            status: "error",
+            detail: {
+              stage: "extension",
+              message: `扩展未提交该页面：${ack.reason || ack.result || "未知原因"}`,
+              ack,
+            },
+          };
+        }
+        if (ack.result && ack.result !== "ok") {
+          return {
+            status: "error",
+            detail: {
+              stage: "backend",
+              message: `后端返回 ${ack.result}${ack.message ? `：${ack.message}` : ""}`,
+              ack,
+            },
+          };
+        }
+        if (ack.result === "ok" && ack.updated <= 0) {
+          return {
+            status: "unmatched",
+            detail: { code: candidate.code, message: "Muse 未匹配到该番号", ack },
+          };
+        }
+      }
       latest = readState(db, candidate.videoId);
       if (snapshotUpdated(before, latest)) {
-        return {
-          status: "collected",
-          detail: {
-            rating: latest.snapshot?.rating ?? 0,
-            ratingCount: latest.snapshot?.ratingCount ?? 0,
-            commentsStatus: latest.snapshot?.commentsStatus ?? "",
-            elapsedMs: Date.now() - startedAt,
-          },
-        };
+        if (ack?.ok && ack.result === "ok" && ack.updated > 0) {
+          return {
+            status: "collected",
+            detail: {
+              rating: latest.snapshot?.rating ?? 0,
+              ratingCount: latest.snapshot?.ratingCount ?? 0,
+              commentsStatus: latest.snapshot?.commentsStatus ?? "",
+              elapsedMs: Date.now() - startedAt,
+              ack: { result: ack.result, updated: ack.updated },
+            },
+          };
+        }
+        // A snapshot change without a positive extension ack is not trusted
+        // as this visit's result; keep waiting for the ack until the deadline.
       }
       const jobChanged =
         latest.job && latest.job.updatedAt > (before.job?.updatedAt ?? 0);
@@ -353,6 +436,7 @@ async function visitCandidate(candidate, db) {
       status: "timeout",
       detail: {
         elapsedMs: Date.now() - startedAt,
+        ack,
         job: latest.job,
         snapshot: latest.snapshot,
       },
@@ -370,8 +454,9 @@ try {
   } else {
     let visits = 0;
     let stopReason = "";
+    const skippedVideoIds = new Set();
     while (CONFIG.count === 0 || visits < CONFIG.count) {
-      const candidate = pickCandidate(db);
+      const candidate = pickCandidate(db, skippedVideoIds);
       if (!candidate) {
         log("没有等待采集评论的候选");
         break;
@@ -381,6 +466,9 @@ try {
       visits++;
       log(`结果 ${candidate.code}: ${result.status}`, result.detail ?? "");
 
+      if (result.status === "unmatched") {
+        skippedVideoIds.add(candidate.videoId);
+      }
       if (
         result.status === "login_required" ||
         result.status === "blocked" ||
@@ -394,7 +482,11 @@ try {
         break;
       }
       if (CONFIG.count !== 0 && visits >= CONFIG.count) break;
-      if (result.status === "collected" || result.status === "not_found") {
+      if (
+        result.status === "collected" ||
+        result.status === "not_found" ||
+        result.status === "unmatched"
+      ) {
         const waitSeconds = randomBetween(CONFIG.delayMinSeconds, CONFIG.delayMaxSeconds);
         log(`随机等待 ${Math.round(waitSeconds)} 秒后继续`);
         await sleep(waitSeconds * 1000);

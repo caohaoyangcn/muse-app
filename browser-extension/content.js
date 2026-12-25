@@ -33,6 +33,10 @@
   const CACHE_TTL_MS = 60000;
   const DETAIL_CODE_SELECTORS = ["h2.title > strong:first-child", ".video-title strong"];
   const MAX_REVIEW_CANDIDATES = 30;
+  // Visible to the page's main world so an automation script driving this tab
+  // can tell "submitted and matched" from "still waiting". It carries only the
+  // code, outcome and matched count — never a token, cookie or page content.
+  const VISIT_ACK_ATTR = "data-muse-javdb-visit";
 
   /** @type {Map<string, {result: any, at: number}>} */
   const cache = new Map();
@@ -631,12 +635,31 @@
     }
   }
 
+  function recordVisitAck(result) {
+    try {
+      const ack = {
+        ok: Boolean(result?.ok),
+        submitted: Boolean(result?.submitted),
+        code: String(result?.code ?? ""),
+        result: String(result?.result ?? ""),
+        updated: Number(result?.updated) || 0,
+        reason: String(result?.reason ?? ""),
+        message: String(result?.message ?? ""),
+        at: Date.now(),
+      };
+      document.documentElement?.setAttribute(VISIT_ACK_ATTR, JSON.stringify(ack));
+    } catch {
+      // Best effort: a DOM write failure must not change the collection result.
+    }
+    return result;
+  }
+
   /**
    * Reads the detail page the user is already viewing and sends what the page
    * rendered to Muse. The only extra JavDB requests are the 短评 first page and
    * (when offered) its next page, each after a random delay.
    */
-  async function collectCurrentPage({ force = false } = {}) {
+  async function runCollectCurrentPage({ force = false } = {}) {
     if (!window.location.pathname.startsWith("/v/")) {
       return { ok: false, submitted: false, reason: "not_detail" };
     }
@@ -717,6 +740,10 @@
     base.candidates = finalized.candidates;
     base.candidateCount = finalized.candidateCount;
     return submitVisitPayload(base);
+  }
+
+  async function collectCurrentPage(options = {}) {
+    return recordVisitAck(await runCollectCurrentPage(options));
   }
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {

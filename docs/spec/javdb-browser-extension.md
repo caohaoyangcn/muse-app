@@ -284,6 +284,10 @@ match pattern 语法合法、manifest 里每个 host 在服务端都被允许、
 - **提交与更新**：解析结果通过 service worker 转发到 `POST /api/extension/javdb/visit`；
   Muse 按番号匹配收藏，每次打开页面提交的最新评分与评论都会覆盖更新快照，已成功同步的
   作品也会重新过滤。在 Muse 详情页点「重新同步」会建立等待任务，下次打开该作品页面时刷新。
+- **提交回执**：内容脚本把本次采集结果写入详情页 `document.documentElement` 的
+  `data-muse-javdb-visit` 属性（`ok` / `submitted` / `code` / `result` / `updated` /
+  `reason` / `message` / `at`），供本地自动化脚本区分“未提交”“未匹配到收藏”和
+  “已匹配并写入”；该属性不含配对令牌、Cookie 或页面正文。
 - **后端最终过滤**：规则过滤先剔除求资源、求链接、灌水、广告、账号/站点问题等无关
   内容；开启 LLM 时用现有 OpenAI 兼容配置复核“是否评价影片内容”，失败或未配置时
   自动回退规则结果。保持候选顺序，最多保存 5 条，原文不翻译。
