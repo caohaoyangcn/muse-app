@@ -31,6 +31,12 @@
   // The endpoint answers at most this many codes per request.
   const MAX_BATCH = 100;
   const CACHE_TTL_MS = 60000;
+  // A failed batch may be a one-off timeout; do not pin the page to "未连接"
+  // for a full minute. Failed answers expire quickly and are retried with a
+  // short growing delay while the tab is visible.
+  const FAILURE_CACHE_TTL_MS = 5000;
+  const FAILURE_RETRY_BASE_MS = 8000;
+  const FAILURE_RETRY_MAX_MS = 60000;
   const DETAIL_CODE_SELECTORS = ["h2.title > strong:first-child", ".video-title strong"];
   const MAX_REVIEW_CANDIDATES = 30;
   // Visible to the page's main world so an automation script driving this tab
@@ -46,6 +52,8 @@
   let pendingCodes = new Set();
   let pendingTimer = null;
   let offlineAnnounced = false;
+  let failureRetryTimer = null;
+  let failureRetries = 0;
   let collectedHref = "";
 
   // ---------- reading the page ----------
@@ -111,11 +119,13 @@
         };
       }
       if (result.reason === "offline" || result.reason === "timeout") {
-        return {
-          state: "offline",
-          label: "⚠",
-          title: `Muse 未连接（${result.base ?? museBase}）：请确认 Muse 正在运行，并在扩展「选项」里填写正确地址`,
-        };
+        const title =
+          result.reason === "timeout"
+            ? `Muse 响应超时（${result.base ?? museBase}）：Muse 可能正忙，稍后会自动重试`
+            : result.message === "扩展后台不可用"
+              ? "扩展后台未响应：请刷新页面重试"
+              : `Muse 未连接（${result.base ?? museBase}）：请确认 Muse 正在运行，并在扩展「选项」里填写正确地址`;
+        return { state: "offline", label: "⚠", title };
       }
       return { state: "offline", label: "⚠", title: `Muse 返回错误：${result.message ?? result.status}` };
     }
@@ -132,7 +142,8 @@
   function cached(code) {
     const entry = cache.get(code);
     if (!entry) return null;
-    if (Date.now() - entry.at > CACHE_TTL_MS) {
+    const ttl = entry.result?.ok === false ? FAILURE_CACHE_TTL_MS : CACHE_TTL_MS;
+    if (Date.now() - entry.at > ttl) {
       cache.delete(code);
       return null;
     }
@@ -171,13 +182,38 @@
       for (const code of codes) cache.set(code, { result: response, at: Date.now() });
       announceOfflineOnce();
       refreshBadges();
+      scheduleFailureRetry();
       return;
     }
+    failureRetries = 0;
     const byCode = new Map((response.codes ?? []).map((entry) => [entry.code, entry]));
     for (const code of codes) {
       cache.set(code, { result: { ok: true, check: byCode.get(code) ?? null }, at: Date.now() });
     }
     refreshBadges();
+  }
+
+  /**
+   * Re-queues cards whose query failed, after a growing delay. Only the failed
+   * cache entries are dropped; successful badges stay as they are. The page
+   * badge then recovers on its own instead of waiting for a reload.
+   */
+  function scheduleFailureRetry() {
+    if (failureRetryTimer != null) return;
+    failureRetries += 1;
+    const delay = Math.min(
+      FAILURE_RETRY_MAX_MS,
+      FAILURE_RETRY_BASE_MS * 2 ** Math.min(failureRetries - 1, 3),
+    );
+    failureRetryTimer = window.setTimeout(() => {
+      failureRetryTimer = null;
+      if (document.visibilityState !== "visible") return;
+      for (const card of document.querySelectorAll(CARD_SELECTOR)) {
+        const code = readCode(card);
+        if (code && cache.get(code)?.result?.ok === false) cache.delete(code);
+      }
+      decorate();
+    }, delay);
   }
 
   function announceOfflineOnce() {

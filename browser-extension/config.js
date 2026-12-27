@@ -20,10 +20,15 @@ export const DEFAULT_OPEN_ON_JAVDB = true;
 // network.
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
-// checkTimeoutMs bounds one query. Muse answers from its own database, so a
-// slow answer means the app is not running; waiting longer would only delay the
-// "Muse 未运行" badge.
-export const CHECK_TIMEOUT_MS = 3000;
+// checkTimeoutMs bounds one query. A closed port fails immediately with a
+// connection error, so this only bounds a Muse that is reachable but busy
+// (library scan, preview generation and badge queries share one SQLite
+// connection). Three seconds was tight enough that a normal batch occasionally
+// looked offline; the badge retries once before settling on "未连接".
+export const CHECK_TIMEOUT_MS = 8000;
+// Badge queries retry once on a transient timeout / network error.
+export const CHECK_ATTEMPTS = 2;
+export const CHECK_RETRY_DELAY_MS = 500;
 
 /** Whether a host is one the extension is allowed to reach. */
 export function isLoopbackHost(host) {

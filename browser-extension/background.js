@@ -6,6 +6,8 @@
 // endpoint. Keeping the worker off JavDB means every JavDB request comes from a
 // real page navigation the user made themselves.
 import {
+  CHECK_ATTEMPTS,
+  CHECK_RETRY_DELAY_MS,
   CHECK_TIMEOUT_MS,
   hasOriginPermission,
   loadMuseBaseURL,
@@ -51,14 +53,7 @@ async function readStatus() {
  * Asks Muse whether the given 番号 (exactly as rendered on the page) are
  * collected. The read-only card badge uses this path.
  */
-async function checkCodes(codes) {
-  const wanted = Array.isArray(codes) ? codes.filter((c) => typeof c === "string" && c) : [];
-  if (wanted.length === 0) return { ok: true, codes: [] };
-
-  const base = await loadMuseBaseURL();
-  if (!(await hasOriginPermission(base))) {
-    return { ok: false, reason: "noPermission", base, message: "扩展没有访问该地址的权限" };
-  }
+async function checkOnce(base, wanted) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS);
   try {
@@ -89,6 +84,31 @@ async function checkCodes(codes) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Asks Muse whether the given 番号 (exactly as rendered on the page) are
+ * collected. A timeout or network error is retried once before the whole page
+ * is painted as "未连接": a busy Muse or a freshly woken service worker usually
+ * answers the retry, while a closed port still fails fast on both attempts.
+ */
+async function checkCodes(codes) {
+  const wanted = Array.isArray(codes) ? codes.filter((c) => typeof c === "string" && c) : [];
+  if (wanted.length === 0) return { ok: true, codes: [] };
+
+  const base = await loadMuseBaseURL();
+  if (!(await hasOriginPermission(base))) {
+    return { ok: false, reason: "noPermission", base, message: "扩展没有访问该地址的权限" };
+  }
+  let result;
+  for (let attempt = 1; attempt <= CHECK_ATTEMPTS; attempt++) {
+    result = await checkOnce(base, wanted);
+    if (result.ok !== false || result.reason === "http") break;
+    if (attempt < CHECK_ATTEMPTS) {
+      await new Promise((resolve) => setTimeout(resolve, CHECK_RETRY_DELAY_MS));
+    }
+  }
+  return result;
 }
 
 async function openVideo(videoId) {
