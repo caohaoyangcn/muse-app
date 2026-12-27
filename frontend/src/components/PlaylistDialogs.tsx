@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { client } from "../services/desktop";
 import { invalidate } from "../services/live";
 import { useLiveQuery } from "../hooks/useLiveQuery";
@@ -12,11 +12,9 @@ import {
   playlistErrorMessage,
   playlistNameError,
   playlistVideoMatchesKeyword,
-  membershipChanges,
-  membershipToast,
 } from "../utils/playlists";
 import { videoDisplayName } from "../utils/videoName";
-import { useVideoPlaylists } from "../views/playlists/usePlaylists";
+import { usePlaylistPicker } from "../views/playlists/usePlaylists";
 import { Badge, ClickableCard, EmptyState, Spinner } from "../ui/astryx";
 import { Button } from "../ui/button";
 import { CoverImage } from "../ui/cover";
@@ -394,7 +392,7 @@ export function AddVideosDialog({
   );
 }
 
-/** 多选「加入片单…」：预勾选影片当前所属的片单，取消勾选即移出。 */
+/** 多选「加入片单…」：预勾选影片当前所属的片单，取消勾选即移出；可在弹窗内新建片单并自动勾选。 */
 export function AddToPlaylistDialog({
   video,
   playlists,
@@ -406,61 +404,23 @@ export function AddToPlaylistDialog({
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
-  const query = useVideoPlaylists(video.id);
-  const [selected, setSelected] = useState<Set<number> | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const initialized = useRef(false);
+  const picker = usePlaylistPicker(video.id, playlists);
+  const newNameRef = useRef<HTMLInputElement>(null);
+  const { selected, ordered, busy } = picker;
 
-  useEffect(() => {
-    if (initialized.current || query.loading || query.error) return;
-    initialized.current = true;
-    setSelected(new Set(query.membership));
-  }, [query.loading, query.error, query.membership]);
-
-  const ordered = useMemo(
-    () => [...playlists].sort((a, b) => Number(b.builtIn) - Number(a.builtIn)),
-    [playlists],
-  );
-
-  const toggle = (id: number) => {
-    if (busy) return;
-    setSelected((prev) => {
-      const next = new Set(prev ?? []);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const submitNew = async () => {
+    if (!(await picker.create())) newNameRef.current?.focus();
   };
 
   const confirm = async () => {
-    if (selected == null) return;
-    const changes = membershipChanges(ordered, query.membership, [...selected]);
-    if (changes.length === 0) {
-      onDone("片单未变化");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await Promise.all(
-        changes.map((change) =>
-          client.setPlaylistMembership(change.playlistId, [video.id], change.add),
-        ),
-      );
-      invalidate();
-      onDone(membershipToast(changes));
-    } catch (e) {
-      invalidate();
-      setError(playlistErrorMessage(e));
-      setBusy(false);
-    }
+    const message = await picker.confirm();
+    if (message !== null) onDone(message);
   };
 
   return (
     <Dialog
       maxHeight="88dvh"
-      onOpenChange={(next) => !next && !busy && onClose()}
+      onOpenChange={(next) => !next && !busy && !picker.createBusy && onClose()}
       open
       purpose="form"
       width={500}
@@ -471,22 +431,90 @@ export function AddToPlaylistDialog({
           title="加入片单"
         />
         <div className="mt-2 max-h-[48dvh] min-h-[140px] overflow-y-auto pr-1">
-          {query.loading && selected == null ? (
+          {picker.loading && selected == null ? (
             <div className="flex min-h-[140px] items-center justify-center">
               <Spinner label="正在读取所属片单…" />
             </div>
-          ) : query.error && selected == null ? (
+          ) : picker.loadError && selected == null ? (
             <EmptyState
               actions={
-                <Button onClick={() => query.reload()} size="sm">
+                <Button onClick={() => picker.reload()} size="sm">
                   重试
                 </Button>
               }
-              description={query.error}
+              description={picker.loadError}
               title="读取所属片单失败"
             />
           ) : (
             <div className="flex flex-col gap-1">
+              {picker.creating ? (
+                <form
+                  className="flex flex-col gap-1.5 rounded-[8px] border border-[var(--accent)] bg-[var(--panel-2)] p-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void submitNew();
+                  }}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="grid size-8 shrink-0 place-items-center rounded-[7px] bg-[var(--accent-bg)] text-[var(--accent-text)]">
+                      <Icon className="size-4" name="plus" />
+                    </span>
+                    <Input
+                      aria-label="新片单名称"
+                      autoFocus
+                      className="min-w-0 flex-1 text-[13px]"
+                      disabled={picker.createBusy}
+                      maxLength={30}
+                      onChange={(event) => picker.updateNewName(event.target.value)}
+                      placeholder="片单名称，例如：周末观影"
+                      ref={newNameRef}
+                      value={picker.newName}
+                    />
+                  </div>
+                  <div className="text-[11px] leading-4 text-[var(--muted)]">
+                    最多 30 个字；创建后会自动勾选，点「完成」后把当前影片加入新片单。
+                  </div>
+                  {picker.createError ? (
+                    <div className="text-[12px] text-[var(--danger)]" role="alert">
+                      {picker.createError}
+                    </div>
+                  ) : null}
+                  <div className="flex justify-end gap-1.5">
+                    <Button
+                      disabled={picker.createBusy}
+                      onClick={picker.cancelCreate}
+                      size="sm"
+                    >
+                      取消
+                    </Button>
+                    <Button disabled={picker.createBusy} size="sm" type="submit" variant="primary">
+                      {picker.createBusy ? "创建中…" : "创建并勾选"}
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <ClickableCard
+                  className="rounded-[8px] border border-dashed border-[var(--accent)] bg-[var(--accent-bg)]"
+                  label="新建片单…"
+                  onClick={picker.startCreate}
+                  padding={0}
+                  variant="transparent"
+                >
+                  <div className="flex items-center gap-2.5 px-2.5 py-2">
+                    <span className="grid size-8 shrink-0 place-items-center rounded-[7px] bg-[var(--accent-bg)] text-[var(--accent-text)]">
+                      <Icon className="size-4" name="plus" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[13px] leading-5 text-[var(--accent-text)]">
+                        新建片单…
+                      </span>
+                      <span className="block truncate text-[11px] leading-4 text-[var(--muted)]">
+                        输入名称后自动勾选；当前弹窗不会关闭
+                      </span>
+                    </span>
+                  </div>
+                </ClickableCard>
+              )}
               {ordered.map((playlist) => {
                 const checked = selected?.has(playlist.id) ?? false;
                 return (
@@ -499,7 +527,7 @@ export function AddToPlaylistDialog({
                         : "rounded-[8px] border border-transparent hover:border-[var(--border)]"
                     }
                     label={playlist.name}
-                    onClick={() => toggle(playlist.id)}
+                    onClick={() => picker.toggle(playlist.id)}
                     padding={0}
                     variant="transparent"
                   >
@@ -524,20 +552,20 @@ export function AddToPlaylistDialog({
             </div>
           )}
         </div>
-        {error ? (
+        {picker.error ? (
           <div className="mt-2 text-[12px] text-[var(--danger)]" role="alert">
-            {error}
+            {picker.error}
           </div>
         ) : null}
         <DialogFooter className="mt-3 items-center border-t border-[var(--border)] pt-3">
           <span className="mr-auto text-[12px] text-[var(--muted)]">
             已选 {selected?.size ?? 0} 个片单
           </span>
-          <Button disabled={busy} onClick={onClose}>
+          <Button disabled={busy || picker.createBusy} onClick={onClose}>
             取消
           </Button>
           <Button
-            disabled={busy || selected == null}
+            disabled={busy || picker.createBusy || selected == null}
             onClick={() => void confirm()}
             variant="primary"
           >

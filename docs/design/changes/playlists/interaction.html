@@ -2060,6 +2060,105 @@
         background: transparent;
       }
 
+      .pick-new-row {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        width: 100%;
+        flex: 0 0 auto;
+        padding: 7px 8px;
+        border: 1px dashed rgba(124, 92, 255, 0.45);
+        border-radius: 9px;
+        background: rgba(124, 92, 255, 0.06);
+        color: var(--accent-text);
+        text-align: left;
+      }
+
+      .pick-new-row:hover {
+        background: rgba(124, 92, 255, 0.13);
+      }
+
+      .pick-new-row .pick-list-icon {
+        background: rgba(124, 92, 255, 0.16);
+        color: var(--accent-text);
+      }
+
+      .pick-new-form {
+        display: flex;
+        flex: 0 0 auto;
+        flex-direction: column;
+        gap: 6px;
+        padding: 9px;
+        border: 1px solid rgba(124, 92, 255, 0.38);
+        border-radius: 9px;
+        background: var(--panel-2);
+      }
+
+      .pick-new-form-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .pick-new-form-row > span {
+        display: grid;
+        width: 28px;
+        height: 28px;
+        flex: 0 0 auto;
+        place-items: center;
+        border-radius: 8px;
+        background: rgba(124, 92, 255, 0.16);
+        color: var(--accent-text);
+      }
+
+      .pick-new-form input {
+        height: 32px;
+        min-width: 0;
+        flex: 1;
+        padding: 0 9px;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        background: var(--panel);
+        color: var(--text);
+        font-size: 12px;
+        outline: none;
+      }
+
+      .pick-new-form input:focus {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 2px rgba(124, 92, 255, 0.18);
+      }
+
+      .pick-new-error {
+        display: none;
+        color: #ff8e87;
+        font-size: 10.5px;
+        line-height: 1.4;
+      }
+
+      .pick-new-error.show {
+        display: block;
+      }
+
+      .pick-new-hint {
+        color: var(--muted);
+        font-size: 10.5px;
+        line-height: 1.45;
+      }
+
+      .pick-new-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 6px;
+      }
+
+      .pick-new-actions .secondary-btn,
+      .pick-new-actions .primary-btn {
+        height: 28px;
+        padding: 0 10px;
+        font-size: 11px;
+      }
+
       .checkbox {
         display: grid;
         width: 18px;
@@ -2928,6 +3027,17 @@
 
       .mobile-sheet .pick-list {
         max-height: 300px;
+      }
+
+      .mobile-sheet .pick-new-form input {
+        height: 36px;
+        font-size: 14px;
+      }
+
+      .mobile-sheet .pick-new-actions .secondary-btn,
+      .mobile-sheet .pick-new-actions .primary-btn {
+        height: 32px;
+        font-size: 12px;
       }
 
       .mobile-sheet.actions {
@@ -3887,7 +3997,7 @@
         <div class="review-mark" aria-hidden="true">M</div>
         <div class="review-title">
           <h1>片单 · UI REVIEW</h1>
-          <p>Muse Video · 2026-12-25 · v2 本地交互稿 · 仅添加收藏库影片 · 统一入口</p>
+          <p>Muse Video · 2026-12-27 · v3 本地交互稿 · 仅添加收藏库影片 · 统一入口</p>
         </div>
       </div>
       <div class="review-controls">
@@ -3938,7 +4048,7 @@
       <div class="review-notes">
         <span><b>入口合并</b>「稍后再看」不再单独占侧栏 / 抽屉的一行，固定为「片单」里的置顶片单。</span>
         <span><b>仅收藏库影片</b>片单只能添加收藏库内已有作品，不提供自定义影片；移出片单只移除关联关系。</span>
-        <span><b>处处可加入</b>全部收藏、演员页、详情页与合集面板（桌面 + 移动）都提供「加入片单…」入口。</span>
+        <span><b>处处可加入</b>全部收藏、演员页、详情页与合集面板（桌面 + 移动）都提供「加入片单…」入口；弹窗内可直接 <b>新建片单</b> 并自动勾选。</span>
         <span><b>收起导航</b>桌面片单视图参考垂直标签栏，把最左侧导航栏收起为 56px 图标栏；悬停 / 聚焦显示名称与计数。</span>
         <span><b>离线保留</b>磁盘未接入、文件缺失与网盘离线的影片仍留在片单中并显示状态。</span>
         <span><b>不碰源文件</b>移出片单、删除片单都不会删除收藏库里的影片或磁盘上的文件。</span>
@@ -3962,7 +4072,7 @@
       const PRESET_META = {
         default: {
           title: "片单",
-          desc: "入口已合并为侧栏 / 抽屉里的 <b>片单</b>，稍后再看固定为置顶片单。桌面片单视图把最左侧导航收起为图标栏（悬停 / 聚焦看名称与计数）；左侧是片单列表、右侧是当前片单。片单只添加收藏库已有影片，可点 <b>新建片单</b>、<b>添加影片</b>；切到「全部收藏」或「演员」可看卡片右键与合集面板，点开影片可看详情页的 <b>加入片单…</b> 入口。"
+          desc: "入口已合并为侧栏 / 抽屉里的 <b>片单</b>，稍后再看固定为置顶片单。桌面片单视图把最左侧导航收起为图标栏（悬停 / 聚焦看名称与计数）；左侧是片单列表、右侧是当前片单。片单只添加收藏库已有影片，可点 <b>新建片单</b>、<b>添加影片</b>；切到「全部收藏」或「演员」可看卡片右键与合集面板，点开影片可看详情页的 <b>加入片单…</b> 入口；加入片单弹窗顶部可直接 <b>新建片单</b>，创建后自动勾选、仍留在弹窗继续调整。"
         },
         empty: {
           title: "空片单",
@@ -5108,7 +5218,29 @@
 
       function renderPickerList(dialog) {
         const playlists = [...ui.data.playlists].sort((left, right) => Number(right.pinned) - Number(left.pinned));
-        return playlists.map((playlist) => {
+        const newForm = dialog.creating ? `
+          <form class="pick-new-form" data-form="picker-new">
+            <div class="pick-new-form-row">
+              <span>${ico("plus", "sm")}</span>
+              <input id="pickerNewName" type="text" maxlength="30" value="${esc(dialog.newName || "")}" placeholder="片单名称，例如：周末观影" autocomplete="off" aria-label="新片单名称" />
+            </div>
+            <div class="pick-new-error ${dialog.createError ? "show" : ""}" id="pickerNewError" role="alert">${esc(dialog.createError || "")}</div>
+            <div class="pick-new-hint">最多 30 个字；创建后会自动勾选，点「完成」后把当前影片加入新片单。</div>
+            <div class="pick-new-actions">
+              <button type="button" class="secondary-btn" data-action="cancel-picker-new">取消</button>
+              <button type="submit" class="primary-btn">创建并勾选</button>
+            </div>
+          </form>
+        ` : `
+          <button type="button" class="pick-new-row" data-action="start-picker-new">
+            <span class="pick-list-icon">${ico("plus", "sm")}</span>
+            <span class="pick-info">
+              <span class="pick-title">新建片单…</span>
+              <span class="pick-meta">输入名称后自动勾选；当前弹窗不会关闭</span>
+            </span>
+          </button>
+        `;
+        return newForm + playlists.map((playlist) => {
           const checked = dialog.selected.includes(playlist.id);
           return `
             <button type="button" class="pick-row ${checked ? "checked" : ""}" data-action="toggle-picker-playlist" data-playlist-id="${esc(playlist.id)}" aria-pressed="${checked}">
@@ -6026,7 +6158,7 @@
 
       function openPickerForVideo(videoId) {
         const selected = ui.data.playlists.filter((playlist) => isVideoInPlaylist(playlist, videoId)).map((playlist) => playlist.id);
-        ui.dialog = { kind: "picker", videoId, selected };
+        ui.dialog = { kind: "picker", videoId, selected, creating: false, newName: "", createError: "" };
         ui.mobileLibraryMenu = null;
         ui.mobileCardMenu = null;
         ui.mobileListMenu = null;
@@ -6067,6 +6199,42 @@
         } else {
           showToast("片单未变化");
         }
+        renderAll({ keepScroll: true });
+      }
+
+      function submitPickerNewForm() {
+        const dialog = ui.dialog;
+        if (!dialog || dialog.kind !== "picker") return;
+        const value = (dialog.newName || "").trim();
+        const length = Array.from(value).length;
+        let error = "";
+        if (!value) error = "请输入片单名称";
+        else if (length > 30) error = "片单名称最多 30 个字";
+        else {
+          const lower = value.toLowerCase();
+          const duplicate = ui.data.playlists.some((playlist) => playlist.name.trim().toLowerCase() === lower);
+          if (duplicate) error = "已经有同名片单了，换一个名字";
+        }
+        const errorEl = document.getElementById("pickerNewError");
+        if (error) {
+          dialog.createError = error;
+          if (errorEl) {
+            errorEl.textContent = error;
+            errorEl.classList.add("show");
+          }
+          const input = document.getElementById("pickerNewName");
+          if (input) input.focus();
+          return;
+        }
+        const id = `p-${Date.now().toString(36)}-${ui.data.playlists.length}`;
+        const playlist = { id, name: value, pinned: false, entries: [] };
+        ui.data.playlists.push(playlist);
+        dialog.selected.push(id);
+        dialog.creating = false;
+        dialog.newName = "";
+        dialog.createError = "";
+        normalizeCollection();
+        showToast(`已新建片单「${value}」并勾选`);
         renderAll({ keepScroll: true });
       }
 
@@ -6363,6 +6531,23 @@
             renderAll({ keepScroll: true });
             break;
           }
+          case "start-picker-new": {
+            if (!ui.dialog || ui.dialog.kind !== "picker") break;
+            ui.dialog.creating = true;
+            ui.dialog.newName = "";
+            ui.dialog.createError = "";
+            ui.focusAfter = "pickerNewName";
+            renderAll({ keepScroll: true });
+            break;
+          }
+          case "cancel-picker-new": {
+            if (!ui.dialog || ui.dialog.kind !== "picker") break;
+            ui.dialog.creating = false;
+            ui.dialog.newName = "";
+            ui.dialog.createError = "";
+            refreshPickerDialog();
+            break;
+          }
           case "confirm-picker": {
             confirmPicker();
             break;
@@ -6563,6 +6748,7 @@
         if (!form) return;
         event.preventDefault();
         if (form.dataset.form === "name") submitNameForm();
+        else if (form.dataset.form === "picker-new") submitPickerNewForm();
       }
 
       /* ---------- Global listeners ---------- */
@@ -6594,6 +6780,16 @@
         } else if (target.id === "nameInput") {
           const errorEl = document.getElementById("nameError");
           if (errorEl) errorEl.textContent = "";
+        } else if (target.id === "pickerNewName") {
+          if (ui.dialog && ui.dialog.kind === "picker") {
+            ui.dialog.newName = target.value;
+            ui.dialog.createError = "";
+          }
+          const errorEl = document.getElementById("pickerNewError");
+          if (errorEl) {
+            errorEl.textContent = "";
+            errorEl.classList.remove("show");
+          }
         }
       });
 
