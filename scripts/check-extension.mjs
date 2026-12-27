@@ -119,6 +119,12 @@ if (!(manifest.permissions ?? []).includes("storage")) {
 if ((manifest.permissions ?? []).includes("offscreen")) {
   fail("manifest.json: the offscreen permission is no longer used — JavDB pages are parsed by the content script");
 }
+// JAV-JHS opens the detail page in a same-origin layer iframe, so the content
+// script must run in subframes too; the script itself keeps card badges on the
+// top frame only.
+if (!(manifest.content_scripts ?? []).some((cs) => cs.all_frames === true)) {
+  fail("manifest.json: content_scripts must set all_frames: true so detail pages opened in a same-origin iframe (JAV-JHS popup) are collected");
+}
 for (const pattern of hostPermissions) {
   if (!SHARED_SPECIAL.includes(pattern) && !MATCH_PATTERN.test(pattern)) {
     fail(`manifest.json: invalid host_permissions pattern ${pattern}`);

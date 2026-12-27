@@ -22,6 +22,19 @@
   const CODE_SELECTOR = ".video-title strong";
   const TITLE_SELECTOR = ".video-title";
 
+  // The manifest injects into subframes as well as the top page. JAV-JHS (a
+  // popular userscript) opens a detail page in a same-origin layer iframe
+  // ("/v/<id>?hideNav=1") without changing the tab URL, so the detail page's
+  // content script has to run inside that frame to collect its rating and
+  // reviews. Card badges stay on the top-level listing page only.
+  const isTopFrame = (() => {
+    try {
+      return window.top === window;
+    } catch {
+      return false;
+    }
+  })();
+
   // A page that renders no cards is either not a listing page or a redesign;
   // the observer keeps watching instead of giving up.
   const RESCAN_DELAY_MS = 10000;
@@ -909,39 +922,41 @@
     onBadgeClick(event);
   }
 
-  document.addEventListener("mouseover", onCardEnter, true);
-  document.addEventListener("click", onBadgeClick, true);
-  document.addEventListener("keydown", onBadgeKey, true);
-  document.addEventListener("mouseover", (event) => {
-    // Clicking anywhere else dismisses the popover.
-    if (popover && !(event.target instanceof Element && event.target.closest(".muse-javdb-popover"))) {
-      closePopover();
-    }
-  });
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") {
-      cache.clear();
-      decorate();
-    }
-  });
+  if (isTopFrame) {
+    document.addEventListener("mouseover", onCardEnter, true);
+    document.addEventListener("click", onBadgeClick, true);
+    document.addEventListener("keydown", onBadgeKey, true);
+    document.addEventListener("mouseover", (event) => {
+      // Clicking anywhere else dismisses the popover.
+      if (popover && !(event.target instanceof Element && event.target.closest(".muse-javdb-popover"))) {
+        closePopover();
+      }
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        cache.clear();
+        decorate();
+      }
+    });
 
-  // New cards appear on pagination and infinite scroll; repaint after each
-  // mutation burst instead of on every node change.
-  let repaintTimer = null;
-  const observer = new MutationObserver(() => {
-    if (repaintTimer != null) return;
-    repaintTimer = window.setTimeout(() => {
-      repaintTimer = null;
-      decorate();
-    }, 120);
-  });
-  observer.observe(document.body, { childList: true, subtree: true });
+    // New cards appear on pagination and infinite scroll; repaint after each
+    // mutation burst instead of on every node change.
+    let repaintTimer = null;
+    const observer = new MutationObserver(() => {
+      if (repaintTimer != null) return;
+      repaintTimer = window.setTimeout(() => {
+        repaintTimer = null;
+        decorate();
+      }, 120);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
 
-  if (decorate() === 0) {
-    // Not a listing page yet (or a redesign): keep watching, and retry once in
-    // case the cards arrive without a mutation we can see.
-    window.setTimeout(() => {
-      decorate();
-    }, RESCAN_DELAY_MS);
+    if (decorate() === 0) {
+      // Not a listing page yet (or a redesign): keep watching, and retry once in
+      // case the cards arrive without a mutation we can see.
+      window.setTimeout(() => {
+        decorate();
+      }, RESCAN_DELAY_MS);
+    }
   }
 })();

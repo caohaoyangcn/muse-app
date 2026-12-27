@@ -269,6 +269,9 @@ match pattern 语法合法、manifest 里每个 host 在服务端都被允许、
 - **机会式触发**：扩展不在后台访问 JavDB。用户打开并真正看到 JavDB `/v/` 详情页后，
   内容脚本才会读取当前页面；后台标签页（不可见）要等切到前台后才采集。扩展选项页的
   「状态检查间隔」只用于向本机 Muse 上报在线状态，与 JavDB 无关。
+- **同源 iframe 详情页**：内容脚本以 `all_frames: true` 注入。JAV-JHS 等脚本会在同源
+  layer iframe（`/v/<id>?hideNav=1`）里打开详情页而不改标签页 URL；iframe 内同样会解析
+  番号、评分与短评并提交，卡片角标只在顶层页面渲染，避免子框架里出现重复 UI。
 - **登录态由浏览器提供**：扩展用 `cookies` 权限检查 JavDB 域的 `_jdb_session`；
   详情页请求在页面上下文以 `credentials: "same-origin"` 发出，沿用浏览器现有会话。
   Cookie 不写入 `chrome.storage`，也不发送到 Muse；Muse 只需要扩展配对令牌。
@@ -310,6 +313,7 @@ match pattern 语法合法、manifest 里每个 host 在服务端都被允许、
 | `alarms` | 以随机间隔向本机 Muse 上报扩展在线状态（不访问 JavDB） |
 | `host_permissions: javdb.com / jav.app` | 读取 JavDB 登录态；内容脚本在详情页携带登录态请求短评 |
 | `host_permissions/optional_host_permissions: 127.0.0.1 / localhost` | 访问本机 Muse 配对接口；改端口时按用户点击申请 |
+| `content_scripts[].all_frames: true` | JAV-JHS 等脚本用同源 iframe 打开详情页，子框架也要能采集；角标逻辑只在顶层框架运行 |
 
 ## 7. 站点改版兜底
 
