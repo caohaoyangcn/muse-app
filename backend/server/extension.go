@@ -10,11 +10,13 @@ import (
 )
 
 // The browser extension is the only cross-origin client the LAN server has:
-// a content script on javdb.com calls this one endpoint. Everything else in the
-// API is same-origin and requires the LAN access key (auth.go). This endpoint is
-// deliberately exempt: it is read-only, and it is refused unless the request was
-// addressed to a loopback/LAN host and carries a JavDB origin, so CORS stays
-// scoped to it rather than being added to /api/*.
+// its service worker calls this one endpoint (the content script relays card
+// queries through it), and the JavDB origins stay allowed for page-context and
+// local fixture calls. Everything else in the API is same-origin and requires
+// the LAN access key (auth.go). This endpoint is deliberately exempt: it is
+// read-only, and it is refused unless the request was addressed to a loopback/
+// LAN host and carries an allowed origin, so CORS stays scoped to it rather than
+// being added to /api/*.
 //
 // The origin list is duplicated in browser-extension/manifest.json
 // (content_scripts[].matches). Both must change together when JavDB moves to a
@@ -118,11 +120,16 @@ func withExtensionCORS(next http.Handler) http.Handler {
 }
 
 // extensionOriginAllowed reports whether origin may call the extension
-// endpoint. Allowed are JavDB's permanent domain, the numbered mirrors it
-// publishes (javdb581.com, java582.com — a prefix plus digits, not a
-// subdomain), the app domain and its subdomains, and localhost (a developer's
-// fixture page).
+// endpoint. Allowed are the extension's own chrome-extension:// origin (the
+// service worker's JSON POST is preflighted by Chrome/Edge, and a rejected
+// preflight shows up as "Muse 未连接" even while the paired heartbeat works),
+// JavDB's permanent domain, the numbered mirrors it publishes (javdb581.com,
+// java582.com — a prefix plus digits, not a subdomain), the app domain and its
+// subdomains, and localhost (a developer's fixture page).
 func extensionOriginAllowed(origin string) bool {
+	if pairedExtensionOriginAllowed(origin) {
+		return true
+	}
 	host := originHost(origin)
 	if host == "" {
 		return false

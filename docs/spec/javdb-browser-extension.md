@@ -201,6 +201,8 @@ Origin: https://javdb.com
 - `javdb<数字>.com`、`app.javdb<数字>.com`（官方轮换的镜像）
 - `jav.app`、`*.jav.app`
 - `localhost` / `127.0.0.1` / `[::1]`（开发时的本地样例页）
+- `chrome-extension://<扩展 id>`（扩展 service worker 发出的查询；其 JSON POST 会被
+  浏览器预检，预检被拒就会表现为「Muse 未连接」，即使配对的 heartbeat 仍显示已连接）
 
 其余来源一律不写头（浏览器自行拦截）；来自非法来源的预检回 `403`。响应始终带
 `Vary: Origin`，且**不允许凭据**（端点不收 Cookie，服务端也不为此端点建立会话）。

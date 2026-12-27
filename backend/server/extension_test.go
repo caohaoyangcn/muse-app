@@ -66,6 +66,8 @@ func TestExtensionOriginAllowed(t *testing.T) {
 		{"http://localhost:5173", true},
 		{"http://127.0.0.1:8899", true},
 		{"http://[::1]:3000", true},
+		{"chrome-extension://abcdefghijklmnopabcdefghijklmnop", true},
+		{"chrome-extension://", false},
 
 		{"https://evil.com", false},
 		{"https://javdb.com.evil.com", false},
@@ -114,6 +116,22 @@ func TestWithExtensionCORS(t *testing.T) {
 		}
 		if got := rec.Header().Get("Vary"); !strings.Contains(got, "Origin") {
 			t.Errorf("Vary = %q, want Origin", got)
+		}
+	})
+
+	t.Run("extension service worker preflight", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodOptions, "/api/extension/check", nil)
+		req.Header.Set("Origin", "chrome-extension://abcdefghijklmnopabcdefghijklmnop")
+		req.Header.Set("Access-Control-Request-Method", "POST")
+		req.Header.Set("Access-Control-Request-Headers", "content-type")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("status = %d, want 204", rec.Code)
+		}
+		if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "chrome-extension://abcdefghijklmnopabcdefghijklmnop" {
+			t.Errorf("allow-origin = %q", got)
 		}
 	})
 
