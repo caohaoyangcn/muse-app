@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { client } from "../../services/web";
 import { invalidate } from "../../services/live";
 import { useLiveQuery } from "../../hooks/useLiveQuery";
@@ -9,14 +9,12 @@ import {
   videoCoverURL,
 } from "../../utils/format";
 import {
-  membershipChanges,
-  membershipToast,
   playlistErrorMessage,
   playlistNameError,
   playlistVideoMatchesKeyword,
 } from "../../utils/playlists";
 import { videoName } from "../videoDisplay";
-import { useVideoPlaylists } from "../../views/playlists/usePlaylists";
+import { usePlaylistPicker } from "../../views/playlists/usePlaylists";
 import { Badge, ClickableCard, EmptyState, Spinner } from "../../ui/astryx";
 import { Button } from "../../ui/button";
 import { CoverImage } from "../../ui/cover";
@@ -219,7 +217,7 @@ export function DeletePlaylistSheet({
   );
 }
 
-/** Multi-select 加入片单… sheet: prechecks memberships, unchecking removes. */
+/** Multi-select 加入片单… sheet: prechecks memberships, unchecking removes; can create a playlist inline. */
 export function PlaylistPickerSheet({
   video,
   playlists,
@@ -231,125 +229,163 @@ export function PlaylistPickerSheet({
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
-  const query = useVideoPlaylists(video.id);
-  const [selected, setSelected] = useState<Set<number> | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const initialized = useRef(false);
+  const picker = usePlaylistPicker(video.id, playlists);
+  const newNameRef = useRef<HTMLInputElement>(null);
+  const { selected, ordered, busy } = picker;
 
-  useEffect(() => {
-    if (initialized.current || query.loading || query.error) return;
-    initialized.current = true;
-    setSelected(new Set(query.membership));
-  }, [query.loading, query.error, query.membership]);
-
-  const ordered = useMemo(
-    () => [...playlists].sort((a, b) => Number(b.builtIn) - Number(a.builtIn)),
-    [playlists],
-  );
-
-  const toggle = (id: number) => {
-    if (busy) return;
-    setSelected((prev) => {
-      const next = new Set(prev ?? []);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const submitNew = async () => {
+    if (!(await picker.create())) newNameRef.current?.focus();
   };
 
   const confirm = async () => {
-    if (selected == null) return;
-    const changes = membershipChanges(ordered, query.membership, [...selected]);
-    if (changes.length === 0) {
-      onDone("片单未变化");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await Promise.all(
-        changes.map((change) =>
-          client.setPlaylistMembership(change.playlistId, [video.id], change.add),
-        ),
-      );
-      invalidate();
-      onDone(membershipToast(changes));
-    } catch (e) {
-      invalidate();
-      setError(playlistErrorMessage(e));
-      setBusy(false);
-    }
+    const message = await picker.confirm();
+    if (message !== null) onDone(message);
   };
 
   return (
     <BottomSheet
       headerEnd={
-        <Button className="shrink-0" disabled={busy} onClick={onClose} size="sm" variant="ghost">
+        <Button
+          className="shrink-0"
+          disabled={busy || picker.createBusy}
+          onClick={onClose}
+          size="sm"
+          variant="ghost"
+        >
           取消
         </Button>
       }
       height="hug"
-      onClose={() => !busy && onClose()}
+      onClose={() => !busy && !picker.createBusy && onClose()}
       open
       subtitle={`将「${videoName(video)}」加入一个或多个片单；移出片单不会影响收藏库。`}
       title="加入片单"
     >
       <div className="flex max-h-[48dvh] flex-col gap-1 overflow-y-auto px-1 pb-2">
-        {query.loading && selected == null ? (
+        {picker.loading && selected == null ? (
           <div className="flex min-h-[140px] items-center justify-center">
             <Spinner label="正在读取所属片单…" />
           </div>
-        ) : query.error && selected == null ? (
+        ) : picker.loadError && selected == null ? (
           <EmptyState
             actions={
-              <Button onClick={() => query.reload()} size="sm">
+              <Button onClick={() => picker.reload()} size="sm">
                 重试
               </Button>
             }
-            description={query.error}
+            description={picker.loadError}
             title="读取所属片单失败"
           />
         ) : (
-          ordered.map((playlist) => {
-            const checked = selected?.has(playlist.id) ?? false;
-            return (
+          <>
+            {picker.creating ? (
+              <form
+                className="flex flex-col gap-1.5 rounded-[10px] border border-[var(--accent)] bg-[var(--panel-2)] p-2.5"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void submitNew();
+                }}
+              >
+                <div className="flex items-center gap-2">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-[8px] bg-[var(--accent-bg)] text-[var(--accent-text)]">
+                    <Icon className="size-4" name="plus" />
+                  </span>
+                  <Input
+                    aria-label="新片单名称"
+                    autoFocus
+                    className="min-w-0 flex-1 text-sm"
+                    disabled={picker.createBusy}
+                    maxLength={30}
+                    onChange={(event) => picker.updateNewName(event.target.value)}
+                    placeholder="片单名称，例如：周末观影"
+                    ref={newNameRef}
+                    value={picker.newName}
+                  />
+                </div>
+                <div className="text-[11px] leading-4 text-[var(--muted)]">
+                  最多 30 个字；创建后会自动勾选，点「完成」后把当前影片加入新片单。
+                </div>
+                {picker.createError ? (
+                  <div className="text-xs text-[var(--danger)]" role="alert">
+                    {picker.createError}
+                  </div>
+                ) : null}
+                <div className="flex justify-end gap-2">
+                  <Button
+                    disabled={picker.createBusy}
+                    onClick={picker.cancelCreate}
+                    size="sm"
+                  >
+                    取消
+                  </Button>
+                  <Button disabled={picker.createBusy} size="sm" type="submit" variant="primary">
+                    {picker.createBusy ? "创建中…" : "创建并勾选"}
+                  </Button>
+                </div>
+              </form>
+            ) : (
               <ClickableCard
-                key={playlist.id}
-                aria-pressed={checked}
-                className={
-                  checked
-                    ? "rounded-[10px] border border-[var(--accent)] bg-[var(--accent-bg)]"
-                    : "rounded-[10px] border border-transparent"
-                }
-                label={playlist.name}
-                onClick={() => toggle(playlist.id)}
+                className="rounded-[10px] border border-dashed border-[var(--accent)] bg-[var(--accent-bg)]"
+                label="新建片单…"
+                onClick={picker.startCreate}
                 padding={0}
                 variant="transparent"
               >
                 <div className="flex items-center gap-3 px-2.5 py-2.5">
-                  <CheckMark checked={checked} />
-                  <span className="grid size-9 shrink-0 place-items-center rounded-[8px] bg-[var(--panel-2)] text-[var(--muted)]">
-                    <Icon className="size-4" name={playlist.builtIn ? "clock" : "list"} />
+                  <span className="grid size-9 shrink-0 place-items-center rounded-[8px] bg-[var(--accent-bg)] text-[var(--accent-text)]">
+                    <Icon className="size-4" name="plus" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5 text-sm leading-5">
-                      <span className="truncate">{playlist.name}</span>
-                      {playlist.builtIn ? <Badge label="置顶" variant="purple" /> : null}
+                    <span className="block text-sm leading-5 text-[var(--accent-text)]">
+                      新建片单…
                     </span>
                     <span className="block truncate text-[11px] leading-4 text-[var(--muted)]">
-                      {playlist.count} 部影片{playlist.builtIn ? " · 最新加入在前" : ""}
+                      输入名称后自动勾选；当前弹窗不会关闭
                     </span>
                   </span>
                 </div>
               </ClickableCard>
-            );
-          })
+            )}
+            {ordered.map((playlist) => {
+              const checked = selected?.has(playlist.id) ?? false;
+              return (
+                <ClickableCard
+                  key={playlist.id}
+                  aria-pressed={checked}
+                  className={
+                    checked
+                      ? "rounded-[10px] border border-[var(--accent)] bg-[var(--accent-bg)]"
+                      : "rounded-[10px] border border-transparent"
+                  }
+                  label={playlist.name}
+                  onClick={() => picker.toggle(playlist.id)}
+                  padding={0}
+                  variant="transparent"
+                >
+                  <div className="flex items-center gap-3 px-2.5 py-2.5">
+                    <CheckMark checked={checked} />
+                    <span className="grid size-9 shrink-0 place-items-center rounded-[8px] bg-[var(--panel-2)] text-[var(--muted)]">
+                      <Icon className="size-4" name={playlist.builtIn ? "clock" : "list"} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5 text-sm leading-5">
+                        <span className="truncate">{playlist.name}</span>
+                        {playlist.builtIn ? <Badge label="置顶" variant="purple" /> : null}
+                      </span>
+                      <span className="block truncate text-[11px] leading-4 text-[var(--muted)]">
+                        {playlist.count} 部影片{playlist.builtIn ? " · 最新加入在前" : ""}
+                      </span>
+                    </span>
+                  </div>
+                </ClickableCard>
+              );
+            })}
+          </>
         )}
       </div>
-      {error ? (
+      {picker.error ? (
         <div className="px-2 pb-2 text-xs text-[var(--danger)]" role="alert">
-          {error}
+          {picker.error}
         </div>
       ) : null}
       <div className="sticky bottom-0 flex items-center gap-2 border-t border-[var(--border)] bg-[var(--panel)] px-2 py-3">
@@ -358,7 +394,7 @@ export function PlaylistPickerSheet({
         </span>
         <Button
           className="flex-1"
-          disabled={busy || selected == null}
+          disabled={busy || picker.createBusy || selected == null}
           onClick={() => void confirm()}
           variant="primary"
         >
