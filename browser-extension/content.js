@@ -111,6 +111,13 @@
   function stateFor(result) {
     if (!result) return { state: "idle", label: "·", title: "Muse：等待查询" };
     if (result.ok === false) {
+      if (result.reason === "context") {
+        return {
+          state: "offline",
+          label: "⚠",
+          title: "扩展已重新加载：请刷新本页（F5）以恢复角标",
+        };
+      }
       if (result.reason === "noPermission") {
         return {
           state: "offline",
@@ -175,14 +182,20 @@
     let response;
     try {
       response = await chrome.runtime.sendMessage({ type: "check", codes });
-    } catch {
-      response = { ok: false, reason: "offline", message: "扩展后台不可用" };
+    } catch (error) {
+      // Reloading or updating the extension orphans this page's content script.
+      // No message can get through until the page is refreshed; say so instead
+      // of blaming Muse.
+      const invalidated = /Extension context invalidated/i.test(String(error?.message ?? error ?? ""));
+      response = invalidated
+        ? { ok: false, reason: "context", message: "扩展已重新加载，请刷新页面" }
+        : { ok: false, reason: "offline", message: "扩展后台不可用" };
     }
     if (!response || response.ok === false) {
       for (const code of codes) cache.set(code, { result: response, at: Date.now() });
-      announceOfflineOnce();
+      announceOfflineOnce(response);
       refreshBadges();
-      scheduleFailureRetry();
+      if (response?.reason !== "context") scheduleFailureRetry();
       return;
     }
     failureRetries = 0;
@@ -216,9 +229,13 @@
     }, delay);
   }
 
-  function announceOfflineOnce() {
+  function announceOfflineOnce(result) {
     if (offlineAnnounced) return;
     offlineAnnounced = true;
+    if (result?.reason === "context") {
+      toast("扩展已重新加载，请刷新本页（F5）以恢复角标。");
+      return;
+    }
     // Do not nag: one toast per page, and the badges keep saying 未连接. The
     // message names the configured address, because a wrong port is the usual
     // cause and the default one is not necessarily what the user runs.
@@ -277,7 +294,11 @@
       return;
     }
     if (result.ok === false) {
-      toast("Muse 未连接。请启动 Muse，并确认局域网服务处于开启状态（默认端口 8899）。");
+      toast(
+        result.reason === "context"
+          ? "扩展已重新加载，请刷新本页（F5）以恢复角标。"
+          : "Muse 未连接。请启动 Muse，并确认局域网服务处于开启状态（默认端口 8899）。",
+      );
       return;
     }
     const check = result.check;
