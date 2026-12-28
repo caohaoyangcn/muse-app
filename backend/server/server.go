@@ -308,6 +308,13 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/tasks/{id}/resume", s.handleResumeTask)
 	mux.HandleFunc("POST /api/tasks/{id}/cancel", s.handleCancelTask)
 	mux.HandleFunc("POST /api/tasks/{id}/retry", s.handleRetryTask)
+	mux.HandleFunc("GET /api/subtitles/pipeline", s.handleSubtitlePipeline)
+	mux.HandleFunc("POST /api/subtitles/pipeline/pause", s.handlePauseSubtitlePipeline)
+	mux.HandleFunc("POST /api/subtitles/pipeline/resume", s.handleResumeSubtitlePipeline)
+	mux.HandleFunc("GET /api/videos/{id}/subtitle", s.handleVideoSubtitle)
+	mux.HandleFunc("POST /api/videos/{id}/subtitle", s.handleEnqueueVideoSubtitle)
+	mux.HandleFunc("DELETE /api/videos/{id}/subtitle", s.handleDeleteVideoSubtitle)
+	mux.HandleFunc("POST /api/videos/{id}/subtitle/cancel", s.handleCancelVideoSubtitle)
 	mux.HandleFunc("GET /api/jav/duplicates", s.handleJavDuplicates)
 	mux.HandleFunc("GET /api/duplicates/content", s.handleContentDuplicates)
 	mux.HandleFunc("GET /api/duplicates/content/scan", s.handleContentScanStatus)
@@ -369,6 +376,7 @@ func (s *Server) routes() http.Handler {
 	// Cached hover / long-press preview videos (previews/pv-<id>.mp4). The
 	// generated-file whitelist is the whole path guard.
 	mux.HandleFunc("GET /previews/{name}", s.handlePreviewFile)
+	mux.HandleFunc("GET /subtitles/{id}/{file}", s.handleSubtitleFile)
 	// Reserved API prefixes must not fall through to the SPA index.
 	mux.HandleFunc("/api/", http.NotFound)
 	mux.HandleFunc("/stream/", http.NotFound)
