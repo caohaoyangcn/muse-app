@@ -39,7 +39,7 @@ const baseRecord = {
   progress: 1,
   createdAt: 1,
   updatedAt: 1,
-  sidecarFiles: ["D:\\lib\\SSIS-001.ja.srt", "D:\\lib\\SSIS-001.zh.srt"],
+  sidecarFiles: ["D:\\lib\\SSIS-001.srt", "D:\\lib\\SSIS-001.ja.srt"],
 } as unknown as NonNullable<VideoSubtitleState["record"]>;
 
 describe("subtitlePhase", () => {
@@ -93,8 +93,8 @@ describe("subtitlePercent", () => {
 describe("sidecar names and summaries", () => {
   it("shows basenames of sidecars written next to the video", () => {
     expect(subtitleSidecarNames(state({ record: baseRecord }))).toEqual([
+      "SSIS-001.srt",
       "SSIS-001.ja.srt",
-      "SSIS-001.zh.srt",
     ]);
   });
 

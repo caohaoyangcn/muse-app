@@ -796,8 +796,9 @@ func (s *Service) writeOutputs(videoID int64, src *VideoSource, lines []Line, ha
 	if err := writeAtomic(filepath.Join(dir, "ja.vtt"), []byte(RenderVTT(lines, "ja"))); err != nil {
 		return nil, nil, err
 	}
+	zhSRT := ""
 	if hasZh {
-		zhSRT := RenderSRT(lines, "zh")
+		zhSRT = RenderSRT(lines, "zh")
 		if err := writeAtomic(filepath.Join(dir, "zh.srt"), []byte(zhSRT)); err != nil {
 			return nil, nil, err
 		}
@@ -812,21 +813,20 @@ func (s *Service) writeOutputs(videoID int64, src *VideoSource, lines []Line, ha
 	if !cfg.WriteSidecar || strings.TrimSpace(src.Path) == "" {
 		return nil, warnings, nil
 	}
-	writeSidecar := func(lang string, body string) {
-		path := SidecarPath(src.Path, src.FileName, lang)
-		if err := writeAtomic(path, []byte(body)); err != nil {
-			warnings = append(warnings, fmt.Sprintf("写入影片目录字幕 %s 失败（%v）", filepath.Base(path), err))
-			return
-		}
-		sidecars = append(sidecars, path)
+	targets, legacy := sidecarTargets(src.Path, src.FileName, hasZh)
+	for _, old := range legacy {
+		_ = os.Remove(old)
 	}
-	writeSidecar("ja", jaSRT)
-	if hasZh {
-		writeSidecar("zh", RenderSRT(lines, "zh"))
-	} else {
-		// Remove a stale Chinese sidecar from a previous complete run so the
-		// video directory never shows an out-of-date translation.
-		_ = os.Remove(SidecarPath(src.Path, src.FileName, "zh"))
+	for _, target := range targets {
+		body := jaSRT
+		if target.lang == "zh" {
+			body = zhSRT
+		}
+		if err := writeAtomic(target.path, []byte(body)); err != nil {
+			warnings = append(warnings, fmt.Sprintf("写入影片目录字幕 %s 失败（%v）", filepath.Base(target.path), err))
+			continue
+		}
+		sidecars = append(sidecars, target.path)
 	}
 	meta, _ := json.MarshalIndent(map[string]any{
 		"videoId":       videoID,

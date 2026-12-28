@@ -7,10 +7,16 @@ import (
 	"strings"
 )
 
+// utf8BOM makes Windows players (MPC-HC, PotPlayer) decode SRT as UTF-8
+// instead of falling back to the system ANSI code page (GBK), which turns
+// Chinese and Japanese cues into mojibake. Infuse, VLC and mpv ignore it.
+const utf8BOM = "\uFEFF"
+
 // RenderSRT renders cues for one language ("ja" or "zh"). Empty lines (for
 // example cues the LLM flagged as non-speech) are skipped and renumbered.
 func RenderSRT(lines []Line, lang string) string {
 	var b strings.Builder
+	b.WriteString(utf8BOM)
 	index := 0
 	for _, line := range lines {
 		text := cueText(line, lang)
@@ -95,13 +101,53 @@ func writeAtomic(path string, data []byte) error {
 	return nil
 }
 
-// SidecarPath returns the sidecar subtitle path next to the source video.
-// lang is "ja" or "zh"; e.g. "SSIS-001.zh.srt".
+// SidecarPath returns the language-tagged sidecar subtitle path next to the
+// source video. lang is "ja" or "zh"; e.g. "SSIS-001.ja.srt".
 func SidecarPath(videoPath, fileName, lang string) string {
+	return sidecarBase(videoPath, fileName) + "." + lang + ".srt"
+}
+
+// defaultSidecarPath returns the untagged sidecar path. Every player (Infuse,
+// MPC-HC, VLC, PotPlayer, mpv) auto-loads "<video>.srt" without having to
+// decode a language suffix, so it carries the preferred Simplified Chinese
+// track.
+func defaultSidecarPath(videoPath, fileName string) string {
+	return sidecarBase(videoPath, fileName) + ".srt"
+}
+
+func sidecarBase(videoPath, fileName string) string {
+	if strings.TrimSpace(fileName) == "" {
+		fileName = filepath.Base(videoPath)
+	}
 	ext := filepath.Ext(fileName)
 	if ext == "" {
 		ext = filepath.Ext(videoPath)
 	}
 	base := strings.TrimSuffix(fileName, ext)
-	return filepath.Join(filepath.Dir(videoPath), base+"."+lang+".srt")
+	return filepath.Join(filepath.Dir(videoPath), base)
+}
+
+// sidecarTarget pairs one sidecar path with the language rendered into it.
+type sidecarTarget struct {
+	path string
+	lang string
+}
+
+// sidecarTargets decides which sidecars to write next to the video. The
+// untagged "<video>.srt" holds Simplified Chinese whenever available (Japanese
+// otherwise); Japanese stays selectable as "<video>.ja.srt" when Chinese
+// exists. legacy lists old Muse sidecar names to remove so a stale track never
+// competes with the new files.
+func sidecarTargets(videoPath, fileName string, hasZh bool) (targets []sidecarTarget, legacy []string) {
+	taggedJA := SidecarPath(videoPath, fileName, "ja")
+	taggedZH := SidecarPath(videoPath, fileName, "zh")
+	if hasZh {
+		return []sidecarTarget{
+			{path: defaultSidecarPath(videoPath, fileName), lang: "zh"},
+			{path: taggedJA, lang: "ja"},
+		}, []string{taggedZH}
+	}
+	return []sidecarTarget{
+		{path: defaultSidecarPath(videoPath, fileName), lang: "ja"},
+	}, []string{taggedJA, taggedZH}
 }

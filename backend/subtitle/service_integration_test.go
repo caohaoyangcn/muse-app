@@ -90,7 +90,7 @@ func TestServiceIntegration(t *testing.T) {
 	}
 	dir := filepath.Dir(videoPath)
 	base := strings.TrimSuffix(filepath.Base(videoPath), filepath.Ext(videoPath))
-	for _, name := range []string{base + ".ja.srt", base + ".zh.srt"} {
+	for _, name := range []string{base + ".srt", base + ".ja.srt"} {
 		data, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatalf("sidecar %s missing: %v", name, err)
@@ -112,7 +112,7 @@ func TestServiceIntegration(t *testing.T) {
 	if err := svc2.Delete(7); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, base+".ja.srt")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, base+".srt")); !os.IsNotExist(err) {
 		t.Fatalf("sidecar was not removed: %v", err)
 	}
 	fmt.Println("ok")

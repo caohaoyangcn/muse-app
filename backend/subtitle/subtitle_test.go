@@ -70,6 +70,9 @@ func TestRenderSRTAndVTT(t *testing.T) {
 		{Start: 6.5, End: 8.0, JA: "元気ですか", ZH: "你好吗"},
 	}
 	srt := RenderSRT(lines, "zh")
+	if !strings.HasPrefix(srt, "\uFEFF") {
+		t.Fatalf("srt must start with a UTF-8 BOM so MPC-HC does not fall back to GBK: %q", srt)
+	}
 	if !strings.Contains(srt, "1\r\n00:00:01,200 --> 00:00:03,450\r\n你好\r\n\r\n") {
 		t.Fatalf("unexpected srt:\n%s", srt)
 	}
@@ -147,5 +150,29 @@ func TestSidecarPath(t *testing.T) {
 	want := `H:\porn\2026\SSIS-001.zh.srt`
 	if got != want {
 		t.Fatalf("SidecarPath = %q, want %q", got, want)
+	}
+}
+
+func TestSidecarTargetsPreferUntaggedChineseTrack(t *testing.T) {
+	targets, legacy := sidecarTargets(`H:\lib\SSIS-001.mp4`, "SSIS-001.mp4", true)
+	if len(targets) != 2 {
+		t.Fatalf("targets = %+v, want default zh + tagged ja", targets)
+	}
+	if targets[0].path != `H:\lib\SSIS-001.srt` || targets[0].lang != "zh" {
+		t.Fatalf("default target = %+v, want Chinese SSIS-001.srt", targets[0])
+	}
+	if targets[1].path != `H:\lib\SSIS-001.ja.srt` || targets[1].lang != "ja" {
+		t.Fatalf("second target = %+v, want Japanese SSIS-001.ja.srt", targets[1])
+	}
+	if len(legacy) != 1 || legacy[0] != `H:\lib\SSIS-001.zh.srt` {
+		t.Fatalf("legacy = %v, want old SSIS-001.zh.srt removed", legacy)
+	}
+
+	targets, legacy = sidecarTargets(`H:\lib\SSIS-001.mp4`, "SSIS-001.mp4", false)
+	if len(targets) != 1 || targets[0].path != `H:\lib\SSIS-001.srt` || targets[0].lang != "ja" {
+		t.Fatalf("fallback targets = %+v, want only Japanese SSIS-001.srt", targets)
+	}
+	if len(legacy) != 2 {
+		t.Fatalf("legacy = %v, want stale tagged sidecars removed", legacy)
 	}
 }

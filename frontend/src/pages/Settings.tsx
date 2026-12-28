@@ -2565,7 +2565,7 @@ function SubtitleSettingsSection({ onOpenLLMConfig }: { onOpenLLMConfig: () => v
             />
             <div className="mt-2.5">
               <CheckboxInput
-                description="在源视频旁生成 .ja.srt / .zh.srt，供外部播放器自动加载；删除字幕时会一并清理。"
+                description="在源视频旁生成同名 .srt（默认简体中文）与 .ja.srt（日语），供 Infuse、MPC-HC 等播放器自动加载；删除字幕时会一并清理。"
                 label="把字幕写入影片同目录"
                 onChange={(checked) => updateDraft({ writeSidecar: checked })}
                 value={draft.writeSidecar}
