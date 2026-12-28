@@ -259,11 +259,14 @@ step "Checking the browser extension"
 node scripts/check-extension.mjs
 rm -rf "$STAGE/browser-extension"
 cp -r browser-extension "$STAGE/browser-extension"
+# Ship the user-facing extension guide instead of the source-repo README, which
+# documents developer scripts that are not part of the package.
+cp packaging/README-browser-extension.md "$STAGE/browser-extension/README.md"
 
 # Windows users should be able to read these in Notepad; LF-only text files are
 # fine on Windows 10 1903+ but CRLF removes any doubt.
 if command -v perl >/dev/null 2>&1; then
-    perl -pi -e 's/\r?\n/\r\n/' "$STAGE/README.txt" "$STAGE/THIRD-PARTY-NOTICES.txt"
+    perl -pi -e 's/\r?\n/\r\n/' "$STAGE/README.txt" "$STAGE/THIRD-PARTY-NOTICES.txt" "$STAGE/browser-extension/README.md"
 fi
 
 # ---------- zip ----------

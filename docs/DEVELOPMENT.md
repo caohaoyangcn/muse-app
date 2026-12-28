@@ -195,7 +195,7 @@ npm run build:mobile   # 产物写入 backend/server/webui/（入库，go:embed 
 
 > 🔐 `/api/*`（除 `/api/session` 与只读的 `/api/extension/check`）、`/stream/*`、`/thumbnails/*`、`/covers/*`、`/avatars/*`、`/highlights/*` 都需要访问口令：HttpOnly Cookie `muse_lan_key`、`Authorization: Bearer <key>`，或**仅限 `/stream/`** 的 `?key=`（给 Infuse / VLC 这类不能带 Cookie 的播放器）。SPA 外壳与静态资源公开，否则登录页加载不出来。
 >
-> 口令由 `settings.LanAccessKey()` 首次生成并持久化（16 位 base32，80 bit），桌面「设置 → 服务器」可查看、复制与轮换（`RotateLanAccessKey`）；轮换后旧 Cookie 与已复制的播放地址立即失效。设计见 [`docs/spec/lan-auth.md`](spec/lan-auth.md)。
+> 口令由 `settings.LanAccessKey()` 首次生成并持久化（16 位 base32，80 bit），桌面「设置 → 局域网访问」可查看、复制与轮换（`RotateLanAccessKey`）；轮换后旧 Cookie 与已复制的播放地址立即失效。设计见 [`docs/spec/lan-auth.md`](spec/lan-auth.md)。
 
 ## 构建 macOS 版
 
