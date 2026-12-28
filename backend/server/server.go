@@ -383,6 +383,11 @@ func (s *Server) routes() http.Handler {
 	// generated-file whitelist is the whole path guard.
 	mux.HandleFunc("GET /previews/{name}", s.handlePreviewFile)
 	mux.HandleFunc("GET /subtitles/{id}/{file}", s.handleSubtitleFile)
+	// Read-only WebDAV view for native players (Infuse). It exposes local
+	// favorites with their generated subtitles as a normal folder tree while
+	// streaming the original file with Range support.
+	mux.HandleFunc("/dav", s.handleWebDAV)
+	mux.HandleFunc("/dav/", s.handleWebDAV)
 	// Reserved API prefixes must not fall through to the SPA index.
 	mux.HandleFunc("/api/", http.NotFound)
 	mux.HandleFunc("/stream/", http.NotFound)

@@ -116,6 +116,7 @@ func TestLANAuthRejectsMissingKey(t *testing.T) {
 		"/avatars/abc.jpg",
 		"/highlights/h-1-2-3.jpg",
 		"/previews/pv-1.mp4",
+		"/dav/",
 	}
 	for _, path := range paths {
 		t.Run(path, func(t *testing.T) {

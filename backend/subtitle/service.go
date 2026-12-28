@@ -208,6 +208,43 @@ func (s *Service) MarkCancelled(videoID int64) {
 	s.emitUpdate(videoID)
 }
 
+// Availability reports which generated subtitle languages exist per video.
+func (s *Service) Availability() (map[int64]Languages, error) {
+	return s.store.ListLanguages()
+}
+
+// SRT returns the SRT body for one generated language. The bytes always carry
+// a UTF-8 BOM so Windows players and WebDAV clients decode CJK text correctly,
+// including older data-dir copies written before the BOM rule existed.
+func (s *Service) SRT(videoID int64, lang string) ([]byte, error) {
+	rec, err := s.store.Get(videoID)
+	if err != nil {
+		return nil, err
+	}
+	if rec == nil {
+		return nil, os.ErrNotExist
+	}
+	if lang == "" {
+		if rec.HasZh {
+			lang = "zh"
+		} else {
+			lang = "ja"
+		}
+	}
+	if lang != "ja" && lang != "zh" {
+		return nil, os.ErrNotExist
+	}
+	path := filepath.Join(s.subtitleDir(videoID), lang+".srt")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.HasPrefix(data, []byte(utf8BOM)) {
+		data = append([]byte(utf8BOM), data...)
+	}
+	return data, nil
+}
+
 // VTT returns the WebVTT body for LAN playback. lang may be "ja", "zh" or ""
 // (prefer Simplified Chinese, falling back to Japanese).
 func (s *Service) VTT(videoID int64, lang string) ([]byte, error) {

@@ -206,6 +206,43 @@ func (s *Store) Delete(videoID int64) error {
 	return nil
 }
 
+// Languages is the set of generated subtitle languages available for one video.
+type Languages struct {
+	HasJA     bool
+	HasZh     bool
+	UpdatedAt int64
+}
+
+// ListLanguages returns the languages available per video for every finished
+// subtitle record. It backs read-only projections such as the LAN WebDAV view,
+// which must not open one query per favorite.
+func (s *Store) ListLanguages() (map[int64]Languages, error) {
+	if s == nil || s.db == nil {
+		return nil, errors.New("字幕存储未初始化")
+	}
+	rows, err := s.db.Query(
+		`SELECT video_id, has_ja, has_zh, updated_at FROM video_subtitles WHERE status IN (?, ?)`,
+		StatusReady, StatusPartial)
+	if err != nil {
+		return nil, fmt.Errorf("list subtitle languages: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := make(map[int64]Languages)
+	for rows.Next() {
+		var id int64
+		var hasJA, hasZh int
+		var updatedAt int64
+		if err := rows.Scan(&id, &hasJA, &hasZh, &updatedAt); err != nil {
+			return nil, err
+		}
+		if hasJA == 0 && hasZh == 0 {
+			continue
+		}
+		out[id] = Languages{HasJA: hasJA != 0, HasZh: hasZh != 0, UpdatedAt: updatedAt}
+	}
+	return out, rows.Err()
+}
+
 // CountByStatus returns how many videos sit in each terminal record status.
 func (s *Store) CountByStatus() (map[string]int, error) {
 	rows, err := s.db.Query(`SELECT status, COUNT(*) FROM video_subtitles GROUP BY status`)

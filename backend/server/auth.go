@@ -54,9 +54,10 @@ func (s *Server) AccessKey() string {
 
 // requestAuthorized reports whether r proves it knows key. Three transports are
 // accepted: the phone's HttpOnly cookie, a Bearer token (curl/scripts), and —
-// only for /stream/ — a `key` query parameter. Native players (Infuse, VLC)
-// cannot send either of the first two, and the URL handed to them is the only
-// place the key can travel.
+// for /stream/ and /dav — a `key` query parameter or HTTP Basic password.
+// Native players (Infuse, VLC) cannot send cookies or Bearer tokens; Infuse
+// WebDAV sources authenticate with Basic credentials entered once in its
+// settings, while a one-off stream URL carries the key in the query string.
 func (s *Server) requestAuthorized(r *http.Request, key string) bool {
 	if cookie, err := r.Cookie(sessionCookieName); err == nil && keyMatches(cookie.Value, key) {
 		return true
@@ -66,10 +67,23 @@ func (s *Server) requestAuthorized(r *http.Request, key string) bool {
 			return true
 		}
 	}
+	if isDAVPath(r.URL.Path) {
+		if _, password, ok := r.BasicAuth(); ok && keyMatches(password, key) {
+			return true
+		}
+		if keyMatches(r.URL.Query().Get("key"), key) {
+			return true
+		}
+	}
 	if strings.HasPrefix(r.URL.Path, "/stream/") && keyMatches(r.URL.Query().Get("key"), key) {
 		return true
 	}
 	return false
+}
+
+// isDAVPath reports whether path addresses the WebDAV view.
+func isDAVPath(path string) bool {
+	return path == "/dav" || strings.HasPrefix(path, "/dav/")
 }
 
 // keyMatches compares a user-supplied value with the stored key in constant
@@ -92,7 +106,7 @@ func requiresAccessKey(path string) bool {
 	if strings.HasPrefix(path, extensionPairPrefix) {
 		return false
 	}
-	for _, prefix := range []string{"/api/", "/stream/", "/thumbnails/", "/covers/", "/avatars/", "/highlights/", "/previews/", "/subtitles/"} {
+	for _, prefix := range []string{"/api/", "/stream/", "/thumbnails/", "/covers/", "/avatars/", "/highlights/", "/previews/", "/subtitles/", "/dav"} {
 		if strings.HasPrefix(path, prefix) {
 			return true
 		}
@@ -115,6 +129,11 @@ func (s *Server) withLANAuth(next http.Handler) http.Handler {
 			return
 		}
 		if !s.requestAuthorized(r, key) {
+			if isDAVPath(r.URL.Path) {
+				// WebDAV clients only prompt for credentials when the 401
+				// carries a Basic challenge.
+				w.Header().Set("WWW-Authenticate", `Basic realm="Muse WebDAV"`)
+			}
 			httpError(w, http.StatusUnauthorized, "需要访问口令")
 			return
 		}
