@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>设置页 · 连通性、扩展与局域网 · 交互稿</title>
+<link rel="icon" href="data:," />
+<style>
+  @font-face { font-family:"Sarasa UI SC"; src:url("../../../../frontend/src/assets/fonts/SarasaUiSC-Regular.woff2") format("woff2"); font-weight:400; font-display:block; }
+  :root { --bg:#17171b; --panel:#1d1d23; --panel-2:#232329; --card:#26262d; --border:#32323a; --text:#e9e9ec; --muted:#9b9ba5; --faint:#75757f; --accent:#7c5cff; --accent-hover:#8f74ff; --accent-text:#b3a2ff; --accent-bg:#2a2642; --danger:#e5534b; --danger-bg:#3a2527; --success:#7ad9a2; --warning:#e0b64f; --warning-bg:#353020; --radius:10px; --review-bg:#0f0f13; --review-border:#292932; --font:"Sarasa UI SC","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; min-height:100%; background:var(--review-bg); color:var(--text); font-family:var(--font); font-size:13px; line-height:1.5; -webkit-font-smoothing:antialiased; }
+  button, select, input { font:inherit; color:inherit; }
+  .review { position:sticky; top:0; z-index:20; display:flex; flex-wrap:wrap; gap:14px; align-items:center; padding:10px 16px; background:#141419; border-bottom:1px solid var(--review-border); font-size:12px; }
+  .review strong { font-weight:600; }
+  .review label { display:flex; align-items:center; gap:6px; color:var(--muted); }
+  .review select { background:var(--panel-2); border:1px solid var(--border); border-radius:8px; padding:4px 8px; }
+  .review .hint { color:var(--faint); margin-left:auto; }
+  .stage { display:flex; justify-content:center; padding:20px; }
+  .frame { width:1440px; max-width:100%; height:900px; overflow:hidden; background:var(--bg); border:1px solid var(--review-border); border-radius:12px; display:flex; flex-direction:column; }
+  .frame.narrow { width:390px; height:844px; }
+  .app-head { display:flex; align-items:center; gap:12px; padding:12px 20px; border-bottom:1px solid var(--border); background:var(--panel); }
+  .app-head h1 { margin:0; font-size:17px; font-weight:600; }
+  .app-head .back { margin-left:auto; border:1px solid var(--border); background:var(--panel-2); border-radius:8px; padding:6px 12px; color:var(--text); }
+  .body { min-height:0; flex:1; display:flex; }
+  .frame.narrow .body { flex-direction:column; }
+  .nav { width:200px; flex:none; padding:10px; border-right:1px solid var(--border); background:var(--panel); display:flex; flex-direction:column; gap:2px; overflow-y:auto; }
+  .frame.narrow .nav { width:auto; flex-direction:row; overflow-x:auto; border-right:0; border-bottom:1px solid var(--border); padding:8px; }
+  .nav button { display:flex; align-items:center; gap:8px; height:32px; padding:0 8px; border:0; border-radius:6px; background:transparent; color:var(--muted); text-align:left; white-space:nowrap; cursor:pointer; flex:none; }
+  .nav button.active { background:var(--accent-bg); color:var(--text); font-weight:500; }
+  .main { min-width:0; flex:1; overflow-y:auto; padding:24px 28px 40px; }
+  .frame.narrow .main { padding:16px; }
+  h2 { margin:0; font-size:17px; font-weight:600; line-height:1.4; }
+  .lead { margin:4px 0 18px; max-width:680px; color:var(--muted); font-size:12px; line-height:1.7; }
+  .stack { display:flex; flex-direction:column; gap:14px; max-width:760px; }
+  .card { border:1px solid var(--border); border-radius:var(--radius); background:var(--panel); padding:16px 18px; }
+  .card h3 { margin:0 0 4px; font-size:13px; font-weight:600; }
+  .card .desc { margin:0; color:var(--muted); font-size:12px; line-height:1.65; }
+  .banner { display:flex; gap:10px; padding:10px 12px; border:1px solid var(--border); border-radius:var(--radius); background:var(--panel); font-size:12px; line-height:1.6; }
+  .banner .dot { width:8px; height:8px; margin-top:5px; border-radius:50%; flex:none; background:var(--muted); }
+  .banner.ok { border-color:#2c4437; background:#1b2620; } .banner.ok .dot { background:var(--success); }
+  .banner.warn { border-color:#4a4026; background:var(--warning-bg); } .banner.warn .dot { background:var(--warning); }
+  .banner.err { border-color:#54302f; background:var(--danger-bg); } .banner.err .dot { background:var(--danger); }
+  .banner strong { display:block; font-weight:600; margin-bottom:1px; }
+  .banner .detail { color:var(--muted); overflow-wrap:anywhere; }
+  .row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .grow { flex:1; min-width:0; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:32px; padding:0 12px; border:1px solid var(--border); border-radius:10px; background:var(--panel-2); color:var(--text); font-size:12px; cursor:pointer; white-space:nowrap; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .btn.primary:hover { background:var(--accent-hover); }
+  .btn.danger { color:var(--danger); }
+  .btn.sm { min-height:28px; padding:0 10px; }
+  .btn.ghost { background:transparent; border-color:transparent; color:var(--accent-text); padding:0 4px; min-height:24px; }
+  .btn[disabled] { opacity:.45; cursor:default; }
+  .badge { display:inline-flex; align-items:center; height:22px; padding:0 9px; border-radius:999px; font-size:11px; white-space:nowrap; }
+  .badge.neutral { background:rgba(155,155,165,.14); color:var(--muted); }
+  .badge.accent { background:var(--accent-bg); color:var(--accent-text); }
+  .badge.ok { background:rgba(122,217,162,.12); color:var(--success); }
+  .badge.warn { background:rgba(224,182,79,.13); color:var(--warning); }
+  .badge.err { background:rgba(229,83,75,.13); color:var(--danger); }
+  .divider { height:1px; background:var(--border); margin:14px 0; }
+  .help { color:var(--muted); font-size:11px; line-height:1.65; }
+  .faint { color:var(--faint); font-size:11px; line-height:1.6; }
+  .mono { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; }
+  code { border-radius:4px; background:var(--panel-2); padding:1px 5px; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:11px; }
+  .notice { margin:0; font-size:12px; color:var(--success); }
+  .error { margin:0; font-size:12px; color:var(--danger); overflow-wrap:anywhere; }
+  .loading-block { display:flex; align-items:center; justify-content:center; gap:10px; min-height:320px; color:var(--muted); }
+  .spinner { width:16px; height:16px; border:2px solid #393944; border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; flex:none; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .site-row { display:flex; align-items:center; gap:12px; padding:11px 0; border-top:1px solid var(--border); }
+  .site-row:first-child { border-top:0; padding-top:4px; }
+  .site-dot { width:8px; height:8px; border-radius:50%; flex:none; background:var(--faint); }
+  .site-dot.ok { background:var(--success); } .site-dot.warn { background:var(--warning); } .site-dot.err { background:var(--danger); }
+  .site-name { font-size:12px; font-weight:500; }
+  .site-sub { font-size:11px; color:var(--muted); line-height:1.55; overflow-wrap:anywhere; }
+  .site-meta { font-size:11px; color:var(--faint); white-space:nowrap; text-align:right; }
+  .feature-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:12px; }
+  .frame.narrow .feature-grid { grid-template-columns:1fr; }
+  .feature { border:1px solid var(--border); border-radius:8px; padding:10px 12px; background:var(--panel-2); }
+  .feature strong { display:block; font-size:12px; font-weight:600; margin-bottom:2px; }
+  .feature span { display:block; color:var(--muted); font-size:11px; line-height:1.6; }
+  .pair-grid { display:grid; gap:8px; margin-top:12px; }
+  .pair-row { display:grid; grid-template-columns:86px minmax(0,1fr) auto; gap:8px; align-items:center; }
+  .frame.narrow .pair-row { grid-template-columns:1fr; gap:4px; }
+  .pair-row > span { font-size:11px; color:var(--faint); }
+  .pair-row code { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:6px 8px; font-size:11px; }
+  .status-line { display:flex; align-items:flex-start; gap:12px; }
+  .status-dot { width:8px; height:8px; border-radius:50%; margin-top:6px; flex:none; background:var(--faint); }
+  .status-dot.ok { background:var(--success); } .status-dot.warn { background:var(--warning); } .status-dot.err { background:var(--danger); }
+  .steps { margin:10px 0 0; padding-left:20px; color:var(--muted); font-size:12px; line-height:1.8; }
+  .steps li::marker { color:var(--faint); }
+  .qr-wrap { display:flex; gap:18px; align-items:flex-start; flex-wrap:wrap; }
+  .qr-box { width:164px; height:164px; border-radius:10px; background:#fff; padding:10px; flex:none; display:flex; align-items:center; justify-content:center; }
+  .qr-box svg { width:100%; height:100%; display:block; }
+  .frame.narrow .qr-box { width:144px; height:144px; }
+  .check-list { margin:8px 0 0; padding-left:20px; color:var(--muted); font-size:12px; line-height:1.85; }
+  .check-list li::marker { color:var(--warning); }
+  .help-trigger { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:50%; border:1px solid var(--border); background:var(--panel-2); color:var(--muted); font-size:11px; cursor:pointer; padding:0; }
+  .help-trigger:hover { border-color:var(--accent); color:var(--text); }
+  .help-panel { margin-top:6px; border:1px solid var(--border); border-radius:10px; background:var(--panel-2); padding:11px 12px; font-size:11px; line-height:1.7; color:var(--muted); }
+  .help-panel strong { color:var(--text); font-weight:600; }
+  .help-panel ol { margin:5px 0 8px; padding-left:18px; }
+  .field { display:flex; flex-direction:column; gap:6px; margin-top:13px; }
+  .field .label-row { display:flex; align-items:center; gap:6px; font-weight:500; font-size:12px; }
+  .input { width:100%; height:34px; padding:0 10px; border:1px solid var(--border); border-radius:10px; background:var(--panel-2); color:var(--text); outline:none; }
+  .input:focus { border-color:var(--accent); }
+  .preset { margin-top:12px; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:var(--panel-2); font-size:11px; line-height:1.7; color:var(--muted); overflow-wrap:anywhere; }
+  .preset strong { color:var(--text); font-weight:500; }
+  .server-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; }
+  @media (max-width: 900px) { .frame { height:auto; max-height:none; } .body { min-height:520px; } }
+</style>
+</head>
+<body>
+<div class="review">
+  <strong>设置页 · 连通性、扩展与局域网 · 交互稿</strong>
+  <label>页面
+    <select id="screen">
+      <option value="scrape">刮削与连通</option>
+      <option value="extension">JavDB 与评论</option>
+      <option value="llm">LLM 配置</option>
+      <option value="server">局域网访问</option>
+    </select>
+  </label>
+  <label>状态
+    <select id="state"></select>
+  </label>
+  <label>视口
+    <select id="viewport">
+      <option value="wide">桌面 1440×900</option>
+      <option value="narrow">窄屏 390×844</option>
+    </select>
+  </label>
+  <span class="hint">移除「网络代理 / JavBus / FC2CMADB」三项；刮削跟随系统代理并提供站点连通测试。</span>
+</div>
+
+<div class="stage">
+  <div class="frame" id="frame">
+    <div class="app-head">
+      <h1>设置</h1>
+      <button class="back">← 返回</button>
+    </div>
+    <div class="body">
+      <nav class="nav" aria-label="设置分类">
+        <button>新手引导</button>
+        <button>界面</button>
+        <button data-screen="server">局域网访问</button>
+        <button>目录监控</button>
+        <button>回收站</button>
+        <button>网盘（可选）</button>
+        <button data-screen="scrape">刮削与连通</button>
+        <button data-screen="llm">LLM 配置</button>
+        <button>片名翻译</button>
+        <button>字幕</button>
+        <button data-screen="extension">JavDB 与评论</button>
+      </nav>
+      <main class="main" id="main"></main>
+    </div>
+  </div>
+</div>
+
+<script>
+const frame = document.getElementById("frame");
+const screenEl = document.getElementById("screen");
+const stateEl = document.getElementById("state");
+const viewportEl = document.getElementById("viewport");
+const main = document.getElementById("main");
+
+const STATES = {
+  scrape: [
+    ["untested", "默认 · 尚未测试（空）"],
+    ["ok", "全部可连接（已检测到系统代理）"],
+    ["testing", "测试中"],
+    ["partial", "部分失败（提醒自查代理）"],
+    ["failed", "全部失败 · 未检测到系统代理"],
+    ["queued", "批量刮削已入队"],
+    ["loading", "加载中"],
+  ],
+  extension: [
+    ["connected", "默认 · 已配对并在线（已登录）"],
+    ["nologin", "已配对在线 · 未登录 JavDB"],
+    ["offline", "已配对 · 当前离线"],
+    ["unpaired", "尚未配对（空）"],
+    ["loading", "加载中"],
+    ["error", "读取状态失败"],
+  ],
+  llm: [
+    ["default", "默认 · DeepSeek 已配置，提示收起"],
+    ["help", "点击 ❓ 展开获取 API Key 提示"],
+    ["nokey", "未填写 Key · 提示展开"],
+    ["custom", "自定义接口（不显示 DeepSeek 提示）"],
+    ["loading", "加载中"],
+    ["error", "测试连接失败"],
+  ],
+  server: [
+    ["running", "默认 · 运行中（二维码 + 复制链接）"],
+    ["nolocal", "未检测到局域网地址（空/不可达）"],
+    ["stopped", "服务未启动"],
+    ["loading", "加载中"],
+    ["error", "端口保存错误"],
+  ],
+};
+
+function badge(kind, text) { return `<span class="badge ${kind}">${text}</span>`; }
+
+function fakeQR() {
+  // Deterministic decorative placeholder; implementation uses a real QR encoder.
+  let rects = "";
+  const size = 21;
+  const seed = [0, 2, 5, 7, 10, 11, 14, 16, 19];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const finder = (x < 7 && y < 7) || (x >= size - 7 && y < 7) || (x < 7 && y >= size - 7);
+      const corner = finder && !((x === 6 || y === 6 || x === size - 7 || y === size - 7) && false);
+      const insideFinder = finder && (
+        (x % (size - 7) < 7) && (y % (size - 7) < 7)
+      );
+      let dark = false;
+      if (finder) {
+        const fx = x >= size - 7 ? x - (size - 7) : x;
+        const fy = y >= size - 7 ? y - (size - 7) : y;
+        dark = fx === 0 || fx === 6 || fy === 0 || fy === 6 || (fx >= 2 && fx <= 4 && fy >= 2 && fy <= 4);
+      } else if (!(x >= 8 && x <= 12 && y >= 8 && y <= 12)) {
+        dark = ((x * 7 + y * 11 + (seed[(x + y) % seed.length] || 0)) % 5) < 2;
+      }
+      if (dark) rects += `<rect x="${x}" y="${y}" width="1" height="1" />`;
+    }
+  }
+  return `<svg viewBox="0 0 ${size} ${size}" role="img" aria-label="手机访问二维码"><g fill="#111">${rects}</g></svg>`;
+}
+
+function scrapeMarkup(state) {
+  if (state === "loading") {
+    return `<h2>刮削与连通</h2><div class="loading-block"><span class="spinner"></span>正在读取系统代理与站点状态…</div>`;
+  }
+  const untested = state === "untested";
+  const testing = state === "testing";
+  const ok = state === "ok";
+  const partial = state === "partial";
+  const failed = state === "failed";
+  const queued = state === "queued";
+  const proxyText = failed
+    ? "未检测到系统代理（当前直连）"
+    : ok || partial
+      ? "系统代理 · http://127.0.0.1:7890"
+      : "跟随系统代理（尚未测试）";
+
+  const sites = [
+    { name: "JavBus", host: "javbus.com", id: "javbus" },
+    { name: "Avmoo", host: "avmoo.shop", id: "avmoo" },
+    { name: "FC2CMADB", host: "fc2cmadb.com", id: "fc2cmadb" },
+  ];
+  function siteRow(site) {
+    if (untested) {
+      return `<div class="site-row"><span class="site-dot"></span><div class="grow"><div class="site-name">${site.name}</div><div class="site-sub">${site.host} · 尚未测试</div></div><div class="site-meta">—</div></div>`;
+    }
+    if (testing) {
+      return `<div class="site-row"><span class="spinner" style="width:12px;height:12px"></span><div class="grow"><div class="site-name">${site.name}</div><div class="site-sub">正在连接 ${site.host}…</div></div><div class="site-meta">测试中</div></div>`;
+    }
+    const isFail = failed || (partial && site.id === "avmoo");
+    if (isFail) {
+      return `<div class="site-row"><span class="site-dot err"></span><div class="grow"><div class="site-name">${site.name}</div><div class="site-sub">${site.host} · 无法连接：dial tcp: connectex: No connection could be made because the target machine actively refused it.</div></div><div class="site-meta" style="color:var(--danger)">失败</div></div>`;
+    }
+    return `<div class="site-row"><span class="site-dot ok"></span><div class="grow"><div class="site-name">${site.name}</div><div class="site-sub">${site.host} · 站点已响应（HTTP 200）</div></div><div class="site-meta" style="color:var(--success)">可连接 · ${site.id === "avmoo" ? "412 ms" : site.id === "javbus" ? "286 ms" : "348 ms"}</div></div>`;
+  }
+
+  let banner;
+  if (ok) {
+    banner = `<div class="banner ok"><span class="dot"></span><div><strong>3 个刮削站点均可连接</strong><span class="detail">Muse 会自动跟随系统代理，无需在应用内另行填写代理地址。</span></div></div>`;
+  } else if (partial || failed) {
+    banner = `<div class="banner warn"><span class="dot"></span><div><strong>${partial ? "部分站点无法连接" : "刮削站点均无法连接"}</strong><span class="detail">Muse 会自动跟随系统代理。请先确认你的代理软件已启动、系统代理已开启，并且没有把 Muse 加入绕过列表；再检查网络、防火墙或稍后重试。</span></div></div>`;
+  } else if (testing) {
+    banner = `<div class="banner"><span class="dot"></span><div><strong>正在测试站点连通性</strong><span class="detail">正在通过系统代理依次连接 JavBus、Avmoo 与 FC2CMADB，请稍候…</span></div></div>`;
+  } else {
+    banner = `<div class="banner"><span class="dot"></span><div><strong>先测一下能否连上刮削站点</strong><span class="detail">Muse 会自动跟随 Windows / macOS 的系统代理；如果站点打不开，通常是代理未开启或被防火墙拦截。</span></div></div>`;
+  }
+
+  return `<h2>刮削与连通</h2>
+    <p class="lead">刮削会自动跟随系统代理与系统网络设置，无需在 Muse 里单独配置代理或 Cookie。这里可以检查各刮削站点是否可连接，并执行批量刮削。</p>
+    <div class="stack">
+      ${banner}
+      <section class="card">
+        <div class="row" style="align-items:flex-start">
+          <div class="grow">
+            <h3>站点连通性</h3>
+            <p class="desc">当前路由：<strong style="color:var(--text);font-weight:500">${proxyText}</strong></p>
+          </div>
+          <button class="btn primary sm" ${testing ? "disabled" : ""}>${testing ? "测试中…" : "测试全部站点"}</button>
+        </div>
+        <div style="margin-top:12px">
+          ${sites.map(siteRow).join("")}
+        </div>
+        <p class="faint" style="margin:10px 0 0">如果全部失败且当前未检测到系统代理，请在系统的「代理 / 网络」设置里确认已启用代理（如 Clash / v2ray / 系统手动代理）。使用 PAC 自动代理脚本时，请改为系统手动代理或设置 HTTP_PROXY / HTTPS_PROXY 环境变量。</p>
+      </section>
+      <section class="card">
+        <h3>批量刮削</h3>
+        <p class="desc">任务会异步加入后台队列。未刮削模式跳过已成功和已设置为跳过的视频，其他失败状态会重新尝试；强制模式会重新处理整个影片库。</p>
+        <div class="row" style="margin-top:12px">
+          <button class="btn">刮削未处理视频</button>
+          <button class="btn primary">全库强制重刮削</button>
+        </div>
+        ${queued ? `<p class="notice" style="margin-top:10px">已将 128 个视频加入刮削队列，任务将在后台处理。</p>` : ""}
+      </section>
+    </div>`;
+}
+
+function extensionMarkup(state) {
+  if (state === "loading") {
+    return `<h2>JavDB 与评论</h2><div class="loading-block"><span class="spinner"></span>正在读取扩展配对状态…</div>`;
+  }
+  const connected = state === "connected";
+  const nologin = state === "nologin";
+  const offline = state === "offline";
+  const unpaired = state === "unpaired";
+  const error = state === "error";
+  const online = connected || nologin;
+
+  let tone = "neutral";
+  let dot = "";
+  let title = "尚未配对浏览器扩展";
+  let text = "还没有收到扩展的配对请求。按下方「安装与配对」步骤加载扩展，并填入 Muse 地址与配对令牌。";
+  if (connected) {
+    tone = "ok"; dot = "ok"; title = "已配对 · 扩展在线";
+    text = "浏览器扩展已连接，且已登录 JavDB。打开 JavDB 详情页时会自动采集评分与热评；扩展不会在后台搜索或请求 JavDB。";
+  } else if (nologin) {
+    tone = "warn"; dot = "warn"; title = "已配对 · 扩展在线（未登录 JavDB）";
+    text = "扩展已连接到 Muse，但浏览器尚未登录 JavDB。登录 JavDB 后重新打开详情页即可采集评论。";
+  } else if (offline) {
+    tone = "warn"; dot = "warn"; title = "已配对，但当前未连接";
+    text = "上次收到扩展心跳：2026-12-28 14:32。请确认 Muse 正在运行、浏览器已打开，且端口与配对令牌没有变化。";
+  } else if (unpaired) {
+    tone = "neutral"; dot = ""; title = "尚未配对浏览器扩展";
+  } else if (error) {
+    tone = "err"; dot = "err"; title = "读取扩展状态失败";
+    text = "无法读取扩展配对状态，请稍后刷新重试；如果问题持续，请重启 Muse。";
+  }
+
+  const statusBanner = error
+    ? `<div class="banner err"><span class="dot"></span><div><strong>${title}</strong><span class="detail">${text}</span></div></div>`
+    : `<div class="card"><div class="status-line">
+        <span class="status-dot ${dot}"></span>
+        <div class="grow">
+          <div class="row" style="gap:8px">
+            <h3 style="margin:0">${title}</h3>
+            ${badge(tone, unpaired ? "未配对" : online ? "在线" : "离线")}
+          </div>
+          <p class="desc" style="margin-top:4px">${text}</p>
+          <p class="faint" style="margin:4px 0 0">${online ? "已同步 42 / 128 部 · 12 部等待打开 JavDB 页面 · 扩展 v1.4.0" : presenceLine(unpaired)}</p>
+        </div>
+        <div class="row" style="flex:none">
+          <button class="btn primary sm">全部加入待办</button>
+          <button class="btn sm">刷新状态</button>
+        </div>
+      </div>
+      ${unpaired ? `<div class="banner warn" style="margin-top:12px"><span class="dot"></span><div><strong>从第 1 步开始配对</strong><span class="detail">安装步骤在下方「安装与配对」；填入地址和令牌后，这里会自动变为「已配对 · 扩展在线」。</span></div></div>` : ""}
+    </div>`;
+
+  return `<h2>JavDB 与评论</h2>
+    <p class="lead">安装浏览器扩展后，在 JavDB 页面直接看到收藏角标，并把评分、热门评论同步到 Muse。扩展只读，Cookie 只留在浏览器中。</p>
+    <div class="stack">
+      ${statusBanner}
+      <section class="card">
+        <h3>扩展能做什么</h3>
+        <div class="feature-grid">
+          <div class="feature"><strong>收藏角标</strong><span>在 JavDB 列表卡片右上角显示 ✓ 已收藏 / ✗ 未收藏 / 🗑 仅在回收站；点角标可展开命中的收藏。</span></div>
+          <div class="feature"><strong>评分与热门评论</strong><span>打开 JavDB 详情页时读取页面已渲染的评分、评价人数与最多 5 条影片内容短评，覆盖更新到 Muse。</span></div>
+          <div class="feature"><strong>随浏览自动采集</strong><span>只在你真实打开 JavDB 详情页时提交当前作品；不会在后台搜索或轮询 JavDB。</span></div>
+          <div class="feature"><strong>只读与隐私</strong><span>不评分、不评论、不改收藏；JavDB Cookie 不离开浏览器，只向本机 127.0.0.1 发送配对数据。</span></div>
+        </div>
+      </section>
+      <section class="card">
+        <div class="row" style="align-items:flex-start">
+          <div class="grow">
+            <h3>配对信息</h3>
+            <p class="desc">把下面两项填入浏览器扩展的「选项」页，保存后状态会变成已配对。</p>
+          </div>
+        </div>
+        <div class="pair-grid">
+          <div class="pair-row">
+            <span>① Muse 地址</span>
+            <code>http://127.0.0.1:8899</code>
+            <button class="btn sm">复制</button>
+          </div>
+          <div class="pair-row">
+            <span>② 配对令牌</span>
+            <code>muse_pk_••••••••••••••••••••••</code>
+            <button class="btn sm">复制</button>
+          </div>
+        </div>
+        <p class="faint" style="margin:8px 0 0">更换令牌会让旧配对立即失效，需要在扩展选项里重新填入。</p>
+        <div class="row" style="margin-top:12px">
+          <button class="btn sm">查看安装说明</button>
+          <button class="btn sm" ${online || offline ? "" : "disabled"}>更换配对令牌</button>
+        </div>
+      </section>
+      <section class="card" style="scroll-margin-top:24px">
+        <h3>安装与配对</h3>
+        <ol class="steps">
+          <li>找到 Muse 安装目录下的 <code>browser-extension</code> 文件夹（与 <code>Muse.exe</code> 同级）。</li>
+          <li>打开 <code>chrome://extensions</code>（Edge 为 <code>edge://extensions</code>），开启「开发者模式」，点「加载已解压的扩展程序」，选中该文件夹。</li>
+          <li>打开扩展「选项」，确认主机为 <code>127.0.0.1</code>、端口与上面的 Muse 地址一致（默认 <code>8899</code>），粘贴「配对令牌」，点「保存并连接」。</li>
+          <li>在同一个浏览器中登录 JavDB，再打开任意 JavDB 详情页；扩展会自动采集当前作品。</li>
+        </ol>
+        <p class="faint" style="margin:8px 0 0">支持桌面 Chrome / Edge（Manifest V3），手机浏览器无法安装扩展。若改过局域网端口，请同步修改扩展选项里的端口。</p>
+      </section>
+      <section class="card">
+        <h3>抓取内容与评论筛选</h3>
+        <p class="desc">JavDB 评分、最热评论、随浏览自动采集；评论先经过规则过滤，可选用现有 LLM 配置辅助判断。开关与现有设置一致。</p>
+      </section>
+    </div>`;
+}
+
+function presenceLine(unpaired) {
+  return unpaired
+    ? "尚未收到过扩展心跳 · 扩展 v—"
+    : "上次在线 2026-12-28 14:32 · 扩展 v1.4.0";
+}
+
+function llmMarkup(state) {
+  if (state === "loading") {
+    return `<h2>LLM 配置</h2><div class="loading-block"><span class="spinner"></span>正在读取 LLM 配置…</div>`;
+  }
+  const custom = state === "custom";
+  const nokey = state === "nokey";
+  const helpOpen = state === "help" || nokey;
+  const error = state === "error";
+  const banner = error
+    ? `<div class="banner err"><span class="dot"></span><div><strong>连接测试失败</strong><span class="detail">LLM 鉴权失败（401）：请检查 API Key 是否正确或已过期。</span></div></div>`
+    : nokey
+      ? `<div class="banner warn"><span class="dot"></span><div><strong>尚未配置 LLM</strong><span class="detail">填写 DeepSeek API Key 后保存，即可用于片名翻译与字幕润色。</span></div></div>`
+      : `<div class="banner ok"><span class="dot"></span><div><strong>LLM 已就绪</strong><span class="detail">${custom ? "自定义接口 · qwen-plus" : "DeepSeek · deepseek-flash"} · 已用于片名翻译、字幕润色。</span></div></div>`;
+
+  const keyLabel = custom ? "API Key" : `<span>DeepSeek API Key</span><button class="help-trigger" type="button" aria-label="如何获取 DeepSeek API Key" title="如何获取 DeepSeek API Key">?</button>`;
+  const helpPanel = !custom && helpOpen ? `<div class="help-panel">
+      <strong>还没有 API Key？</strong>
+      <ol>
+        <li>打开 DeepSeek 开放平台，注册并登录账号。</li>
+        <li>进入「API Keys」页面，点击「创建 API Key」。</li>
+        <li>复制生成的 Key（只显示一次），回到这里粘贴并保存。</li>
+      </ol>
+      <button class="btn sm primary">前往 DeepSeek 平台获取 API Key ↗</button>
+    </div>` : "";
+  const endpointFields = custom ? `
+    <div class="field"><span class="label-row">接口地址</span><input class="input" value="https://api.example.com/v1" spellcheck="false" /></div>
+    <div class="field"><span class="label-row">模型</span><input class="input" value="qwen-plus" spellcheck="false" /></div>` : `
+    <div class="preset"><strong>已自动配置</strong> · 接口地址 <code>https://api.deepseek.com</code> · 模型 <code>deepseek-flash</code><br />默认使用 DeepSeek 官方服务，只需要填写 API Key 即可使用；如需其他兼容接口，请在上方把提供方切换为「自定义」。</div>`;
+
+  return `<h2>LLM 配置</h2>
+    <p class="lead">统一配置 AI 服务，供片名翻译与字幕润色使用。默认使用 DeepSeek，只需填写 API Key 即可开始；也支持自定义 OpenAI 兼容接口。</p>
+    <div class="stack">
+      ${banner}
+      <section class="card">
+        <h3>服务提供方</h3>
+        <p class="desc">所有用途共用这一份 LLM 配置。</p>
+        <div class="field"><span class="label-row">提供方</span><input class="input" value="${custom ? "自定义（OpenAI 兼容接口）" : "DeepSeek（默认推荐）"}" readonly /></div>
+        ${endpointFields}
+        <div class="field">
+          <span class="label-row">${keyLabel}</span>
+          <div class="row" style="flex-wrap:nowrap">
+            <input class="input grow" type="password" value="${nokey ? "" : "sk-••••••••••••••••"}" placeholder="${nokey ? "粘贴 DeepSeek API Key" : "已保存，留空则不修改"}" spellcheck="false" />
+            <button class="btn">显示</button>
+          </div>
+          ${helpPanel}
+          <span class="help">${nokey ? "" : "已保存 API Key（出于安全考虑不会回显）；留空保存会保留它，可点「测试连接」验证。"}Key 只用于 LLM 请求，保存后以系统安全存储（Windows DPAPI / macOS 钥匙串）加密存放，也不会写入日志。</span>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <button class="btn primary">保存设置</button>
+          <button class="btn">测试连接</button>
+          <button class="btn" ${nokey ? "disabled" : ""}>清除 API Key</button>
+        </div>
+        ${error ? `<p class="error" style="margin-top:10px">LLM 鉴权失败（401）：请检查 API Key 是否正确或已过期。</p>` : ""}
+      </section>
+    </div>`;
+}
+
+function serverMarkup(state) {
+  if (state === "loading") {
+    return `<h2>局域网访问</h2><div class="loading-block"><span class="spinner"></span>正在读取局域网服务状态…</div>`;
+  }
+  const nolocal = state === "nolocal";
+  const stopped = state === "stopped";
+  const error = state === "error";
+  const running = state === "running";
+
+  const statusCard = stopped
+    ? `<div class="banner warn"><span class="dot"></span><div><strong>局域网服务当前未启动</strong><span class="detail">点击应用顶部的「局域网访问」启动服务后，这里会显示二维码和访问链接。</span></div></div>`
+    : nolocal
+      ? `<div class="banner warn"><span class="dot"></span><div><strong>未找到可与手机互通的局域网 IP</strong><span class="detail">请确认电脑已连接 Wi-Fi / 网线，并且没有只拿到 VPN 或 APIPA 地址（169.254.x.x）。修复后重新启动局域网访问。</span></div></div>`
+      : error
+        ? `<div class="banner err"><span class="dot"></span><div><strong>保存端口失败</strong><span class="detail">请输入 1-65535 之间的端口号。</span></div></div>`
+        : "";
+
+  const qrCard = running ? `<section class="card">
+      <h3>手机扫码打开</h3>
+      <p class="desc">二维码里包含当前局域网地址和访问口令，手机扫码后自动登录；也可以复制链接发到手机。</p>
+      <div class="qr-wrap" style="margin-top:12px">
+        <div class="qr-box">${fakeQR()}</div>
+        <div class="grow" style="min-width:220px">
+          <div class="field" style="margin-top:0">
+            <span class="label-row">手机访问链接</span>
+            <div class="row" style="flex-wrap:nowrap">
+              <code class="grow" style="padding:8px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">http://192.168.1.23:8899/?key=abcd-efgh-ijkl-mnop</code>
+              <button class="btn sm">复制链接</button>
+            </div>
+          </div>
+          <p class="faint" style="margin:8px 0 0">链接中的口令与下方「访问口令」相同；更换口令后二维码和旧链接都会失效。</p>
+          <div class="row" style="margin-top:10px">
+            <button class="btn sm">刷新二维码</button>
+            <button class="btn sm">停止局域网访问</button>
+          </div>
+        </div>
+      </div>
+    </section>` : `<section class="card">
+      <h3>手机扫码打开</h3>
+      <p class="desc">${nolocal ? "检测到可用局域网地址后，这里会生成带口令的二维码。" : "启动局域网服务后，这里会生成带口令的二维码。"}</p>
+      <div class="qr-box" style="margin-top:12px;background:var(--panel-2);border:1px dashed var(--border);color:var(--faint);font-size:11px;text-align:center;padding:20px">二维码</div>
+    </section>`;
+
+  return `<h2>局域网访问</h2>
+    <p class="lead">应用启动时会自动开启局域网 Web 服务器。手机与电脑连接同一个 Wi-Fi 后，扫描二维码或打开带口令的链接即可浏览收藏。服务器使用固定端口，修改端口后需重新启动服务器才生效。</p>
+    <div class="stack">
+      ${statusCard}
+      ${qrCard}
+      <section class="card">
+        <h3>手机打不开时的 3 个检查项</h3>
+        <ol class="check-list">
+          <li><strong style="color:var(--text);font-weight:500">Windows 防火墙是否放行</strong>：右键 Muse.exe →「以管理员身份运行」一次，让应用自动添加放行规则；也可以在 Windows 安全中心手动允许 Muse。</li>
+          <li><strong style="color:var(--text);font-weight:500">手机和电脑是否在同一 Wi-Fi</strong>：确认路由器没有开启「访客网络」或「AP 隔离」。</li>
+          <li><strong style="color:var(--text);font-weight:500">手机侧代理 / VPN</strong>：关闭手机 VPN、私有 DNS 和代理；并确认浏览器打开的是当前顶部显示的地址与端口。</li>
+        </ol>
+      </section>
+      <section class="card">
+        <h3>固定端口与访问口令</h3>
+        <div class="field" style="margin-top:0"><span class="label-row">固定端口</span><div class="row"><input class="input" style="width:150px" value="8899" /><button class="btn primary">保存</button><button class="btn">恢复默认</button></div></div>
+        <p class="faint" style="margin:6px 0 0">默认端口为 8899。${stopped ? "" : "服务器正在运行，请先停止后再修改端口。"}</p>
+        <div class="divider"></div>
+        <div class="field" style="margin-top:0">
+          <span class="label-row">访问口令</span>
+          <div class="row">
+            <code class="mono" style="padding:8px 12px;font-size:12px;letter-spacing:.08em">••••-••••-••••-••••</code>
+            <button class="btn">显示</button>
+            <button class="btn">复制</button>
+            <button class="btn danger">更换口令</button>
+          </div>
+          <span class="help">浏览、串流、缩略图和所有写操作都需要这个口令。轮换后所有设备与已复制的播放地址立即失效。</span>
+        </div>
+      </section>
+    </div>`;
+}
+
+function render() {
+  const screen = screenEl.value;
+  const state = stateEl.value;
+  frame.classList.toggle("narrow", viewportEl.value === "narrow");
+  document.querySelectorAll(".nav button[data-screen]").forEach((b) => b.classList.toggle("active", b.dataset.screen === screen));
+  main.innerHTML = screen === "scrape" ? scrapeMarkup(state)
+    : screen === "extension" ? extensionMarkup(state)
+      : screen === "llm" ? llmMarkup(state)
+        : serverMarkup(state);
+}
+
+function syncStates() {
+  const items = STATES[screenEl.value] || [];
+  stateEl.innerHTML = items.map(([value, label]) => `<option value="${value}">${label}</option>`).join("");
+}
+
+screenEl.addEventListener("change", () => { syncStates(); render(); });
+stateEl.addEventListener("change", render);
+viewportEl.addEventListener("change", render);
+document.querySelectorAll(".nav button[data-screen]").forEach((b) => b.addEventListener("click", () => {
+  screenEl.value = b.dataset.screen;
+  syncStates();
+  render();
+}));
+// Clicking the DeepSeek help trigger toggles the prompt in the draft.
+main.addEventListener("click", (event) => {
+  const trigger = event.target.closest(".help-trigger");
+  if (!trigger) return;
+  if (screenEl.value !== "llm") return;
+  const currentlyOpen = stateEl.value === "help" || stateEl.value === "nokey";
+  stateEl.value = currentlyOpen ? "default" : "help";
+  render();
+});
+
+// initialize screen from URL hash (#screen=extension&state=offline&viewport=narrow)
+const params = new URLSearchParams(location.hash.replace(/^#/, ""));
+if (params.get("screen") && STATES[params.get("screen")]) screenEl.value = params.get("screen");
+syncStates();
+if (params.get("state")) stateEl.value = params.get("state");
+if (params.get("viewport")) viewportEl.value = params.get("viewport");
+render();
+</script>
+</body>
+</html>
