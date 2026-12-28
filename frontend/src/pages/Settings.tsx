@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { client, getJavDBExtensionInfo, getJavDBSettings, setJavDBSettings, rotateJavDBPairingToken, syncJavDB, getServerPort, serverStatus, setServerPort, listWatchDirs, addWatchDir, removeWatchDir, pickWatchDir, rescanWatchDirs, getJavBusCookieStatus, getLanAccessKey, rotateLanAccessKey, setJavBusCookie, clearJavBusCookie, getFC2CookieStatus, setFC2Cookie, clearFC2Cookie, getLLMSettings, setLLMSettings, clearLLMAPIKey, testLLMSettings, translateMissingTitles, retranslateAllTitles, getScrapeProxy, setScrapeProxy, getTrashRetentionDays, setTrashRetentionDays, purgeExpiredTrash, scrapeVideosJav, listCloudConnections, archiveCloudConnection, enableCloudConnection, saveCloudConnection, deleteCloudConnection, testCloudConnection, cloudStorageAvailable } from "../services/desktop";
+import { client, getSubtitleSetup, setSubtitleConfig, probeSubtitleEnvironment, startSubtitleModelDownload, cancelSubtitleModelDownload, deleteSubtitleModel, getJavDBExtensionInfo, getJavDBSettings, setJavDBSettings, rotateJavDBPairingToken, syncJavDB, getServerPort, serverStatus, setServerPort, listWatchDirs, addWatchDir, removeWatchDir, pickWatchDir, rescanWatchDirs, getJavBusCookieStatus, getLanAccessKey, rotateLanAccessKey, setJavBusCookie, clearJavBusCookie, getFC2CookieStatus, setFC2Cookie, clearFC2Cookie, getLLMSettings, setLLMSettings, clearLLMAPIKey, testLLMSettings, translateMissingTitles, retranslateAllTitles, getScrapeProxy, setScrapeProxy, getTrashRetentionDays, setTrashRetentionDays, purgeExpiredTrash, scrapeVideosJav, listCloudConnections, archiveCloudConnection, enableCloudConnection, saveCloudConnection, deleteCloudConnection, testCloudConnection, cloudStorageAvailable } from "../services/desktop";
 import type {
   CloudConnection,
   CloudConnectionInput,
   CloudTestResult,
   JavDBExtensionInfo,
+  SubtitleConfig,
+  SubtitleEnvironmentStatus,
+  SubtitleModelStatus,
   JavDBSettings,
   WorkspaceTabsOrientation,
   WatchedDir,
@@ -13,18 +16,20 @@ import { BrowserOpenURL } from "../../wailsjs/runtime";
 import { invalidate } from "../services/live";
 import ConfirmDialog from "../components/ConfirmDialog";
 import PreviewBatchPanel from "../components/PreviewBatchPanel";
-import { CheckboxInput, Switch } from "../ui/astryx";
+import { Badge, Banner, CheckboxInput, ProgressBar, Selector, Spinner, Switch } from "../ui/astryx";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { useLiveQuery } from "../hooks/useLiveQuery";
+import { Disclosure } from "../ui/disclosure";
 import { useHoverPreviewPref } from "../hooks/useHoverPreviewPref";
 import { writeHoverPreviewEnabled } from "../utils/hoverPreviewPref";
 import { cn } from "../lib/utils";
-import { ArrowRight, Check, Cloud, Compass, Cookie, FolderSearch, Globe, Keyboard, Languages, LayoutPanelLeft, Puzzle, Server, Trash2 } from "lucide-react";
+import { ArrowRight, Captions, Check, Cloud, Compass, Cookie, FolderSearch, Globe, Keyboard, Languages, LayoutPanelLeft, Puzzle, Server, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { WORKSPACE_RAIL_WIDTH } from "../utils/workspacePrefs";
+import { formatSubtitleBytes, subtitleDownloadPercent } from "../utils/subtitle";
 
-type SectionKey = "guide" | "appearance" | "server" | "watch" | "trash" | "cloud" | "proxy" | "javbus" | "fc2" | "llm" | "extension";
+type SectionKey = "guide" | "appearance" | "server" | "watch" | "trash" | "cloud" | "proxy" | "javbus" | "fc2" | "llm" | "subtitle" | "extension";
 
 const DEFAULT_PORT = 8899;
 const DEFAULT_TRASH_RETENTION_DAYS = 14;
@@ -43,6 +48,7 @@ const NAV: { key: SectionKey; label: string; icon: LucideIcon }[] = [
   { key: "javbus", label: "JavBus", icon: Cookie },
   { key: "fc2", label: "FC2CMADB", icon: Cookie },
   { key: "llm", label: "片名翻译", icon: Languages },
+  { key: "subtitle", label: "字幕", icon: Captions },
   { key: "extension", label: "JavDB 与评论", icon: Puzzle },
 ];
 
@@ -128,6 +134,7 @@ export default function Settings({
           {active === "javbus" && <JavBusSection />}
           {active === "fc2" && <FC2Section />}
           {active === "llm" && <LLMSection />}
+          {active === "subtitle" && <SubtitleSettingsSection />}
           {active === "extension" && <ExtensionSection />}
         </main>
       </div>
@@ -1414,17 +1421,6 @@ function FC2Section() {
   );
 }
 
-/**
- * 片名翻译: an OpenAI-compatible chat endpoint translates the scraped title into
- * Simplified Chinese. The key is stored with the same platform secret storage
- * as the scraping cookies (DPAPI on Windows, Keychain on macOS) and is never
- * echoed back, so the form only learns whether one exists. Translation runs on its own queue after a scrape succeeds — a
- * provider failure never fails the scrape itself.
- *
- * 测试连接 sends the form's current values through one real translation (without
- * saving them), so a wrong endpoint, model or key is caught before any scrape
- * depends on it.
- */
 function LLMSection() {
   const [enabled, setEnabled] = useState(true);
   const [resumeMissing, setResumeMissing] = useState(false);
@@ -1724,6 +1720,526 @@ function LLMSection() {
           onCancel={() => setConfirmRetranslate(false)}
         />
       )}
+    </section>
+  );
+}
+
+function SubtitleSettingsSection() {
+  const query = useLiveQuery(() => getSubtitleSetup(), "subtitle-setup");
+  const setup = query.data;
+  const [draft, setDraft] = useState<SubtitleConfig | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [probing, setProbing] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [probeEnv, setProbeEnv] = useState<SubtitleEnvironmentStatus | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (!draft && setup) setDraft(setup.config);
+  }, [draft, setup]);
+
+  useEffect(() => {
+    // A fresh server read supersedes the last manual probe result.
+    setProbeEnv(null);
+  }, [
+    setup?.environment.pythonPath,
+    setup?.environment.source,
+    setup?.environment.available,
+    setup?.environment.version,
+  ]);
+
+  const updateDraft = (patch: Partial<SubtitleConfig>) => {
+    setDraft((current) => (current ? { ...current, ...patch } : current));
+    setDirty(true);
+    setNotice(null);
+    setError(null);
+    if ("pythonPath" in patch) setProbeEnv(null);
+  };
+
+  const save = async () => {
+    if (!draft) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await setSubtitleConfig(draft);
+      const fresh = await getSubtitleSetup();
+      setDraft(fresh.config);
+      setDirty(false);
+      invalidate();
+      setNotice("设置已保存 ✓");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const probe = async () => {
+    if (!draft) return;
+    setProbing(true);
+    setError(null);
+    setNotice(null);
+    try {
+      if (dirty) {
+        // The backend probes the persisted interpreter, so save the form's
+        // current values first instead of testing a stale path.
+        await setSubtitleConfig(draft);
+        setDirty(false);
+        invalidate();
+      }
+      const result = await probeSubtitleEnvironment(true);
+      setProbeEnv(result);
+      query.reload();
+      if (dirty) setNotice("设置已保存并完成环境检测");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setProbing(false);
+    }
+  };
+
+  const runModel = async (key: string, action: () => Promise<unknown>) => {
+    setBusy(key);
+    setError(null);
+    setNotice(null);
+    try {
+      await action();
+      invalidate();
+      query.reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (query.loading && !setup) {
+    return (
+      <section className="max-w-[820px]">
+        <h2 className="m-0 text-[17px] font-semibold leading-6">字幕</h2>
+        <div className="flex min-h-[320px] items-center justify-center gap-2.5 text-[var(--muted)]">
+          <Spinner label="读取字幕配置中…" size="sm" />
+          正在读取字幕配置与模型状态…
+        </div>
+      </section>
+    );
+  }
+
+  if (!setup || !draft) {
+    return (
+      <section className="max-w-[820px]">
+        <h2 className="m-0 text-[17px] font-semibold leading-6">字幕</h2>
+        <p className="mb-5 mt-1 max-w-[600px] text-[12px] leading-5 text-[var(--muted)]">
+          本地 faster-whisper 语音识别 + LLM 校对与简体中文翻译。模型按需下载到 Muse 数据目录，不随安装包分发。
+        </p>
+        <Banner
+          endContent={
+            <Button onClick={() => query.reload()} size="sm">
+              重试
+            </Button>
+          }
+          status="error"
+          title={query.error ?? "尚未读取到字幕配置"}
+        />
+      </section>
+    );
+  }
+
+  const env = probeEnv ?? setup.environment;
+  const envOk = env.available;
+  const envSource = env.source ?? "";
+  const bundledEnv = envOk && envSource === "bundled";
+  const configuredEnv = envOk && envSource === "configured";
+  const runtimeMissing = !envOk && envSource !== "configured" && envSource !== "path";
+  const showAdvanced = advancedOpen ?? (envSource === "configured" || runtimeMissing);
+  const activeModel = setup.models.find(
+    (model) => model.download.status === "downloading" || model.download.status === "verifying",
+  );
+  const errorModel = setup.models.find((model) => model.download.status === "error");
+  const downloadSource = draft.downloadSource || setup.config.downloadSource || "auto";
+  const anyDownloading = Boolean(activeModel);
+  const activeModelLabel =
+    setup.models.find((model) => model.id === setup.config.modelId)?.label ?? setup.config.modelId;
+
+  const modelBadge = (
+    model: SubtitleModelStatus,
+  ): { label: string; variant: "neutral" | "purple" | "success" | "warning" | "error" } => {
+    const download = model.download;
+    if (download.status === "downloading") {
+      return { label: `下载中 ${Math.round(download.progress * 100)}%`, variant: "purple" };
+    }
+    if (download.status === "verifying") return { label: "校验中", variant: "purple" };
+    if (download.status === "error") return { label: "失败", variant: "error" };
+    if (model.installed) return { label: "已下载", variant: "success" };
+    return { label: "未下载", variant: "neutral" };
+  };
+
+  const banner = activeModel ? (
+    activeModel.download.status === "verifying" ? (
+      <Banner
+        description="校验通过后模型即可使用，请不要在此时删除模型目录。"
+        status="info"
+        title={`正在校验 ${activeModel.label}`}
+      />
+    ) : (
+      <Banner
+        description="下载完成后会自动校验 SHA-256；可随时取消，再次下载会从断点继续。"
+        status="info"
+        title={`正在下载 ${activeModel.label}`}
+      />
+    )
+  ) : errorModel ? (
+    <Banner
+      description={errorModel.download.error || "下载失败，请检查网络或切换下载源后重试。"}
+      status="error"
+      title="字幕模型下载失败"
+    />
+  ) : runtimeMissing ? (
+    <Banner
+      description="请重新解压完整的 Muse 安装包；如果仍然无法启动识别，可在下方「高级设置」手动指定已安装 faster-whisper 的 Python 解释器。"
+      status="error"
+      title="未找到字幕内置运行环境"
+    />
+  ) : !envOk ? (
+    <Banner
+      description={env.error || "当前指定的 Python 环境不可用；可在下方「高级设置」检查路径并点击「检测环境」。"}
+      status="warning"
+      title="字幕运行环境不可用"
+    />
+  ) : setup.modelReady ? (
+    <Banner
+      description={`${bundledEnv ? "内置运行环境" : "Python 环境"}与 ${activeModelLabel} 模型均已就绪，可以直接在影片详情页生成字幕。`}
+      status="success"
+      title="字幕环境已就绪"
+    />
+  ) : (
+    <Banner
+      description={`点击下方 ${activeModelLabel} 右侧的「下载」，约 ${formatSubtitleBytes(setup.models.find((model) => model.id === setup.config.modelId)?.sizeBytes ?? 0)}；下载并校验完成后即可生成字幕。`}
+      status="warning"
+      title="字幕模型尚未下载"
+    />
+  );
+
+  return (
+    <section className="max-w-[820px]">
+      <h2 className="m-0 text-[17px] font-semibold leading-6">字幕</h2>
+      <p className="mb-5 mt-1 max-w-[680px] text-[12px] leading-5 text-[var(--muted)]">
+        本地 faster-whisper 语音识别 + LLM 校对与简体中文翻译。安装包已内置运行环境；模型按需从
+        ModelScope 下载，不随安装包分发。
+      </p>
+
+      <div className="flex max-w-[760px] flex-col gap-3.5">
+        {banner}
+
+        <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
+          <h3 className="m-0 text-[13px] font-semibold">模型</h3>
+          <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">
+            下载到 Muse 数据目录（<code className="rounded bg-[var(--panel-2)] px-1 py-0.5 font-mono text-[10.5px]">subtitles/models/</code>），校验
+            SHA-256 后启用；可随时删除释放空间。
+          </p>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2.5">
+            <span className="text-[12px] font-medium">下载源</span>
+            <Selector
+              isDisabled={saving || busy !== null}
+              isLabelHidden
+              label="下载源"
+              onChange={(value) => updateDraft({ downloadSource: String(value) })}
+              options={[
+                { label: "自动（优先 ModelScope，大陆直连推荐）", value: "auto" },
+                { label: "ModelScope", value: "modelscope" },
+                { label: "HF-Mirror", value: "hf-mirror" },
+                { label: "Hugging Face", value: "huggingface" },
+              ]}
+              size="sm"
+              value={downloadSource}
+              width={380}
+            />
+          </div>
+
+          <div className="mt-3.5 flex flex-col gap-2">
+            {setup.models.map((model) => {
+              const selected = draft.modelId === model.id;
+              const badge = modelBadge(model);
+              const download = model.download;
+              const active = download.status === "downloading" || download.status === "verifying";
+              const rowBusy = busy === `download:${model.id}` || busy === `delete:${model.id}`;
+              return (
+                <div
+                  className={cn(
+                    "rounded-[10px] border p-3",
+                    selected
+                      ? "border-[var(--accent)] bg-[var(--accent-bg)]"
+                      : "border-[var(--border)] bg-[var(--panel-2)]",
+                  )}
+                  key={model.id}
+                >
+                  <div className="flex gap-2.5">
+                    <Button
+                      aria-label={`选择 ${model.label}`}
+                      aria-pressed={selected}
+                      className="h-auto min-w-0 flex-1 items-start justify-start gap-2.5 whitespace-normal rounded-md p-0 text-left hover:bg-transparent"
+                      onClick={() => updateDraft({ modelId: model.id })}
+                      variant="ghost"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border-[1.5px]",
+                          selected ? "border-[var(--accent)]" : "border-[#595964]",
+                        )}
+                      >
+                        {selected ? <span className="size-2 rounded-full bg-[var(--accent)]" /> : null}
+                      </span>
+                      <span className="flex min-w-0 flex-1 flex-col items-start">
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className="text-[13px] font-semibold text-[var(--text)]">{model.label}</span>
+                          {model.recommended ? <Badge label="推荐" variant="purple" /> : null}
+                          <span className="text-[11px] text-[var(--muted)]">
+                            {formatSubtitleBytes(model.sizeBytes)}
+                          </span>
+                          <Badge label={badge.label} variant={badge.variant} />
+                        </span>
+                        <span className="mt-0.5 block text-[11px] leading-[1.6] text-[var(--muted)]">
+                          {model.description}
+                        </span>
+                      </span>
+                    </Button>
+
+                    <div className="flex shrink-0 flex-col items-end gap-1.5">
+                      {active ? (
+                        <Button
+                          disabled={busy !== null}
+                          onClick={() =>
+                            void runModel(`download:${model.id}`, () =>
+                              cancelSubtitleModelDownload(model.id),
+                            )
+                          }
+                          size="sm"
+                        >
+                          {busy === `download:${model.id}` ? "取消中…" : "取消"}
+                        </Button>
+                      ) : model.installed ? (
+                        <Button
+                          disabled={busy !== null}
+                          onClick={() =>
+                            void runModel(`delete:${model.id}`, () =>
+                              deleteSubtitleModel(model.id),
+                            )
+                          }
+                          size="sm"
+                          variant="danger"
+                        >
+                          {busy === `delete:${model.id}` ? "删除中…" : "删除"}
+                        </Button>
+                      ) : (
+                        <Button
+                          disabled={busy !== null || rowBusy || anyDownloading}
+                          onClick={() =>
+                            void runModel(`download:${model.id}`, () =>
+                              startSubtitleModelDownload(model.id, downloadSource),
+                            )
+                          }
+                          size="sm"
+                          title={anyDownloading ? "请等待当前模型下载完成或取消后再下载其他模型" : undefined}
+                          variant="primary"
+                        >
+                          {busy === `download:${model.id}`
+                            ? "开始中…"
+                            : download.status === "error"
+                              ? "重试"
+                              : "下载"}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+
+                  {download.status === "downloading" ? (
+                    <div className="mt-2 pl-6">
+                      <ProgressBar
+                        isLabelHidden
+                        label="模型下载进度"
+                        value={subtitleDownloadPercent(download)}
+                        variant="accent"
+                      />
+                      <div className="mt-1.5 break-words text-[11px] leading-[1.6] text-[var(--muted)]">
+                        正在下载 {download.currentFile || "模型文件"} ·{" "}
+                        {Math.round(download.progress * 100)}% ·{" "}
+                        {formatSubtitleBytes(download.downloadedBytes)} /{" "}
+                        {formatSubtitleBytes(download.totalBytes)}
+                      </div>
+                    </div>
+                  ) : null}
+                  {download.status === "verifying" ? (
+                    <div className="mt-2 pl-6">
+                      <ProgressBar isLabelHidden label="模型校验进度" value={100} variant="accent" />
+                      <div className="mt-1.5 break-words text-[11px] leading-[1.6] text-[var(--muted)]">
+                        正在校验 SHA-256：{download.currentFile || "模型文件"}…请保持应用运行。
+                      </div>
+                    </div>
+                  ) : null}
+                  {download.status === "error" ? (
+                    <p className="mb-0 mt-1.5 break-words pl-6 text-[11px] leading-[1.6] text-[var(--danger)]">
+                      {download.error || "下载失败，请检查网络或切换下载源后重试。"}
+                    </p>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+
+          <p className="mb-0 mt-2.5 text-[11px] leading-[1.6] text-[var(--muted)]">
+            模型文件很大，下载过程中请保持应用运行。切换模型或删除当前模型不会删除已生成的字幕与识别缓存。
+            {draft.modelDir.trim() ? ` 当前已设置自定义模型目录，实际使用：${setup.resolvedModelDir}` : ""}
+          </p>
+        </section>
+
+        <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
+          <h3 className="m-0 text-[13px] font-semibold">运行环境与输出</h3>
+          <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">
+            识别在本机进行；语言模型校对与翻译使用「设置 → 片名翻译」中配置的 LLM。
+          </p>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Badge
+              label={
+                bundledEnv
+                  ? "内置运行环境可用"
+                  : configuredEnv
+                    ? "手动环境可用"
+                    : envOk
+                      ? "环境可用"
+                      : runtimeMissing
+                        ? "未找到内置运行环境"
+                        : "环境不可用"
+              }
+              variant={envOk ? "success" : "warning"}
+            />
+            <span className="break-all text-[11px] leading-[1.6] text-[var(--muted)]">
+              {bundledEnv
+                ? `faster-whisper ${env.version || "unknown"} · 随 Muse 安装包提供，无需单独安装 Python。`
+                : envOk
+                  ? `faster-whisper ${env.version || "unknown"} · ${env.pythonPath || "PATH"}`
+                  : runtimeMissing
+                    ? "可展开下方高级设置手动指定 Python。"
+                    : env.error || "请到下方「高级设置」检查 Python 解释器路径。"}
+            </span>
+          </div>
+
+          <div className="mt-3.5">
+            <label className="mb-1.5 block text-[12px] font-medium" htmlFor="subtitle-device">
+              推理设备
+            </label>
+            <Selector
+              isDisabled={saving || busy !== null}
+              isLabelHidden
+              label="推理设备"
+              onChange={(value) => updateDraft({ device: String(value) })}
+              options={[
+                { label: "自动（有 NVIDIA GPU 时尝试 GPU，否则 CPU）", value: "auto" },
+                { label: "NVIDIA GPU（需要额外加速组件）", value: "cuda" },
+                { label: "CPU", value: "cpu" },
+              ]}
+              value={draft.device || "auto"}
+              width={380}
+            />
+            <p className="mb-0 mt-1.5 text-[11px] leading-[1.6] text-[var(--muted)]">
+              内置运行环境默认使用 CPU 识别；检测到 NVIDIA 显卡时会优先尝试 GPU，失败自动回退 CPU。Large
+              模型在 CPU 上较慢，可改选 Medium 或 Small。
+            </p>
+          </div>
+
+          <div className="mt-4 border-t border-[var(--border)] pt-3.5">
+            <CheckboxInput
+              description="识别后由 LLM 翻译为简体中文；关闭时只生成本地日语字幕，不调用 LLM。"
+              label="生成简体中文翻译"
+              onChange={(checked) => updateDraft({ translateZh: checked })}
+              value={draft.translateZh}
+            />
+            <div className="mt-2.5">
+              <CheckboxInput
+                description="在源视频旁生成 .ja.srt / .zh.srt，供外部播放器自动加载；删除字幕时会一并清理。"
+                label="把字幕写入影片同目录"
+                onChange={(checked) => updateDraft({ writeSidecar: checked })}
+                value={draft.writeSidecar}
+              />
+            </div>
+          </div>
+
+          <Disclosure
+            className="mt-4 rounded-[10px] bg-[var(--panel-2)]"
+            label="高级设置"
+            onOpenChange={setAdvancedOpen}
+            open={showAdvanced}
+            summary={runtimeMissing ? "需要手动配置" : "通常无需修改"}
+          >
+            <div>
+              <label className="mb-1.5 block text-[12px] font-medium" htmlFor="subtitle-python">
+                Python 解释器（可选覆盖）
+              </label>
+              <Input
+                id="subtitle-python"
+                className="w-full"
+                value={draft.pythonPath}
+                onChange={(e) => updateDraft({ pythonPath: e.target.value })}
+                placeholder="留空则自动使用内置运行环境"
+                spellCheck={false}
+              />
+              <p className="mb-0 mt-1.5 text-[11px] leading-[1.6] text-[var(--muted)]">
+                默认使用安装包内置的 Python
+                运行环境，无需填写。仅在需要自定义环境或内置运行环境损坏时填写，并点击「检测环境」。
+              </p>
+            </div>
+
+            <div className="mt-3.5">
+              <label className="mb-1.5 block text-[12px] font-medium" htmlFor="subtitle-model-dir">
+                自定义模型目录（可选）
+              </label>
+              <Input
+                id="subtitle-model-dir"
+                className="w-full"
+                value={draft.modelDir}
+                onChange={(e) => updateDraft({ modelDir: e.target.value })}
+                placeholder="留空则使用上方下载的模型目录"
+                spellCheck={false}
+              />
+              <p className="mb-0 mt-1.5 text-[11px] leading-[1.6] text-[var(--muted)]">
+                填写已存在的 faster-whisper CTranslate2
+                模型目录时会覆盖上面的模型选择，适合离线拷贝模型。
+              </p>
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-2.5">
+              <Button
+                disabled={probing || saving || busy !== null}
+                onClick={() => void probe()}
+                size="sm"
+              >
+                {probing ? "检测中…" : "检测环境"}
+              </Button>
+              <Button
+                disabled={saving || busy !== null || !draft.pythonPath.trim()}
+                onClick={() => updateDraft({ pythonPath: "" })}
+                size="sm"
+              >
+                恢复使用内置运行环境
+              </Button>
+            </div>
+          </Disclosure>
+
+          <div className="mt-4 flex flex-wrap gap-2.5">
+            <Button disabled={saving || probing || busy !== null} onClick={() => void save()} variant="primary">
+              {saving ? "保存中…" : "保存设置"}
+            </Button>
+          </div>
+          {notice ? <p className="mb-0 mt-2.5 text-[12px] text-[var(--success)]">{notice}</p> : null}
+          {error ? <p className="mb-0 mt-2.5 break-words text-[12px] text-[var(--danger)]">{error}</p> : null}
+        </section>
+      </div>
     </section>
   );
 }

@@ -49,6 +49,26 @@ def setup_cuda_dll_dirs():
             os.environ["PATH"] = bindir + os.pathsep + os.environ.get("PATH", "")
 
 
+
+def resolve_compute_type(device, requested):
+    if requested and requested != "auto":
+        return requested
+    return "int8_float16" if device == "cuda" else "int8"
+
+
+def resolve_device_and_compute_type(requested_device, requested_compute_type):
+    device = (requested_device or "auto").strip().lower()
+    if device == "auto":
+        device = "cpu"
+        try:
+            import ctranslate2
+
+            if ctranslate2.get_cuda_device_count() > 0:
+                device = "cuda"
+        except Exception:
+            device = "cpu"
+    return device, resolve_compute_type(device, requested_compute_type)
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
@@ -57,8 +77,8 @@ def main():
     parser.add_argument("--model", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--language", default="ja")
-    parser.add_argument("--device", default="cuda")
-    parser.add_argument("--compute-type", default="int8_float16")
+    parser.add_argument("--device", default="auto")
+    parser.add_argument("--compute-type", default="auto")
     parser.add_argument("--beam-size", type=int, default=5)
     parser.add_argument("--prompt", default="")
     args = parser.parse_args()
@@ -66,8 +86,17 @@ def main():
     setup_cuda_dll_dirs()
     from faster_whisper import WhisperModel
 
+    device, compute_type = resolve_device_and_compute_type(args.device, args.compute_type)
     emit({"type": "stage", "stage": "loading_model"})
-    model = WhisperModel(args.model, device=args.device, compute_type=args.compute_type)
+    try:
+        model = WhisperModel(args.model, device=device, compute_type=compute_type)
+    except Exception:
+        if args.device != "auto" or device == "cpu":
+            raise
+        # "Auto" promises a CPU fallback: a machine may advertise a CUDA device
+        # while missing the NVIDIA runtime DLLs or a compatible driver.
+        device, compute_type = "cpu", resolve_compute_type("cpu", args.compute_type)
+        model = WhisperModel(args.model, device=device, compute_type=compute_type)
 
     # condition_on_previous_text=False is deliberate: it stops Whisper from
     # looping a hallucinated phrase across music / moaning stretches.

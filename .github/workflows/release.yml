@@ -111,6 +111,12 @@ jobs:
           # Bump the suffix to pull a newer BtbN build.
           key: ffmpeg-win64-shared-v1
 
+      - name: Cache subtitle runtime
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.cache/subtitle-runtime-win64
+          key: subtitle-runtime-win64-${{ hashFiles('packaging/subtitle-runtime-requirements.txt') }}
+
       - name: Package
         run: scripts/package-windows.sh
 

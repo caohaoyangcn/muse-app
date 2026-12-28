@@ -36,8 +36,42 @@ type SubtitlePipelineState struct {
 	CurrentProgress float64 `json:"currentProgress,omitempty"`
 }
 
+// SubtitleSetupState is everything the settings page and detail-panel gate
+// need to render the lazy model download flow: the saved config, the resolved
+// active model directory, the catalog/download snapshot and Python environment.
+type SubtitleSetupState struct {
+	Config           subtitle.Config            `json:"config"`
+	ResolvedModelDir string                     `json:"resolvedModelDir"`
+	Models           []subtitle.ModelStatus     `json:"models"`
+	Environment      subtitle.EnvironmentStatus `json:"environment"`
+	ModelReady       bool                       `json:"modelReady"`
+	ModelProblem     string                     `json:"modelProblem,omitempty"`
+	Ready            bool                       `json:"ready"`
+}
+
 // SetSubtitleService wires the subtitle pipeline into the façade.
 func (l *Library) SetSubtitleService(svc *subtitle.Service) { l.subtitles = svc }
+
+// SetSubtitleConfigSettings wires the persisted model/environment config. The
+// same loader feeds the service so editing settings takes effect immediately.
+func (l *Library) SetSubtitleConfigSettings(load func() (subtitle.Config, error), save func(subtitle.Config) error) {
+	l.subtitleConfigLoad = load
+	l.subtitleConfigSave = save
+	if l.subtitles != nil && load != nil {
+		l.subtitles.SetConfigLoader(load)
+	}
+}
+
+func (l *Library) subtitleConfig() (subtitle.Config, error) {
+	if l.subtitleConfigLoad == nil {
+		return subtitle.DefaultConfig(), nil
+	}
+	cfg, err := l.subtitleConfigLoad()
+	if err != nil {
+		return subtitle.DefaultConfig(), err
+	}
+	return cfg.Normalize(), nil
+}
 
 // SetSubtitlePauseSettings wires the persisted global pause switch.
 func (l *Library) SetSubtitlePauseSettings(load func() (bool, error), save func(bool) error) {
@@ -113,6 +147,12 @@ func (l *Library) EnqueueVideoSubtitle(videoID int64, force bool) (*VideoSubtitl
 	svc, manager, err := l.requireSubtitle()
 	if err != nil {
 		return nil, err
+	}
+	if problem := svc.ModelProblem(svc.Config()); problem != "" {
+		return nil, errors.New(problem + "。请先到 设置 → 字幕 下载模型")
+	}
+	if status := svc.ProbeEnvironment(false); !status.Available {
+		return nil, errors.New("faster-whisper 环境尚未就绪，请先到 设置 → 字幕 完成环境配置")
 	}
 	if l.videos == nil {
 		return nil, errors.New("视频服务未初始化")
@@ -328,4 +368,90 @@ func (l *Library) subtitleSourceLookup(videoID int64) (*subtitle.VideoSource, er
 // built before the Library is fully assembled).
 func (l *Library) SubtitleSourceLookup() func(int64) (*subtitle.VideoSource, error) {
 	return l.subtitleSourceLookup
+}
+
+// SubtitleSetup returns the settings snapshot for the lazy model download flow.
+func (l *Library) SubtitleSetup() (*SubtitleSetupState, error) {
+	if l.subtitles == nil {
+		return nil, errors.New("字幕服务未初始化")
+	}
+	cfg, err := l.subtitleConfig()
+	if err != nil {
+		return nil, err
+	}
+	svc := l.subtitles
+	problem := svc.ModelProblem(cfg)
+	env := svc.ProbeEnvironment(false)
+	state := &SubtitleSetupState{
+		Config:           cfg,
+		ResolvedModelDir: svc.ResolvedModelDir(cfg),
+		Models:           svc.Models().Snapshot(),
+		Environment:      env,
+		ModelReady:       problem == "",
+		ModelProblem:     problem,
+		Ready:            problem == "" && env.Available,
+	}
+	return state, nil
+}
+
+// SetSubtitleConfig validates and persists the subtitle model/environment
+// configuration edited on 设置 → 字幕.
+func (l *Library) SetSubtitleConfig(cfg subtitle.Config) error {
+	if err := subtitle.ValidateConfig(cfg); err != nil {
+		return err
+	}
+	if l.subtitleConfigSave == nil {
+		return errors.New("字幕设置存储未初始化")
+	}
+	if err := l.subtitleConfigSave(cfg.Normalize()); err != nil {
+		return err
+	}
+	if l.subtitles != nil && l.subtitleConfigLoad != nil {
+		l.subtitles.SetConfigLoader(l.subtitleConfigLoad)
+	}
+	return nil
+}
+
+// ProbeSubtitleEnvironment re-checks the configured Python interpreter.
+func (l *Library) ProbeSubtitleEnvironment(force bool) (subtitle.EnvironmentStatus, error) {
+	if l.subtitles == nil {
+		return subtitle.EnvironmentStatus{}, errors.New("字幕服务未初始化")
+	}
+	return l.subtitles.ProbeEnvironment(force), nil
+}
+
+// StartSubtitleModelDownload starts or resumes downloading one catalog model.
+// An empty source uses the persisted download-source preference.
+func (l *Library) StartSubtitleModelDownload(modelID, source string) (subtitle.DownloadState, error) {
+	if l.subtitles == nil {
+		return subtitle.DownloadState{}, errors.New("字幕服务未初始化")
+	}
+	if strings.TrimSpace(source) == "" {
+		cfg, err := l.subtitleConfig()
+		if err != nil {
+			return subtitle.DownloadState{}, err
+		}
+		source = cfg.DownloadSource
+	}
+	if subtitle.NormalizeDownloadSource(source) == "" {
+		return subtitle.DownloadState{}, errors.New("不支持的下载源")
+	}
+	return l.subtitles.Models().Start(modelID, source)
+}
+
+// CancelSubtitleModelDownload cancels an active model download, keeping any
+// partial files for a later resume.
+func (l *Library) CancelSubtitleModelDownload(modelID string) (subtitle.DownloadState, error) {
+	if l.subtitles == nil {
+		return subtitle.DownloadState{}, errors.New("字幕服务未初始化")
+	}
+	return l.subtitles.Models().Cancel(modelID)
+}
+
+// DeleteSubtitleModel removes downloaded model files from the Muse data dir.
+func (l *Library) DeleteSubtitleModel(modelID string) error {
+	if l.subtitles == nil {
+		return errors.New("字幕服务未初始化")
+	}
+	return l.subtitles.Models().Delete(modelID)
 }

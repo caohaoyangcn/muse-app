@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>字幕内置运行环境 · 设置页 · 交互稿</title>
+<link rel="icon" href="data:," />
+<style>
+  @font-face {
+    font-family: "Sarasa UI SC";
+    src: url("../../../../frontend/src/assets/fonts/SarasaUiSC-Regular.woff2") format("woff2");
+    font-weight: 400;
+    font-display: block;
+  }
+  :root {
+    --bg:#17171b; --panel:#1d1d23; --panel-2:#232329; --card:#26262d; --border:#32323a;
+    --text:#e9e9ec; --muted:#9b9ba5; --faint:#75757f; --accent:#7c5cff; --accent-hover:#8f74ff;
+    --accent-text:#b3a2ff; --accent-bg:#2a2642; --danger:#e5534b; --danger-bg:#3a2527;
+    --success:#7ad9a2; --warning:#e0b64f; --warning-bg:#353020; --radius:10px;
+    --review-bg:#0f0f13; --review-border:#292932;
+    --font:"Sarasa UI SC","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; min-height:100%; background:var(--review-bg); color:var(--text); font-family:var(--font); font-size:13px; line-height:1.5; -webkit-font-smoothing:antialiased; }
+  button, select, input { font:inherit; color:inherit; }
+  .review { position:sticky; top:0; z-index:20; display:flex; flex-wrap:wrap; gap:14px; align-items:center; padding:10px 16px; background:#141419; border-bottom:1px solid var(--review-border); font-size:12px; }
+  .review strong { font-weight:600; }
+  .review label { display:flex; align-items:center; gap:6px; color:var(--muted); }
+  .review select { background:var(--panel-2); border:1px solid var(--border); border-radius:8px; padding:4px 8px; }
+  .review .hint { color:var(--faint); margin-left:auto; }
+  .stage { display:flex; justify-content:center; padding:20px; }
+  .frame { width:1440px; max-width:100%; height:900px; overflow:hidden; background:var(--bg); border:1px solid var(--review-border); border-radius:12px; display:flex; flex-direction:column; }
+  .frame.narrow { width:390px; height:844px; }
+  .app-head { display:flex; align-items:center; gap:12px; padding:12px 20px; border-bottom:1px solid var(--border); background:var(--panel); }
+  .app-head h1 { margin:0; font-size:17px; font-weight:600; }
+  .app-head .back { margin-left:auto; border:1px solid var(--border); background:var(--panel-2); border-radius:8px; padding:6px 12px; color:var(--text); }
+  .body { min-height:0; flex:1; display:flex; }
+  .frame.narrow .body { flex-direction:column; }
+  .nav { width:200px; flex:none; padding:10px; border-right:1px solid var(--border); background:var(--panel); display:flex; flex-direction:column; gap:2px; }
+  .frame.narrow .nav { width:auto; flex-direction:row; overflow-x:auto; border-right:0; border-bottom:1px solid var(--border); padding:8px; }
+  .nav button { display:flex; align-items:center; gap:8px; height:32px; padding:0 8px; border:0; border-radius:6px; background:transparent; color:var(--muted); text-align:left; white-space:nowrap; cursor:pointer; }
+  .nav button.active { background:var(--accent-bg); color:var(--text); font-weight:500; }
+  .main { min-width:0; flex:1; overflow-y:auto; padding:24px 28px 40px; }
+  .frame.narrow .main { padding:16px; }
+  h2 { margin:0; font-size:17px; font-weight:600; line-height:1.4; }
+  .lead { margin:4px 0 18px; max-width:680px; color:var(--muted); font-size:12px; line-height:1.7; }
+  .stack { display:flex; flex-direction:column; gap:14px; max-width:760px; }
+  .card { border:1px solid var(--border); border-radius:var(--radius); background:var(--panel); padding:18px; }
+  .card h3 { margin:0 0 4px; font-size:13px; font-weight:600; }
+  .card .desc { margin:0; color:var(--muted); font-size:12px; line-height:1.6; }
+  .banner { display:flex; gap:10px; padding:10px 12px; border:1px solid var(--border); border-radius:var(--radius); background:var(--panel); font-size:12px; line-height:1.6; }
+  .banner .dot { width:8px; height:8px; margin-top:5px; border-radius:50%; flex:none; background:var(--muted); }
+  .banner.ok { border-color:#2c4437; background:#1b2620; } .banner.ok .dot { background:var(--success); }
+  .banner.warn { border-color:#4a4026; background:var(--warning-bg); } .banner.warn .dot { background:var(--warning); }
+  .banner.err { border-color:#54302f; background:var(--danger-bg); } .banner.err .dot { background:var(--danger); }
+  .banner strong { display:block; font-weight:600; margin-bottom:1px; }
+  .banner .detail { color:var(--muted); overflow-wrap:anywhere; }
+  .field { display:flex; flex-direction:column; gap:6px; margin-top:14px; }
+  .field label, .field .label { font-weight:500; font-size:12px; }
+  .input, select.input { width:100%; height:34px; padding:0 10px; border:1px solid var(--border); border-radius:10px; background:var(--panel-2); color:var(--text); outline:none; }
+  .input:focus { border-color:var(--accent); }
+  .help { color:var(--muted); font-size:11px; line-height:1.6; }
+  .row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .grow { flex:1; min-width:0; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:32px; padding:0 12px; border:1px solid var(--border); border-radius:10px; background:var(--panel-2); color:var(--text); font-size:12px; cursor:pointer; white-space:nowrap; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .btn.primary:hover { background:var(--accent-hover); }
+  .btn.danger { color:var(--danger); }
+  .btn.sm { min-height:28px; padding:0 10px; }
+  .btn[disabled] { opacity:.45; cursor:default; }
+  .badge { display:inline-flex; align-items:center; height:22px; padding:0 9px; border-radius:999px; font-size:11px; white-space:nowrap; }
+  .badge.neutral { background:rgba(155,155,165,.14); color:var(--muted); }
+  .badge.accent { background:var(--accent-bg); color:var(--accent-text); }
+  .badge.ok { background:rgba(122,217,162,.12); color:var(--success); }
+  .badge.warn { background:rgba(224,182,79,.13); color:var(--warning); }
+  .badge.err { background:rgba(229,83,75,.13); color:var(--danger); }
+  .models { display:flex; flex-direction:column; gap:8px; margin-top:14px; }
+  .model { display:flex; gap:10px; padding:12px; border:1px solid var(--border); border-radius:10px; background:var(--panel-2); }
+  .model.selected { border-color:var(--accent); background:var(--accent-bg); }
+  .radio { width:16px; height:16px; margin-top:2px; border-radius:50%; border:1px solid #555563; flex:none; background:transparent; cursor:pointer; }
+  .model.selected .radio { border:5px solid var(--accent); background:#fff; }
+  .model-main { flex:1; min-width:0; }
+  .model-title { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .model-title strong { font-size:13px; font-weight:600; }
+  .model-title .size { color:var(--muted); font-size:11px; }
+  .model-desc { margin:2px 0 0; color:var(--muted); font-size:11px; line-height:1.6; }
+  .model-side { display:flex; flex-direction:column; align-items:flex-end; gap:6px; flex:none; }
+  .progress { height:6px; border-radius:999px; background:#30303a; overflow:hidden; margin-top:9px; }
+  .progress > i { display:block; height:100%; border-radius:999px; background:var(--accent); }
+  .progress-meta { margin-top:5px; color:var(--muted); font-size:11px; overflow-wrap:anywhere; }
+  .divider { height:1px; background:var(--border); margin:16px 0 2px; }
+  .check { display:flex; gap:9px; margin-top:12px; }
+  .check .box { width:16px; height:16px; margin-top:2px; border:1px solid #555563; border-radius:4px; background:var(--panel-2); flex:none; display:inline-flex; align-items:center; justify-content:center; font-size:11px; color:#fff; }
+  .check.on .box { background:var(--accent); border-color:var(--accent); }
+  .check strong { display:block; font-weight:500; font-size:12px; }
+  .check span { color:var(--muted); font-size:11px; line-height:1.6; }
+  .notice { margin:10px 0 0; font-size:12px; color:var(--success); }
+  .error { margin:10px 0 0; font-size:12px; color:var(--danger); overflow-wrap:anywhere; }
+  .loading-block { display:flex; align-items:center; justify-content:center; gap:10px; min-height:320px; color:var(--muted); }
+  .spinner { width:16px; height:16px; border:2px solid #393944; border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .advanced { margin-top:14px; border-top:1px solid var(--border); padding-top:12px; }
+  .advanced-toggle { display:flex; align-items:center; gap:8px; width:100%; border:0; background:transparent; padding:0; cursor:pointer; color:var(--text); text-align:left; }
+  .advanced-toggle .chev { color:var(--muted); font-size:11px; transition:transform .15s ease; }
+  .advanced.open .advanced-toggle .chev { transform:rotate(90deg); }
+  .advanced-body { display:none; }
+  .advanced.open .advanced-body { display:block; }
+  .advanced-pill { font-size:11px; color:var(--faint); }
+  .hidden { display:none !important; }
+  @media (max-width: 900px) { .frame { height:auto; max-height:none; } .body { min-height:520px; } }
+</style>
+</head>
+<body>
+<div class="review">
+  <strong>字幕内置运行环境 · 交互稿</strong>
+  <label>状态
+    <select id="state">
+      <option value="ready">默认（内置环境已就绪，模型已下载）</option>
+      <option value="modelMissing">内置环境已就绪，模型未下载</option>
+      <option value="downloading">模型下载中 42%</option>
+      <option value="error">模型下载失败</option>
+      <option value="runtimeMissing">未找到内置运行环境（高级设置展开）</option>
+      <option value="configured">手动指定 Python（高级设置已配置）</option>
+      <option value="loading">加载中</option>
+    </select>
+  </label>
+  <label>视口
+    <select id="viewport">
+      <option value="wide">桌面 1440×900</option>
+      <option value="narrow">窄屏 390×844</option>
+    </select>
+  </label>
+  <span class="hint">数据由 <code>GET /api/subtitles/setup</code> 驱动；<code>environment.source</code> 为 <code>bundled</code> 时自动使用安装包内置运行环境，手动路径收进「高级设置」。</span>
+</div>
+
+<div class="stage">
+  <div class="frame" id="frame">
+    <div class="app-head">
+      <h1>设置</h1>
+      <button class="back">← 返回</button>
+    </div>
+    <div class="body">
+      <nav class="nav" aria-label="设置分类">
+        <button>新手引导</button>
+        <button>界面</button>
+        <button>局域网访问</button>
+        <button>目录监控</button>
+        <button>回收站</button>
+        <button>网盘（可选）</button>
+        <button>网络代理</button>
+        <button>JavBus</button>
+        <button>FC2CMADB</button>
+        <button>片名翻译</button>
+        <button class="active">字幕</button>
+        <button>JavDB 与评论</button>
+      </nav>
+      <main class="main" id="main"></main>
+    </div>
+  </div>
+</div>
+
+<script>
+const frame = document.getElementById("frame");
+const stateEl = document.getElementById("state");
+const viewportEl = document.getElementById("viewport");
+const main = document.getElementById("main");
+
+const MODELS = [
+  { id: "large-v3-turbo", name: "Large v3 Turbo", size: "1.6 GB", desc: "速度与识别质量平衡，推荐大多数机器使用。", recommended: true },
+  { id: "large-v3", name: "Large v3", size: "3.1 GB", desc: "识别质量最高，占用更多内存与时间。", recommended: false },
+  { id: "medium", name: "Medium", size: "1.5 GB", desc: "低内存或纯 CPU 可用，速度较慢。", recommended: false },
+  { id: "small", name: "Small", size: "0.5 GB", desc: "低配 CPU 兜底，速度最快但质量较低。", recommended: false },
+];
+
+const mock = {
+  openAdvanced: false,
+  source: "auto",
+  device: "auto",
+  pythonPath: "",
+  customModelDir: "",
+  translateZh: true,
+  llmEnabled: true,
+  sidecar: true,
+  notice: "",
+};
+
+function sizeText(bytes) {
+  if (bytes >= 1e9) return (bytes / 1e9).toFixed(1) + " GB";
+  return Math.round(bytes / 1e6) + " MB";
+}
+function badge(kind, text) { return `<span class="badge ${kind}">${text}</span>`; }
+
+function markup(state) {
+  if (state === "loading") {
+    return `<h2>字幕</h2><div class="loading-block"><span class="spinner"></span>正在读取字幕配置与模型状态…</div>`;
+  }
+  const runtimeMissing = state === "runtimeMissing";
+  const configured = state === "configured";
+  const modelMissing = state === "modelMissing" || runtimeMissing;
+  const downloading = state === "downloading";
+  const error = state === "error";
+  const advancedOpen = mock.openAdvanced || runtimeMissing || configured;
+
+  const modelState = {};
+  for (const m of MODELS) {
+    modelState[m.id] = { status: "idle", progress: 0, downloaded: 0, total: m.id === "large-v3-turbo" ? 1621665983 : m.id === "large-v3" ? 3090835702 : m.id === "medium" ? 1530571735 : 486212372, file: "model.bin", error: "" };
+  }
+  modelState["large-v3-turbo"] = { status: "ready", progress: 1, downloaded: 1621665983, total: 1621665983, file: "model.bin", error: "" };
+  if (modelMissing) modelState["large-v3-turbo"].status = "idle";
+  if (downloading) modelState["large-v3-turbo"] = { status: "downloading", progress: 0.42, downloaded: 681099712, total: 1621665983, file: "model.bin", error: "" };
+  if (error) modelState["large-v3-turbo"] = { status: "error", progress: 0.42, downloaded: 681099712, total: 1621665983, file: "model.bin", error: "model.bin 下载中断：connection reset by peer。请检查网络或切换下载源后重试。" };
+
+  let banner = "";
+  if (downloading) {
+    banner = `<div class="banner"><span class="dot" style="background:var(--accent)"></span><div><strong>正在下载 Large v3 Turbo</strong><span class="detail">下载完成后会自动校验 SHA-256；可随时取消，再次下载会从断点继续。</span></div></div>`;
+  } else if (error) {
+    banner = `<div class="banner err"><span class="dot"></span><div><strong>字幕模型下载失败</strong><span class="detail">model.bin 下载中断：connection reset by peer。请检查网络或切换下载源后重试。</span></div></div>`;
+  } else if (runtimeMissing) {
+    banner = `<div class="banner err"><span class="dot"></span><div><strong>未找到字幕内置运行环境</strong><span class="detail">请重新解压完整的 Muse 安装包；如果仍然无法启动识别，可在下方「高级设置」手动指定已安装 faster-whisper 的 Python 解释器。</span></div></div>`;
+  } else if (modelMissing) {
+    banner = `<div class="banner warn"><span class="dot"></span><div><strong>字幕模型尚未下载</strong><span class="detail">点击下方 Large v3 Turbo 右侧的「下载」，约 1.6 GB；下载并校验完成后即可生成字幕。</span></div></div>`;
+  } else {
+    banner = `<div class="banner ok"><span class="dot"></span><div><strong>字幕环境已就绪</strong><span class="detail">内置运行环境与 Large v3 Turbo 模型均已就绪，可以直接在影片详情页生成字幕。</span></div></div>`;
+  }
+
+  function modelBadge(m) {
+    const st = modelState[m.id];
+    if (st.status === "ready") return badge("ok", "已下载");
+    if (st.status === "downloading") return badge("accent", `下载中 ${Math.round(st.progress * 100)}%`);
+    if (st.status === "error") return badge("err", "失败");
+    return badge("neutral", "未下载");
+  }
+  function modelAction(m) {
+    const st = modelState[m.id];
+    if (st.status === "downloading") return `<button class="btn sm">取消</button>`;
+    if (st.status === "ready") return `<button class="btn sm danger">删除</button>`;
+    return `<button class="btn sm primary">${st.status === "error" ? "重试" : "下载"}</button>`;
+  }
+  function modelBody(m) {
+    const st = modelState[m.id];
+    if (st.status === "downloading") {
+      return `<div class="progress"><i style="width:${Math.round(st.progress * 100)}%"></i></div>
+        <div class="progress-meta">正在下载 ${st.file} · ${Math.round(st.progress * 100)}% · ${sizeText(st.downloaded)} / ${sizeText(st.total)}</div>`;
+    }
+    if (st.status === "error") return `<div class="error" style="margin-top:6px">${st.error}</div>`;
+    return "";
+  }
+
+  const modelsHtml = MODELS.map((m) => `<div class="model ${m.id === "large-v3-turbo" ? "selected" : ""}">
+    <button class="radio" aria-label="选择 ${m.name}"></button>
+    <div class="model-main">
+      <div class="model-title"><strong>${m.name}</strong>${m.recommended ? badge("accent", "推荐") : ""}<span class="size">${m.size}</span>${modelBadge(m)}</div>
+      <p class="model-desc">${m.desc}</p>
+      ${modelBody(m)}
+    </div>
+    <div class="model-side">${modelAction(m)}</div>
+  </div>`).join("");
+
+  const envLine = runtimeMissing
+    ? `<div class="row" style="gap:8px">${badge("warn", "未找到内置运行环境")}<span class="help">可展开下方高级设置手动指定 Python。</span></div>`
+    : configured
+      ? `<div class="row" style="gap:8px">${badge("ok", "手动环境可用")}<span class="help">faster-whisper 1.2.1 · D:\\AI\\faster-whisper\\venv\\Scripts\\python.exe</span></div>`
+      : `<div class="row" style="gap:8px">${badge("ok", "内置运行环境可用")}<span class="help">faster-whisper 1.2.1 · 随 Muse 安装包提供，无需单独安装 Python。</span></div>`;
+
+  return `<h2>字幕</h2>
+    <p class="lead">本地 faster-whisper 语音识别 + LLM 校对与简体中文翻译。安装包已内置运行环境；模型按需从 ModelScope 下载，不随安装包分发。</p>
+    <div class="stack">
+      ${banner}
+      <section class="card">
+        <h3>模型</h3>
+        <p class="desc">下载到 Muse 数据目录（<code>subtitles/models/</code>），校验 SHA-256 后启用；可随时删除释放空间。</p>
+        <div class="row" style="margin-top:12px">
+          <span class="label" style="font-weight:500;font-size:12px">下载源</span>
+          <select class="input" id="source" style="max-width:380px">
+            <option value="auto">自动（优先 ModelScope，大陆直连推荐）</option>
+            <option value="modelscope">ModelScope</option>
+            <option value="hf-mirror">HF-Mirror</option>
+            <option value="huggingface">Hugging Face</option>
+          </select>
+        </div>
+        <div class="models">${modelsHtml}</div>
+        <p class="help" style="margin:10px 0 0">模型文件很大，下载过程中请保持应用运行。切换模型或删除当前模型不会删除已生成的字幕与识别缓存。</p>
+      </section>
+
+      <section class="card">
+        <h3>运行环境与输出</h3>
+        <p class="desc">识别在本机进行；语言模型校对与翻译复用「片名翻译」的 OpenAI 兼容配置。</p>
+        <div class="row" style="margin-top:12px;gap:10px"><div class="grow">${envLine}</div></div>
+
+        <div class="field">
+          <label for="device">推理设备</label>
+          <select class="input" id="device">
+            <option value="auto">自动（有 NVIDIA GPU 时尝试 GPU，否则 CPU）</option>
+            <option value="cuda">NVIDIA GPU（需要额外加速组件）</option>
+            <option value="cpu">CPU</option>
+          </select>
+          <span class="help">内置运行环境默认使用 CPU 识别；检测到 NVIDIA 显卡时会优先尝试 GPU，失败自动回退 CPU。Large 模型在 CPU 上较慢，可改选 Medium 或 Small。</span>
+        </div>
+
+        <div class="divider"></div>
+        <div class="check on"><span class="box">✓</span><div><strong>生成简体中文翻译</strong><span>识别后由 LLM 翻译为简体中文；关闭时只生成本地日语字幕，不调用 LLM。</span></div></div>
+        <div class="check on"><span class="box">✓</span><div><strong>使用 LLM 校对与翻译</strong><span>复用「片名翻译」的 OpenAI 兼容配置；未配置时只输出原始日语字幕。</span></div></div>
+        <div class="check on"><span class="box">✓</span><div><strong>把字幕写入影片同目录</strong><span>在源视频旁生成 .ja.srt / .zh.srt，供外部播放器自动加载；删除字幕时会一并清理。</span></div></div>
+
+        <div class="advanced ${advancedOpen ? "open" : ""}" id="advanced">
+          <button class="advanced-toggle" data-action="toggle-advanced">
+            <span class="chev">▸</span>
+            <span style="font-size:12px;font-weight:500">高级设置</span>
+            <span class="advanced-pill">${runtimeMissing ? "需要手动配置" : "通常无需修改"}</span>
+          </button>
+          <div class="advanced-body">
+            <div class="field">
+              <label for="python">Python 解释器（可选覆盖）</label>
+              <input class="input" id="python" value="${runtimeMissing ? "D:\\AI\\faster-whisper\\venv\\Scripts\\python.exe" : configured ? "D:\\AI\\faster-whisper\\venv\\Scripts\\python.exe" : ""}" placeholder="留空则自动使用内置运行环境" spellcheck="false" />
+              <span class="help">默认使用安装包内置的 Python 运行环境，无需填写。仅在需要自定义环境或内置运行环境损坏时填写，并点击「检测环境」。</span>
+            </div>
+            <div class="field">
+              <label for="custom">自定义模型目录（可选）</label>
+              <input class="input" id="custom" value="${mock.customModelDir}" placeholder="留空则使用上方下载的模型目录" spellcheck="false" />
+              <span class="help">填写已存在的 faster-whisper CTranslate2 模型目录时会覆盖上面的模型选择，适合离线拷贝模型。</span>
+            </div>
+            <div class="row" style="margin-top:12px">
+              <button class="btn sm">检测环境</button>
+              <button class="btn sm">恢复使用内置运行环境</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:16px"><button class="btn primary" data-action="save">保存设置</button></div>
+        ${mock.notice ? `<p class="notice">${mock.notice}</p>` : ""}
+      </section>
+    </div>`;
+}
+
+function render() {
+  frame.classList.toggle("narrow", viewportEl.value === "narrow");
+  main.innerHTML = markup(stateEl.value);
+}
+
+document.addEventListener("click", (e) => {
+  const target = e.target.closest("[data-action]");
+  if (!target) return;
+  if (target.dataset.action === "toggle-advanced") {
+    mock.openAdvanced = !mock.openAdvanced;
+    render();
+  } else if (target.dataset.action === "save") {
+    mock.notice = "设置已保存 ✓";
+    render();
+  }
+});
+stateEl.addEventListener("change", () => { mock.openAdvanced = false; render(); });
+viewportEl.addEventListener("change", render);
+render();
+</script>
+</body>
+</html>

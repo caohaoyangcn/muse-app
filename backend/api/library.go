@@ -68,6 +68,10 @@ type Library struct {
 	// switch (keeps the GPU free during gaming). nil keeps the pipeline running.
 	subtitlePausedLoad func() (bool, error)
 	subtitlePausedSave func(bool) error
+	// subtitleConfigLoad / Save read and persist the model/environment settings
+	// edited on 设置 → 字幕.
+	subtitleConfigLoad func() (subtitle.Config, error)
+	subtitleConfigSave func(subtitle.Config) error
 	log                *slog.Logger
 	// trashRetention reads the configured retention in days. nil falls back to
 	// DefaultTrashRetentionDays.

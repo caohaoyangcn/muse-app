@@ -39,6 +39,13 @@ export const httpClient: MuseClient = {
   deleteVideoSubtitle: (videoId) => http.deleteVideoSubtitle(videoId),
   subtitlePipelineState: () => http.subtitlePipelineState(),
   setSubtitlePipelinePaused: (paused) => http.setSubtitlePipelinePaused(paused),
+  subtitleSetup: () => http.subtitleSetup(),
+  setSubtitleConfig: (config) => http.setSubtitleConfig(config),
+  probeSubtitleEnvironment: (force) => http.probeSubtitleEnvironment(force ?? true),
+  startSubtitleModelDownload: (modelId, source) =>
+    http.startSubtitleModelDownload(modelId, source ?? ""),
+  cancelSubtitleModelDownload: (modelId) => http.cancelSubtitleModelDownload(modelId),
+  deleteSubtitleModel: (modelId) => http.deleteSubtitleModel(modelId),
 
   listJavDuplicates: (includeIgnored) => http.listJavDuplicates(includeIgnored),
   listContentDuplicates: (includeIgnored) => http.listContentDuplicates(includeIgnored),

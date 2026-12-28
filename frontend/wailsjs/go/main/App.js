@@ -42,6 +42,10 @@ export function BrowseCloud(arg1, arg2) {
   return window['go']['main']['App']['BrowseCloud'](arg1, arg2);
 }
 
+export function CancelSubtitleModelDownload(arg1) {
+  return window['go']['main']['App']['CancelSubtitleModelDownload'](arg1);
+}
+
 export function CancelTask(arg1) {
   return window['go']['main']['App']['CancelTask'](arg1);
 }
@@ -104,6 +108,10 @@ export function DeleteCloudConnection(arg1) {
 
 export function DeletePlaylist(arg1) {
   return window['go']['main']['App']['DeletePlaylist'](arg1);
+}
+
+export function DeleteSubtitleModel(arg1) {
+  return window['go']['main']['App']['DeleteSubtitleModel'](arg1);
 }
 
 export function DeleteVideoHighlight(arg1, arg2) {
@@ -192,6 +200,10 @@ export function GetServerPort() {
 
 export function GetSubtitlePipelineState() {
   return window['go']['main']['App']['GetSubtitlePipelineState']();
+}
+
+export function GetSubtitleSetup() {
+  return window['go']['main']['App']['GetSubtitleSetup']();
 }
 
 export function GetTourSeen() {
@@ -312,6 +324,10 @@ export function PlaylistsForVideo(arg1) {
 
 export function PreviewVideoHighlight(arg1, arg2, arg3) {
   return window['go']['main']['App']['PreviewVideoHighlight'](arg1, arg2, arg3);
+}
+
+export function ProbeSubtitleEnvironment(arg1) {
+  return window['go']['main']['App']['ProbeSubtitleEnvironment'](arg1);
 }
 
 export function PurgeExpiredTrash() {
@@ -470,6 +486,10 @@ export function SetSettings(arg1) {
   return window['go']['main']['App']['SetSettings'](arg1);
 }
 
+export function SetSubtitleConfig(arg1) {
+  return window['go']['main']['App']['SetSubtitleConfig'](arg1);
+}
+
 export function SetSubtitlePipelinePaused(arg1) {
   return window['go']['main']['App']['SetSubtitlePipelinePaused'](arg1);
 }
@@ -508,6 +528,10 @@ export function StartActorFill() {
 
 export function StartServer(arg1) {
   return window['go']['main']['App']['StartServer'](arg1);
+}
+
+export function StartSubtitleModelDownload(arg1, arg2) {
+  return window['go']['main']['App']['StartSubtitleModelDownload'](arg1, arg2);
 }
 
 export function StopServer() {

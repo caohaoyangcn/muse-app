@@ -339,6 +339,7 @@ func main() {
 	subtitleSvc.SetVideoSource(lib.SubtitleSourceLookup())
 	lib.SetSubtitleService(subtitleSvc)
 	lib.SetSubtitlePauseSettings(settingsStore.SubtitlePaused, settingsStore.SetSubtitlePaused)
+	lib.SetSubtitleConfigSettings(settingsStore.SubtitleConfig, settingsStore.SetSubtitleConfig)
 	if err := taskexec.RegisterSubtitle(taskManager, subtitleSvc); err != nil {
 		log.Error("register subtitle task executor failed", "err", err)
 		fatalExit(dataDir)

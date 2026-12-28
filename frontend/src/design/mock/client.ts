@@ -11,7 +11,11 @@ import { videoPreviewEligible } from "../../utils/preview";
 import type {
   Playlist,
   PreviewState,
+  SubtitleConfig,
+  SubtitleDownloadState,
+  SubtitleEnvironmentStatus,
   SubtitlePipelineState,
+  SubtitleSetupState,
   TaskCenterPage,
   TaskQuery,
   TaskRecord,
@@ -115,6 +119,90 @@ function subtitlePipelineFor(): SubtitlePipelineState {
     }
   }
   return state;
+}
+
+const MOCK_SUBTITLE_MODELS = [
+  {
+    id: "large-v3-turbo",
+    label: "Large v3 Turbo",
+    description: "速度与识别质量平衡，推荐大多数 NVIDIA GPU 机器使用。",
+    sizeBytes: 1617884929,
+    recommended: true,
+  },
+  {
+    id: "large-v3",
+    label: "Large v3",
+    description: "识别质量最高，占用显存与时间明显更多。",
+    sizeBytes: 3087284237,
+    recommended: false,
+  },
+  {
+    id: "medium",
+    label: "Medium",
+    description: "低显存或纯 CPU 可用，速度较慢。",
+    sizeBytes: 1527906378,
+    recommended: false,
+  },
+  {
+    id: "small",
+    label: "Small",
+    description: "低配 CPU 兜底，速度最快但质量较低。",
+    sizeBytes: 483546902,
+    recommended: false,
+  },
+];
+const mockInstalledModels = new Set<string>(["large-v3-turbo"]);
+const mockModelDownloads = new Map<string, SubtitleDownloadState>();
+let mockSubtitleConfig: SubtitleConfig = {
+  pythonPath: "",
+  modelId: "large-v3-turbo",
+  modelDir: "",
+  device: "auto",
+  computeType: "auto",
+  language: "ja",
+  translateZh: true,
+  writeSidecar: true,
+  downloadSource: "auto",
+};
+const mockSubtitleEnvironment: SubtitleEnvironmentStatus = {
+  pythonPath: "runtime\\python\\python.exe",
+  source: "bundled",
+  available: true,
+  version: "1.2.1",
+};
+
+function mockSubtitleSetup(): SubtitleSetupState {
+  const models = MOCK_SUBTITLE_MODELS.map((model) => {
+    const installed = mockInstalledModels.has(model.id);
+    const download =
+      mockModelDownloads.get(model.id) ??
+      ({
+        modelId: model.id,
+        status: "idle",
+        progress: installed ? 1 : 0,
+        downloadedBytes: installed ? model.sizeBytes : 0,
+        totalBytes: model.sizeBytes,
+        updatedAt: Date.now(),
+      } satisfies SubtitleDownloadState);
+    return {
+      ...model,
+      installed,
+      path: `subtitles/models/${model.id}`,
+      download,
+    };
+  });
+  const modelReady =
+    mockSubtitleConfig.modelDir.trim() !== "" || mockInstalledModels.has(mockSubtitleConfig.modelId);
+  return {
+    config: { ...mockSubtitleConfig },
+    resolvedModelDir:
+      mockSubtitleConfig.modelDir.trim() || `subtitles/models/${mockSubtitleConfig.modelId}`,
+    models,
+    environment: { ...mockSubtitleEnvironment },
+    modelReady,
+    modelProblem: modelReady ? undefined : "字幕模型尚未下载",
+    ready: modelReady && mockSubtitleEnvironment.available,
+  };
 }
 
 let playlistClock = 0;
@@ -302,6 +390,44 @@ export const mockClient: MuseClient = {
       }
     }
     return afterWrite(subtitlePipelineFor());
+  },
+  subtitleSetup: () => Promise.resolve(mockSubtitleSetup()),
+  setSubtitleConfig: (config) => {
+    mockSubtitleConfig = { ...config };
+    return afterWrite(undefined);
+  },
+  probeSubtitleEnvironment: () => Promise.resolve({ ...mockSubtitleEnvironment }),
+  startSubtitleModelDownload: (modelId, source) => {
+    const total = MOCK_SUBTITLE_MODELS.find((model) => model.id === modelId)?.sizeBytes ?? 0;
+    const state: SubtitleDownloadState = {
+      modelId,
+      status: "downloading",
+      progress: 0.42,
+      downloadedBytes: Math.round(total * 0.42),
+      totalBytes: total,
+      currentFile: "model.bin",
+      source: source || mockSubtitleConfig.downloadSource,
+      updatedAt: Date.now(),
+    };
+    mockModelDownloads.set(modelId, state);
+    return afterWrite(state);
+  },
+  cancelSubtitleModelDownload: (modelId) => {
+    const state: SubtitleDownloadState = {
+      modelId,
+      status: "idle",
+      progress: 0,
+      downloadedBytes: 0,
+      totalBytes: MOCK_SUBTITLE_MODELS.find((model) => model.id === modelId)?.sizeBytes ?? 0,
+      updatedAt: Date.now(),
+    };
+    mockModelDownloads.set(modelId, state);
+    return afterWrite(state);
+  },
+  deleteSubtitleModel: (modelId) => {
+    mockInstalledModels.delete(modelId);
+    mockModelDownloads.delete(modelId);
+    return afterWrite(undefined);
   },
 
   videoJav: (id) => Promise.resolve(javDetailFor(byId(id))),

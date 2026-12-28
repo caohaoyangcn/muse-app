@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"muse-app/backend/platform"
@@ -48,6 +49,11 @@ type Service struct {
 	chat        ChatClient
 	videoSource func(videoID int64) (*VideoSource, error)
 	now         func() time.Time
+
+	models *ModelManager
+
+	probeMu    sync.Mutex
+	probeCache *probeCacheEntry
 }
 
 // NewService builds the subtitle service over the app database and data dir.
@@ -65,8 +71,12 @@ func NewService(store *Store, dataDir, ffmpegBin string, emit func(string, ...an
 		loadConfig: func() (Config, error) {
 			return DefaultConfig(), nil
 		},
+		models: NewModelManager(dataDir, emit, log),
 	}
 }
+
+// Models returns the on-demand model catalog/download manager.
+func (s *Service) Models() *ModelManager { return s.models }
 
 // SetConfigLoader wires the runtime configuration source.
 func (s *Service) SetConfigLoader(load func() (Config, error)) {
@@ -79,6 +89,19 @@ func (s *Service) SetConfigLoader(load func() (Config, error)) {
 // translation.
 func (s *Service) SetChatClient(chat ChatClient) { s.chat = chat }
 
+// chatPurposeGate is implemented by backend/llm.Client; test doubles without
+// a purpose switch keep the pre-purpose behaviour (enabled when available).
+type chatPurposeGate interface {
+	SubtitlePolishEnabled() bool
+}
+
+func chatAllowsSubtitlePolish(chat ChatClient) bool {
+	if gate, ok := chat.(chatPurposeGate); ok {
+		return gate.SubtitlePolishEnabled()
+	}
+	return true
+}
+
 // SetVideoSource wires the favorite lookup supplied by the API façade.
 func (s *Service) SetVideoSource(lookup func(videoID int64) (*VideoSource, error)) {
 	s.videoSource = lookup
@@ -86,6 +109,9 @@ func (s *Service) SetVideoSource(lookup func(videoID int64) (*VideoSource, error
 
 // Config returns the normalized runtime configuration.
 func (s *Service) Config() Config {
+	if s.loadConfig == nil {
+		return DefaultConfig()
+	}
 	cfg, err := s.loadConfig()
 	if err != nil {
 		s.log.Warn("read subtitle config failed; using defaults", "err", err)
@@ -120,7 +146,7 @@ func (s *Service) Prepare(videoID int64, force bool, sourceSize, sourceMTime int
 	if force || stale {
 		s.clearCache(videoID)
 	}
-	if err := s.store.MarkQueued(videoID, cfg.Language, cfg.ModelDir, s.nowMs()); err != nil {
+	if err := s.store.MarkQueued(videoID, cfg.Language, s.ResolvedModelDir(cfg), s.nowMs()); err != nil {
 		return err
 	}
 	s.emitUpdate(videoID)
@@ -240,12 +266,19 @@ func (s *Service) RunTask(ctx context.Context, videoID int64, reporter Reporter)
 	if strings.TrimSpace(s.ffmpegBin) == "" {
 		return failedResult("subtitle_config", "未找到 ffmpeg，无法提取音轨", false)
 	}
-	if strings.TrimSpace(cfg.PythonPath) == "" || strings.TrimSpace(cfg.ModelDir) == "" {
-		return failedResult("subtitle_config", "未配置 faster-whisper 解释器或模型目录", false)
+	if problem := s.ModelProblem(cfg); problem != "" {
+		return failedResult("subtitle_model", problem+"。请到 设置 → 字幕 下载模型或填写自定义模型目录", false)
 	}
+	pythonPath := ResolvePythonPath(cfg.PythonPath)
+	if pythonPath == "" {
+		return failedResult("subtitle_config", "未找到 Python 解释器：请到 设置 → 字幕 填写已安装 faster-whisper 的 Python 路径", false)
+	}
+	modelDir := s.ResolvedModelDir(cfg)
+	cfg.ModelDir = modelDir
+	cfg.PythonPath = pythonPath
 
 	now := s.nowMs()
-	if err := s.store.MarkRunning(videoID, cfg.Language, cfg.ModelDir, now); err != nil {
+	if err := s.store.MarkRunning(videoID, cfg.Language, modelDir, now); err != nil {
 		s.log.Warn("mark subtitle running failed", "video", videoID, "err", err)
 	}
 	s.emitUpdate(videoID)
@@ -371,8 +404,9 @@ func (s *Service) RunTask(ctx context.Context, videoID int64, reporter Reporter)
 	hasZh := false
 	finalLines := lines
 	translateZh := cfg.TranslateZh
-	llmAvailable := cfg.LLMEnabled && s.chat != nil && s.chat.Available()
-	if cfg.LLMEnabled && !llmAvailable {
+	llmPurpose := chatAllowsSubtitlePolish(s.chat)
+	llmAvailable := llmPurpose && s.chat != nil && s.chat.Available()
+	if llmPurpose && !llmAvailable {
 		warnings = append(warnings, "LLM 未配置，未进行校对与翻译")
 	}
 	if llmAvailable {

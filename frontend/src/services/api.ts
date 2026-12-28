@@ -88,6 +88,12 @@ import {
   DeleteVideoSubtitle,
   GetSubtitlePipelineState,
   SetSubtitlePipelinePaused,
+  GetSubtitleSetup,
+  SetSubtitleConfig,
+  ProbeSubtitleEnvironment,
+  StartSubtitleModelDownload,
+  CancelSubtitleModelDownload,
+  DeleteSubtitleModel,
   ResumeTask,
   RetryTask,
   TaskDetail,
@@ -169,7 +175,11 @@ import type {
   HighlightPreview,
   PreviewBatchState,
   PreviewState,
+  SubtitleConfig,
+  SubtitleDownloadState,
+  SubtitleEnvironmentStatus,
   SubtitlePipelineState,
+  SubtitleSetupState,
   VideoSubtitleState,
   TaskCenterDetail,
   TaskCenterPage,
@@ -429,6 +439,22 @@ export const getSubtitlePipelineState = (): Promise<SubtitlePipelineState> =>
 export const setSubtitlePipelinePaused = (
   paused: boolean,
 ): Promise<SubtitlePipelineState> => SetSubtitlePipelinePaused(paused);
+
+export const getSubtitleSetup = (): Promise<SubtitleSetupState> => GetSubtitleSetup();
+export const setSubtitleConfig = (config: SubtitleConfig): Promise<void> =>
+  SetSubtitleConfig(config);
+export const probeSubtitleEnvironment = (
+  force = true,
+): Promise<SubtitleEnvironmentStatus> => ProbeSubtitleEnvironment(force);
+export const startSubtitleModelDownload = (
+  modelId: string,
+  source = "",
+): Promise<SubtitleDownloadState> => StartSubtitleModelDownload(modelId, source);
+export const cancelSubtitleModelDownload = (
+  modelId: string,
+): Promise<SubtitleDownloadState> => CancelSubtitleModelDownload(modelId);
+export const deleteSubtitleModel = (modelId: string): Promise<void> =>
+  DeleteSubtitleModel(modelId);
 
 export const queryTasks = (query: TaskQuery): Promise<TaskCenterPage> => QueryTasks(query);
 export const taskDetail = (id: number): Promise<TaskCenterDetail> => TaskDetail(id);

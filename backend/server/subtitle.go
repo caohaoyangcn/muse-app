@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"muse-app/backend/subtitle"
 )
 
 func (s *Server) handleSubtitlePipeline(w http.ResponseWriter, r *http.Request) {
@@ -115,4 +117,79 @@ func (s *Server) handleSubtitleFile(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	_, _ = w.Write(body)
+}
+
+func (s *Server) handleSubtitleSetup(w http.ResponseWriter, r *http.Request) {
+	state, err := s.lib.SubtitleSetup()
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, state)
+}
+
+func (s *Server) handleSetSubtitleConfig(w http.ResponseWriter, r *http.Request) {
+	var body subtitle.Config
+	if err := decodeJSON(r, &body); err != nil {
+		httpError(w, http.StatusBadRequest, "请求格式无效")
+		return
+	}
+	if err := s.lib.SetSubtitleConfig(body); err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleProbeSubtitleEnvironment(w http.ResponseWriter, r *http.Request) {
+	force := true
+	if r.ContentLength > 0 {
+		var body struct {
+			Force bool `json:"force"`
+		}
+		if err := decodeJSON(r, &body); err == nil {
+			force = body.Force
+		}
+	}
+	status, err := s.lib.ProbeSubtitleEnvironment(force)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, status)
+}
+
+func (s *Server) handleStartSubtitleModelDownload(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Source string `json:"source"`
+	}
+	if r.ContentLength > 0 {
+		if err := decodeJSON(r, &body); err != nil {
+			httpError(w, http.StatusBadRequest, "请求格式无效")
+			return
+		}
+	}
+	state, err := s.lib.StartSubtitleModelDownload(r.PathValue("id"), body.Source)
+	if err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, state)
+}
+
+func (s *Server) handleCancelSubtitleModelDownload(w http.ResponseWriter, r *http.Request) {
+	state, err := s.lib.CancelSubtitleModelDownload(r.PathValue("id"))
+	if err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, state)
+}
+
+func (s *Server) handleDeleteSubtitleModel(w http.ResponseWriter, r *http.Request) {
+	if err := s.lib.DeleteSubtitleModel(r.PathValue("id")); err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

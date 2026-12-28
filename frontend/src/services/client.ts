@@ -27,7 +27,11 @@ import type {
   Playlist,
   PreviewState,
   SimilarVideo,
+  SubtitleConfig,
+  SubtitleDownloadState,
+  SubtitleEnvironmentStatus,
   SubtitlePipelineState,
+  SubtitleSetupState,
   TaskCenterDetail,
   TaskCenterPage,
   TaskQuery,
@@ -83,6 +87,12 @@ export interface MuseClient {
   deleteVideoSubtitle(videoId: number): Promise<void>;
   subtitlePipelineState(): Promise<SubtitlePipelineState>;
   setSubtitlePipelinePaused(paused: boolean): Promise<SubtitlePipelineState>;
+  subtitleSetup(): Promise<SubtitleSetupState>;
+  setSubtitleConfig(config: SubtitleConfig): Promise<void>;
+  probeSubtitleEnvironment(force?: boolean): Promise<SubtitleEnvironmentStatus>;
+  startSubtitleModelDownload(modelId: string, source?: string): Promise<SubtitleDownloadState>;
+  cancelSubtitleModelDownload(modelId: string): Promise<SubtitleDownloadState>;
+  deleteSubtitleModel(modelId: string): Promise<void>;
 
   // ---- duplicate reads ----
   listJavDuplicates(includeIgnored?: boolean): Promise<JavDuplicateGroup[]>;
@@ -173,6 +183,13 @@ export const client: MuseClient = {
   deleteVideoSubtitle: (videoId) => bound().deleteVideoSubtitle(videoId),
   subtitlePipelineState: () => bound().subtitlePipelineState(),
   setSubtitlePipelinePaused: (paused) => bound().setSubtitlePipelinePaused(paused),
+  subtitleSetup: () => bound().subtitleSetup(),
+  setSubtitleConfig: (config) => bound().setSubtitleConfig(config),
+  probeSubtitleEnvironment: (force) => bound().probeSubtitleEnvironment(force),
+  startSubtitleModelDownload: (modelId, source) =>
+    bound().startSubtitleModelDownload(modelId, source),
+  cancelSubtitleModelDownload: (modelId) => bound().cancelSubtitleModelDownload(modelId),
+  deleteSubtitleModel: (modelId) => bound().deleteSubtitleModel(modelId),
 
   listJavDuplicates: (includeIgnored) => bound().listJavDuplicates(includeIgnored),
   listContentDuplicates: (includeIgnored) => bound().listContentDuplicates(includeIgnored),

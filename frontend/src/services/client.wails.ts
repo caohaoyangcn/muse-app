@@ -33,6 +33,13 @@ export const wailsClient: MuseClient = {
   deleteVideoSubtitle: (videoId) => api.deleteVideoSubtitle(videoId),
   subtitlePipelineState: () => api.getSubtitlePipelineState(),
   setSubtitlePipelinePaused: (paused) => api.setSubtitlePipelinePaused(paused),
+  subtitleSetup: () => api.getSubtitleSetup(),
+  setSubtitleConfig: (config) => api.setSubtitleConfig(config),
+  probeSubtitleEnvironment: (force) => api.probeSubtitleEnvironment(force ?? true),
+  startSubtitleModelDownload: (modelId, source) =>
+    api.startSubtitleModelDownload(modelId, source ?? ""),
+  cancelSubtitleModelDownload: (modelId) => api.cancelSubtitleModelDownload(modelId),
+  deleteSubtitleModel: (modelId) => api.deleteSubtitleModel(modelId),
 
   listJavDuplicates: (includeIgnored) => api.listJavDuplicates(includeIgnored),
   listContentDuplicates: (includeIgnored) => api.listContentDuplicates(includeIgnored),

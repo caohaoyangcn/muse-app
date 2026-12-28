@@ -1,4 +1,9 @@
-import type { SubtitlePipelineState, VideoSubtitleState } from "../types";
+import type {
+  SubtitleDownloadState,
+  SubtitlePipelineState,
+  SubtitleSetupState,
+  VideoSubtitleState,
+} from "../types";
 
 /** The visual phase of one favorite's subtitle card. */
 export type SubtitlePhase =
@@ -130,4 +135,30 @@ export function subtitlePipelineSummary(state: SubtitlePipelineState | null | un
   const active = state.running + state.queued;
   if (active === 0) return "";
   return `字幕管线运行中 · ${state.running} 条运行中${state.queued > 0 ? ` · ${state.queued} 条排队` : ""}`;
+}
+
+/** Human-readable model/download size (e.g. 1.6 GB, 420 MB). */
+export function formatSubtitleBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 MB";
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(bytes >= 10e9 ? 0 : 1)} GB`;
+  if (bytes >= 1e6) return `${Math.round(bytes / 1e6)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
+}
+
+/** Selected model's active download state, if it is downloading or verifying. */
+export function activeSubtitleDownload(
+  setup: SubtitleSetupState | null | undefined,
+): SubtitleDownloadState | null {
+  if (!setup) return null;
+  const current = setup.models.find((model) => model.id === setup.config.modelId);
+  if (!current) return null;
+  const status = current.download.status;
+  if (status === "downloading" || status === "verifying") return current.download;
+  return null;
+}
+
+/** Progress 0..100 for the model download progress bar. */
+export function subtitleDownloadPercent(download: SubtitleDownloadState | null | undefined): number {
+  if (!download) return 0;
+  return clampPercent((download.progress ?? 0) * 100);
 }

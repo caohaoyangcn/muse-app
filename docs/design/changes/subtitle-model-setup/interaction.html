@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>字幕模型懒加载 · 设置与详情 · 交互稿</title>
+<link rel="icon" href="data:," />
+<style>
+  @font-face {
+    font-family: "Sarasa UI SC";
+    src: url("../../../../frontend/src/assets/fonts/SarasaUiSC-Regular.woff2") format("woff2");
+    font-weight: 400;
+    font-display: block;
+  }
+  :root {
+    --bg:#17171b; --panel:#1d1d23; --panel-2:#232329; --card:#26262d; --border:#32323a;
+    --text:#e9e9ec; --muted:#9b9ba5; --faint:#75757f; --accent:#7c5cff; --accent-hover:#8f74ff;
+    --accent-text:#b3a2ff; --accent-bg:#2a2642; --danger:#e5534b; --danger-bg:#3a2527;
+    --success:#7ad9a2; --warning:#e0b64f; --warning-bg:#353020; --radius:10px;
+    --review-bg:#0f0f13; --review-border:#292932;
+    --font:"Sarasa UI SC","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; min-height:100%; background:var(--review-bg); color:var(--text); font-family:var(--font); font-size:13px; line-height:1.5; -webkit-font-smoothing:antialiased; }
+  button, select, input { font:inherit; color:inherit; }
+  .review { position:sticky; top:0; z-index:20; display:flex; flex-wrap:wrap; gap:14px; align-items:center; padding:10px 16px; background:#141419; border-bottom:1px solid var(--review-border); font-size:12px; }
+  .review strong { font-weight:600; }
+  .review label { display:flex; align-items:center; gap:6px; color:var(--muted); }
+  .review select { background:var(--panel-2); border:1px solid var(--border); border-radius:8px; padding:4px 8px; }
+  .review .hint { color:var(--faint); margin-left:auto; }
+  .stage { display:flex; justify-content:center; padding:20px; }
+  .frame { width:1440px; max-width:100%; height:900px; overflow:hidden; background:var(--bg); border:1px solid var(--review-border); border-radius:12px; display:flex; flex-direction:column; }
+  .frame.narrow { width:390px; height:844px; }
+  .app-head { display:flex; align-items:center; gap:12px; padding:12px 20px; border-bottom:1px solid var(--border); background:var(--panel); }
+  .app-head h1 { margin:0; font-size:17px; font-weight:600; }
+  .app-head .back { margin-left:auto; border:1px solid var(--border); background:var(--panel-2); border-radius:8px; padding:6px 12px; color:var(--text); }
+  .body { min-height:0; flex:1; display:flex; }
+  .frame.narrow .body { flex-direction:column; }
+  .nav { width:200px; flex:none; padding:10px; border-right:1px solid var(--border); background:var(--panel); display:flex; flex-direction:column; gap:2px; }
+  .frame.narrow .nav { width:auto; flex-direction:row; overflow-x:auto; border-right:0; border-bottom:1px solid var(--border); padding:8px; }
+  .nav button { display:flex; align-items:center; gap:8px; height:32px; padding:0 8px; border:0; border-radius:6px; background:transparent; color:var(--muted); text-align:left; white-space:nowrap; cursor:pointer; }
+  .nav button.active { background:var(--accent-bg); color:var(--text); font-weight:500; }
+  .main { min-width:0; flex:1; overflow-y:auto; padding:24px 28px 40px; }
+  .frame.narrow .main { padding:16px; }
+  h2 { margin:0; font-size:17px; font-weight:600; line-height:1.4; }
+  .lead { margin:4px 0 18px; max-width:680px; color:var(--muted); font-size:12px; line-height:1.7; }
+  .stack { display:flex; flex-direction:column; gap:14px; max-width:760px; }
+  .card { border:1px solid var(--border); border-radius:var(--radius); background:var(--panel); padding:18px; }
+  .card h3 { margin:0 0 4px; font-size:13px; font-weight:600; }
+  .card .desc { margin:0; color:var(--muted); font-size:12px; line-height:1.6; }
+  .banner { display:flex; gap:10px; padding:10px 12px; border:1px solid var(--border); border-radius:var(--radius); background:var(--panel); font-size:12px; line-height:1.6; }
+  .banner .dot { width:8px; height:8px; margin-top:5px; border-radius:50%; flex:none; background:var(--muted); }
+  .banner.ok { border-color:#2c4437; background:#1b2620; } .banner.ok .dot { background:var(--success); }
+  .banner.warn { border-color:#4a4026; background:var(--warning-bg); } .banner.warn .dot { background:var(--warning); }
+  .banner.err { border-color:#54302f; background:var(--danger-bg); } .banner.err .dot { background:var(--danger); }
+  .banner strong { display:block; font-weight:600; margin-bottom:1px; }
+  .banner .detail { color:var(--muted); overflow-wrap:anywhere; }
+  .field { display:flex; flex-direction:column; gap:6px; margin-top:14px; }
+  .field label, .field .label { font-weight:500; font-size:12px; }
+  .input, select.input { width:100%; height:34px; padding:0 10px; border:1px solid var(--border); border-radius:10px; background:var(--panel-2); color:var(--text); outline:none; }
+  .input:focus { border-color:var(--accent); }
+  .input.long { text-overflow:ellipsis; }
+  .help { color:var(--muted); font-size:11px; line-height:1.6; }
+  .row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .grow { flex:1; min-width:0; }
+  .spacer { flex:1; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:32px; padding:0 12px; border:1px solid var(--border); border-radius:10px; background:var(--panel-2); color:var(--text); font-size:12px; cursor:pointer; white-space:nowrap; }
+  .btn:hover { border-color:#454552; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .btn.primary:hover { background:var(--accent-hover); }
+  .btn.danger { color:var(--danger); }
+  .btn.sm { min-height:28px; padding:0 10px; }
+  .btn[disabled] { opacity:.45; cursor:default; }
+  .badge { display:inline-flex; align-items:center; height:22px; padding:0 9px; border-radius:999px; font-size:11px; white-space:nowrap; }
+  .badge.neutral { background:rgba(155,155,165,.14); color:var(--muted); }
+  .badge.accent { background:var(--accent-bg); color:var(--accent-text); }
+  .badge.ok { background:rgba(122,217,162,.12); color:var(--success); }
+  .badge.warn { background:rgba(224,182,79,.13); color:var(--warning); }
+  .badge.err { background:rgba(229,83,75,.13); color:var(--danger); }
+  .models { display:flex; flex-direction:column; gap:8px; margin-top:14px; }
+  .model { display:flex; gap:10px; padding:12px; border:1px solid var(--border); border-radius:10px; background:var(--panel-2); }
+  .model.selected { border-color:var(--accent); background:var(--accent-bg); }
+  .radio { width:16px; height:16px; margin-top:2px; border-radius:50%; border:1px solid #555563; flex:none; background:transparent; cursor:pointer; }
+  .model.selected .radio { border:5px solid var(--accent); background:#fff; }
+  .model-main { flex:1; min-width:0; }
+  .model-title { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .model-title strong { font-size:13px; font-weight:600; }
+  .model-title .size { color:var(--muted); font-size:11px; }
+  .model-desc { margin:2px 0 0; color:var(--muted); font-size:11px; line-height:1.6; }
+  .model-side { display:flex; flex-direction:column; align-items:flex-end; gap:6px; flex:none; }
+  .progress { height:6px; border-radius:999px; background:#30303a; overflow:hidden; margin-top:9px; }
+  .progress > i { display:block; height:100%; border-radius:999px; background:var(--accent); }
+  .progress-meta { margin-top:5px; color:var(--muted); font-size:11px; overflow-wrap:anywhere; }
+  .divider { height:1px; background:var(--border); margin:16px 0 2px; }
+  .check { display:flex; gap:9px; margin-top:12px; }
+  .check .box { width:16px; height:16px; margin-top:2px; border:1px solid #555563; border-radius:4px; background:var(--panel-2); flex:none; display:inline-flex; align-items:center; justify-content:center; font-size:11px; color:#fff; }
+  .check.on .box { background:var(--accent); border-color:var(--accent); }
+  .check strong { display:block; font-weight:500; font-size:12px; }
+  .check span { color:var(--muted); font-size:11px; line-height:1.6; }
+  .notice { margin:10px 0 0; font-size:12px; color:var(--success); }
+  .error { margin:10px 0 0; font-size:12px; color:var(--danger); overflow-wrap:anywhere; }
+  .loading-block { display:flex; align-items:center; justify-content:center; gap:10px; min-height:320px; color:var(--muted); }
+  .spinner { width:16px; height:16px; border:2px solid #393944; border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  /* detail screen */
+  .detail-wrap { padding:20px 28px; overflow-y:auto; }
+  .detail-grid { display:grid; grid-template-columns:minmax(0,1fr) 380px; gap:16px; max-width:1180px; margin:0 auto; }
+  .frame.narrow .detail-grid { grid-template-columns:1fr; }
+  .frame.narrow .detail-wrap { padding:12px; }
+  .detail-left { border:1px solid var(--border); border-radius:var(--radius); background:var(--panel); padding:16px; }
+  .detail-right { display:flex; flex-direction:column; gap:12px; }
+  .detail-card { border:1px solid var(--border); border-radius:var(--radius); background:var(--panel); padding:14px; }
+  .detail-card h3 { margin:0; font-size:12px; font-weight:600; }
+  .detail-card .meta { margin-top:6px; color:var(--muted); font-size:11px; line-height:1.7; }
+  .detail-card .subtitle-desc { margin:8px 0 0; color:var(--muted); font-size:11px; line-height:1.7; }
+  .fake-cover { width:180px; height:250px; border-radius:10px; background:linear-gradient(135deg,#2a2642,#1d1d23); border:1px solid var(--border); }
+  .hidden { display:none !important; }
+  @media (max-width: 900px) { .frame { height:auto; max-height:none; } .body { min-height:520px; } }
+</style>
+</head>
+<body>
+<div class="review">
+  <strong>字幕模型懒加载 · 交互稿</strong>
+  <label>屏幕
+    <select id="screen">
+      <option value="settings">设置 · 字幕</option>
+      <option value="detail">影片详情 · 字幕卡片</option>
+    </select>
+  </label>
+  <label>状态
+    <select id="state">
+      <optgroup label="设置 · 字幕">
+        <option value="ready">默认（已就绪）</option>
+        <option value="missing">空 / 未下载模型</option>
+        <option value="envMissing">未接入（缺 Python 环境）</option>
+        <option value="downloading">下载中 42%</option>
+        <option value="verifying">校验中</option>
+        <option value="error">错误（下载/校验失败）</option>
+        <option value="loading">加载中</option>
+        <option value="long">超长内容（长路径 / 长错误）</option>
+      </optgroup>
+      <optgroup label="影片详情 · 字幕卡片">
+        <option value="detailReady">默认（模型就绪，未加入）</option>
+        <option value="detailMissing">未下载模型</option>
+        <option value="detailDownloading">模型下载中</option>
+        <option value="detailEnvMissing">缺 Python 环境</option>
+        <option value="detailLong">超长错误/路径</option>
+      </optgroup>
+    </select>
+  </label>
+  <label>视口
+    <select id="viewport">
+      <option value="wide">桌面 1440×900</option>
+      <option value="narrow">窄屏 390×844</option>
+    </select>
+  </label>
+  <span class="hint">数据由 <code>GET /api/subtitles/setup</code>、<code>PUT /api/subtitles/setup</code> 与模型下载端点驱动。设置页仅桌面端有入口。</span>
+</div>
+
+<div class="stage">
+  <div class="frame" id="frame">
+    <div class="app-head">
+      <h1 id="headTitle">设置</h1>
+      <button class="back">← 返回</button>
+    </div>
+    <div class="body" id="settingsShell">
+      <nav class="nav" aria-label="设置分类">
+        <button>新手引导</button>
+        <button>界面</button>
+        <button>局域网访问</button>
+        <button>目录监控</button>
+        <button>回收站</button>
+        <button>网盘（可选）</button>
+        <button>网络代理</button>
+        <button>JavBus</button>
+        <button>FC2CMADB</button>
+        <button>片名翻译</button>
+        <button class="active">字幕</button>
+        <button>JavDB 与评论</button>
+      </nav>
+      <main class="main" id="settingsMain"></main>
+    </div>
+    <div class="detail-wrap hidden" id="detailShell"></div>
+  </div>
+</div>
+
+<script>
+const frame = document.getElementById("frame");
+const screenEl = document.getElementById("screen");
+const stateEl = document.getElementById("state");
+const viewportEl = document.getElementById("viewport");
+const settingsShell = document.getElementById("settingsShell");
+const settingsMain = document.getElementById("settingsMain");
+const detailShell = document.getElementById("detailShell");
+const headTitle = document.getElementById("headTitle");
+
+const MODELS = [
+  { id: "large-v3-turbo", name: "Large v3 Turbo", size: "1.6 GB", desc: "速度与识别质量平衡，推荐大多数 NVIDIA GPU 机器使用。", recommended: true },
+  { id: "large-v3", name: "Large v3", size: "3.1 GB", desc: "识别质量最高，占用显存与时间明显更多。", recommended: false },
+  { id: "medium", name: "Medium", size: "1.5 GB", desc: "低显存或纯 CPU 可用，速度较慢。", recommended: false },
+  { id: "small", name: "Small", size: "0.5 GB", desc: "低配 CPU 兜底，速度最快但质量较低。", recommended: false },
+];
+
+// Local mock state so the draft can be clicked through.
+const mock = {
+  selected: "large-v3-turbo",
+  source: "auto",
+  device: "auto",
+  pythonPath: "",
+  customModelDir: "",
+  translateZh: true,
+  llmEnabled: true,
+  sidecar: true,
+  models: {
+    "large-v3-turbo": { status: "ready", progress: 1, downloaded: 1617884929, total: 1617884929, file: "model.bin", error: "" },
+    "large-v3": { status: "idle", progress: 0, downloaded: 0, total: 3087284237, file: "model.bin", error: "" },
+    "medium": { status: "idle", progress: 0, downloaded: 0, total: 1527906378, file: "model.bin", error: "" },
+    "small": { status: "idle", progress: 0, downloaded: 0, total: 483546902, file: "model.bin", error: "" },
+  },
+  env: { status: "ok", version: "1.2.1", path: "D:\\AI\\faster-whisper\\venv\\Scripts\\python.exe", error: "" },
+  notice: "",
+  error: "",
+  timer: null,
+};
+
+function sizeText(bytes) {
+  if (bytes >= 1e9) return (bytes / 1e9).toFixed(bytes >= 10e9 ? 0 : 1) + " GB";
+  if (bytes >= 1e6) return Math.round(bytes / 1e6) + " MB";
+  return Math.round(bytes / 1e3) + " KB";
+}
+
+function badge(kind, text) { return `<span class="badge ${kind}">${text}</span>`; }
+
+function modelStatus(m) {
+  const st = mock.models[m.id];
+  if (st.status === "ready") return badge("ok", "已下载");
+  if (st.status === "downloading") return badge("accent", `下载中 ${Math.round(st.progress * 100)}%`);
+  if (st.status === "verifying") return badge("accent", "校验中");
+  if (st.status === "error") return badge("err", "失败");
+  return badge("neutral", "未下载");
+}
+
+function modelAction(m) {
+  const st = mock.models[m.id];
+  if (st.status === "downloading" || st.status === "verifying") {
+    return `<button class="btn sm" data-action="cancel" data-model="${m.id}">取消</button>`;
+  }
+  if (st.status === "ready") {
+    return `<button class="btn sm danger" data-action="delete" data-model="${m.id}">删除</button>`;
+  }
+  if (st.status === "error") {
+    return `<button class="btn sm primary" data-action="download" data-model="${m.id}">重试</button>`;
+  }
+  return `<button class="btn sm primary" data-action="download" data-model="${m.id}">下载</button>`;
+}
+
+function modelBody(m) {
+  const st = mock.models[m.id];
+  if (st.status === "downloading") {
+    return `<div class="progress"><i style="width:${Math.round(st.progress * 100)}%"></i></div>
+      <div class="progress-meta">正在下载 ${st.file} · ${Math.round(st.progress * 100)}% · ${sizeText(st.downloaded)} / ${sizeText(st.total)}</div>`;
+  }
+  if (st.status === "verifying") {
+    return `<div class="progress"><i style="width:100%"></i></div>
+      <div class="progress-meta">正在校验 SHA-256：${st.file}…请保持应用运行。</div>`;
+  }
+  if (st.status === "error") {
+    return `<div class="error" style="margin-top:6px">${st.error || "下载失败，请检查网络或切换下载源后重试。"}</div>`;
+  }
+  return "";
+}
+
+function renderModelList() {
+  return MODELS.map((m) => {
+    const selected = mock.selected === m.id;
+    return `<div class="model ${selected ? "selected" : ""}">
+      <button class="radio" data-action="select" data-model="${m.id}" aria-label="选择 ${m.name}"></button>
+      <div class="model-main">
+        <div class="model-title">
+          <strong>${m.name}</strong>
+          ${m.recommended ? badge("accent", "推荐") : ""}
+          <span class="size">${m.size}</span>
+          ${modelStatus(m)}
+        </div>
+        <p class="model-desc">${m.desc}</p>
+        ${modelBody(m)}
+      </div>
+      <div class="model-side">${modelAction(m)}</div>
+    </div>`;
+  }).join("");
+}
+
+function settingsMarkup(state) {
+  if (state === "loading") {
+    return `<div class="loading-block"><span class="spinner"></span>正在读取字幕配置与模型状态…</div>`;
+  }
+
+  const isLong = state === "long";
+  const python = isLong
+    ? "D:\\AI\\faster-whisper\\venv\\Scripts\\python.exe"
+    : (mock.pythonPath || "D:\\AI\\faster-whisper\\venv\\Scripts\\python.exe");
+  const custom = isLong
+    ? "H:\\离线模型备份\\faster-whisper-models\\Systran--faster-whisper-large-v3\\snapshots\\edaa852ec7e145841d8ffdb056a99866b5f0a478"
+    : mock.customModelDir;
+  const envOk = state !== "envMissing";
+  const envLine = envOk
+    ? `<div class="row" style="gap:8px"><span class="badge ok">环境可用</span><span class="help">faster-whisper ${mock.env.version} · ${isLong ? "D:\\AI\\faster-whisper\\venv\\Scripts\\python.exe" : mock.env.path}</span></div>`
+    : `<div class="row" style="gap:8px"><span class="badge warn">未检测到 faster-whisper</span><span class="help">${isLong ? "Python 3.13 环境存在，但缺少 faster-whisper 依赖：ModuleNotFoundError: No module named 'faster_whisper'" : "请填写安装了 faster-whisper 的 Python 解释器路径。"}</span></div>`;
+
+  let banner = "";
+  if (state === "ready") {
+    banner = `<div class="banner ok"><span class="dot"></span><div><strong>字幕环境已就绪</strong><span class="detail">当前模型 Large v3 Turbo · Python 环境可用，可以在影片详情页生成字幕。</span></div></div>`;
+  } else if (state === "missing") {
+    banner = `<div class="banner warn"><span class="dot"></span><div><strong>字幕模型尚未下载</strong><span class="detail">选择下方模型并点击「下载」，下载并校验完成后即可生成字幕。</span></div></div>`;
+  } else if (state === "envMissing") {
+    banner = `<div class="banner warn"><span class="dot"></span><div><strong>尚未检测到 faster-whisper 环境</strong><span class="detail">模型下载不受影响；开始识别前还需要填写安装过 faster-whisper 的 Python 解释器并点击「检测环境」。</span></div></div>`;
+  } else if (state === "downloading") {
+    banner = `<div class="banner"><span class="dot" style="background:var(--accent)"></span><div><strong>正在下载 Large v3 Turbo</strong><span class="detail">下载完成后会自动校验 SHA-256；可随时取消，再次下载会从断点继续。</span></div></div>`;
+  } else if (state === "verifying") {
+    banner = `<div class="banner"><span class="dot" style="background:var(--accent)"></span><div><strong>正在校验 Large v3 Turbo</strong><span class="detail">校验通过后模型即可使用，请不要在此时删除模型目录。</span></div></div>`;
+  } else if (state === "error") {
+    banner = `<div class="banner err"><span class="dot"></span><div><strong>字幕模型下载失败</strong><span class="detail">model.bin 校验失败：SHA-256 不匹配。请重试或切换下载源。</span></div></div>`;
+  } else if (state === "long") {
+    banner = `<div class="banner warn"><span class="dot"></span><div><strong>尚未检测到 faster-whisper 环境</strong><span class="detail">${"errno=2: 系统找不到指定的路径：C:\\Users\\haoyang\\AppData\\Local\\Muse\\subtitles\\runtime\\faster-whisper\\venv\\Scripts\\python.exe（如果路径很长会在这里完整换行显示，不截断关键错误）"}</span></div></div>`;
+  }
+
+  return `<h2>字幕</h2>
+    <p class="lead">本地 faster-whisper 语音识别 + LLM 校对与简体中文翻译。模型按需下载到 Muse 数据目录，不随安装包分发；首次使用前需要准备模型与 Python 环境。</p>
+    <div class="stack">
+      ${banner}
+      <section class="card">
+        <h3>模型</h3>
+        <p class="desc">下载到 Muse 数据目录（<code>subtitles/models/</code>），校验 SHA-256 后启用；可随时删除释放空间。</p>
+        <div class="row" style="margin-top:12px">
+          <span class="label" style="font-weight:500;font-size:12px">下载源</span>
+          <select class="input" id="source" style="max-width:380px">
+            <option value="auto" ${mock.source === "auto" ? "selected" : ""}>自动（优先 ModelScope，失败回退 Hugging Face）</option>
+            <option value="modelscope" ${mock.source === "modelscope" ? "selected" : ""}>ModelScope（大陆直连推荐）</option>
+            <option value="hf-mirror" ${mock.source === "hf-mirror" ? "selected" : ""}>HF-Mirror</option>
+            <option value="huggingface" ${mock.source === "huggingface" ? "selected" : ""}>Hugging Face</option>
+          </select>
+        </div>
+        <div class="models">${renderModelList()}</div>
+        <p class="help" style="margin:10px 0 0">模型文件很大，下载过程中请保持应用运行。切换模型或删除当前模型不会删除已生成的字幕与识别缓存。</p>
+      </section>
+
+      <section class="card">
+        <h3>运行环境与输出</h3>
+        <p class="desc">识别在本机进行；语言模型校对与翻译复用「片名翻译」的 OpenAI 兼容配置。</p>
+        <div class="row" style="margin-top:12px;gap:10px">
+          <div class="grow">${envLine}</div>
+          <button class="btn sm">检测环境</button>
+        </div>
+
+        <div class="field">
+          <label for="python">Python 解释器</label>
+          <input class="input ${isLong ? "" : "long"}" id="python" value="${python}" placeholder="python / D:\\AI\\faster-whisper\\venv\\Scripts\\python.exe" spellcheck="false" />
+          <span class="help">需要已安装 faster-whisper 的 Python。留空会自动查找 PATH 中的 python；Windows 一般填 venv 里的 <code>Scripts\\python.exe</code>。</span>
+        </div>
+
+        <div class="field">
+          <label for="device">推理设备</label>
+          <select class="input" id="device">
+            <option value="auto" ${mock.device === "auto" ? "selected" : ""}>自动（检测到 NVIDIA GPU 用 CUDA，否则 CPU）</option>
+            <option value="cuda">NVIDIA GPU（CUDA）</option>
+            <option value="cpu">CPU</option>
+          </select>
+          <span class="help">没有可用 CUDA 的机器会自动回退到 CPU；Large 模型在 CPU 上会很慢，建议改选 Medium 或 Small。</span>
+        </div>
+
+        <div class="field">
+          <label for="custom">自定义模型目录（可选）</label>
+          <input class="input ${isLong ? "" : "long"}" id="custom" value="${custom}" placeholder="留空则使用上方下载的模型目录" spellcheck="false" />
+          <span class="help">填写已存在的 faster-whisper CTranslate2 模型目录时会覆盖上面的模型选择，适合离线拷贝模型；留空则使用上方下载目录。</span>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="check ${mock.translateZh ? "on" : ""}" data-action="toggle" data-key="translateZh"><span class="box">${mock.translateZh ? "✓" : ""}</span><div><strong>生成简体中文翻译</strong><span>识别后由 LLM 翻译为简体中文；关闭时只生成本地日语字幕，不调用 LLM。</span></div></div>
+        <div class="check ${mock.llmEnabled ? "on" : ""}" data-action="toggle" data-key="llmEnabled"><span class="box">${mock.llmEnabled ? "✓" : ""}</span><div><strong>使用 LLM 校对与翻译</strong><span>复用「片名翻译」的 OpenAI 兼容配置；未配置时只输出原始日语字幕。</span></div></div>
+        <div class="check ${mock.sidecar ? "on" : ""}" data-action="toggle" data-key="sidecar"><span class="box">${mock.sidecar ? "✓" : ""}</span><div><strong>把字幕写入影片同目录</strong><span>在源视频旁生成 .ja.srt / .zh.srt，供外部播放器自动加载；删除字幕时会一并清理。</span></div></div>
+
+        <div class="row" style="margin-top:16px">
+          <button class="btn primary" data-action="save">保存设置</button>
+        </div>
+        ${mock.notice ? `<p class="notice">${mock.notice}</p>` : ""}
+        ${mock.error ? `<p class="error">${mock.error}</p>` : ""}
+      </section>
+    </div>`;
+}
+
+function detailMarkup(state) {
+  const ready = state === "detailReady";
+  const missing = state === "detailMissing";
+  const downloading = state === "detailDownloading";
+  const envMissing = state === "detailEnvMissing";
+  const longErr = state === "detailLong";
+
+  let subtitleCard = "";
+  if (ready) {
+    subtitleCard = `<div class="row"><h3>字幕</h3>${badge("neutral", "未加入")}</div>
+      <p class="subtitle-desc">尚未为该影片生成字幕。加入后将在后台识别日语语音、由 LLM 校对并翻译为简体中文，生成的 .ja.srt / .zh.srt 会放在影片同目录。</p>
+      <div class="row" style="margin-top:10px"><button class="btn sm primary">生成字幕</button></div>
+      <p class="help" style="margin:10px 0 0;color:var(--faint)">不会自动处理全库影片，只处理你手动加入的影片。</p>`;
+  } else if (missing) {
+    subtitleCard = `<div class="row"><h3>字幕</h3>${badge("warn", "模型未下载")}</div>
+      <div class="banner warn" style="margin-top:10px"><span class="dot"></span><div><strong>字幕模型尚未就绪</strong><span class="detail">请先在设置中下载模型并完成 faster-whisper 环境配置。</span></div></div>
+      <div class="row" style="margin-top:10px"><button class="btn sm primary" data-action="go-settings">前往设置</button></div>
+      <p class="help" style="margin:10px 0 0;color:var(--faint)">不会自动处理全库影片，只处理你手动加入的影片。</p>`;
+  } else if (downloading) {
+    subtitleCard = `<div class="row"><h3>字幕</h3>${badge("accent", "模型下载中 42%")}</div>
+      <p class="subtitle-desc">Large v3 Turbo 正在下载，完成后即可生成字幕。</p>
+      <div class="progress"><i style="width:42%"></i></div>
+      <div class="progress-meta">model.bin · 680 MB / 1.6 GB</div>
+      <div class="row" style="margin-top:10px"><button class="btn sm primary" data-action="go-settings">前往设置查看进度</button></div>`;
+  } else if (envMissing) {
+    subtitleCard = `<div class="row"><h3>字幕</h3>${badge("warn", "环境未就绪")}</div>
+      <div class="banner warn" style="margin-top:10px"><span class="dot"></span><div><strong>尚未检测到 faster-whisper 环境</strong><span class="detail">请先在设置中填写 Python 解释器路径并检测环境。</span></div></div>
+      <div class="row" style="margin-top:10px"><button class="btn sm primary" data-action="go-settings">前往设置</button></div>`;
+  } else if (longErr) {
+    subtitleCard = `<div class="row"><h3>字幕</h3>${badge("err", "失败")}</div>
+      <div class="banner err" style="margin-top:10px"><span class="dot"></span><div><strong>字幕生成失败</strong><span class="detail" style="overflow-wrap:anywhere">${"subtitle_config: 未找到模型目录 H:\\离线模型备份\\faster-whisper-models\\Systran--faster-whisper-large-v3\\snapshots\\edaa852ec7e145841d8ffdb056a99866b5f0a478\\model.bin，请到 设置 → 字幕 重新下载或修改自定义模型目录。"}</span></div></div>
+      <div class="row" style="margin-top:10px"><button class="btn sm primary">重试</button><button class="btn sm primary" data-action="go-settings">前往设置</button><button class="btn sm danger">删除字幕</button></div>`;
+  }
+
+  return `<div class="detail-grid">
+    <div class="detail-left">
+      <div class="fake-cover"></div>
+      <div style="margin-top:14px"><strong style="font-size:16px">SSIS-001 示例影片标题</strong></div>
+      <div class="help" style="margin-top:6px">2026-12-01 · 2 小时 10 分 · 1920×1080 · 4.2 GB</div>
+    </div>
+    <div class="detail-right">
+      <section class="detail-card">
+        <div class="row"><strong style="font-size:12px">刮削状态</strong><span class="spacer"></span>${badge("ok", "已刮削")}</div>
+        <div class="meta">JavBus · 2026-12-28 抓取</div>
+        <div class="meta">尝试 1/3 · 上次刮削记录见任务页</div>
+      </section>
+      <section class="detail-card" id="subtitleCard">${subtitleCard}</section>
+      <section class="detail-card">
+        <h3>更多信息</h3>
+        <div class="meta">中文译名 · 示例译名<br/>原文标题 · 示例原标题<br/>制作商 · 示例制作商</div>
+      </section>
+    </div>
+  </div>`;
+}
+
+function applyStateOverrides(state) {
+  // Reset to default fixtures before applying a named state.
+  mock.models["large-v3-turbo"] = { status: "ready", progress: 1, downloaded: 1617884929, total: 1617884929, file: "model.bin", error: "" };
+  mock.models["large-v3"] = { status: "idle", progress: 0, downloaded: 0, total: 3087284237, file: "model.bin", error: "" };
+  mock.models["medium"] = { status: "idle", progress: 0, downloaded: 0, total: 1527906378, file: "model.bin", error: "" };
+  mock.models["small"] = { status: "idle", progress: 0, downloaded: 0, total: 483546902, file: "model.bin", error: "" };
+  mock.notice = ""; mock.error = "";
+
+  if (state === "missing" || state === "detailMissing") {
+    mock.models["large-v3-turbo"] = { status: "idle", progress: 0, downloaded: 0, total: 1617884929, file: "model.bin", error: "" };
+  }
+  if (state === "envMissing" || state === "detailEnvMissing") {
+    mock.models["large-v3-turbo"].status = "idle";
+  }
+  if (state === "downloading" || state === "detailDownloading") {
+    mock.models["large-v3-turbo"] = { status: "downloading", progress: 0.42, downloaded: 679511669, total: 1617884929, file: "model.bin", error: "" };
+  }
+  if (state === "verifying") {
+    mock.models["large-v3-turbo"] = { status: "verifying", progress: 1, downloaded: 1617884929, total: 1617884929, file: "model.bin", error: "" };
+  }
+  if (state === "error") {
+    mock.models["large-v3-turbo"] = { status: "error", progress: 0.42, downloaded: 679511669, total: 1617884929, file: "model.bin", error: "model.bin 下载中断：connection reset by peer。请检查网络或切换下载源后重试。" };
+  }
+  if (state === "long") {
+    mock.pythonPath = "D:\\AI\\faster-whisper\\venv\\Scripts\\python.exe";
+    mock.customModelDir = "H:\\离线模型备份\\faster-whisper-models\\Systran--faster-whisper-large-v3\\snapshots\\edaa852ec7e145841d8ffdb056a99866b5f0a478";
+  } else if (state !== "envMissing") {
+    mock.pythonPath = "";
+    mock.customModelDir = "";
+  }
+}
+
+function render() {
+  const screen = screenEl.value;
+  const state = stateEl.value;
+  frame.classList.toggle("narrow", viewportEl.value === "narrow");
+  applyStateOverrides(state);
+
+  if (screen === "settings") {
+    headTitle.textContent = "设置";
+    settingsShell.classList.remove("hidden");
+    detailShell.classList.add("hidden");
+    settingsMain.innerHTML = settingsMarkup(state);
+  } else {
+    headTitle.textContent = "返回";
+    settingsShell.classList.add("hidden");
+    detailShell.classList.remove("hidden");
+    detailShell.innerHTML = detailMarkup(state);
+  }
+}
+
+function stopTimer() {
+  if (mock.timer) { clearInterval(mock.timer); mock.timer = null; }
+}
+
+function startMockDownload(modelId) {
+  stopTimer();
+  const st = mock.models[modelId];
+  st.status = "downloading";
+  st.progress = 0;
+  st.downloaded = 0;
+  st.error = "";
+  mock.timer = setInterval(() => {
+    st.downloaded = Math.min(st.total, st.downloaded + Math.round(st.total * 0.04));
+    st.progress = st.downloaded / st.total;
+    if (st.downloaded >= st.total) {
+      clearInterval(mock.timer); mock.timer = null;
+      st.status = "verifying";
+      stateEl.value = "settings";
+      render();
+      setTimeout(() => {
+        if (st.status !== "verifying") return;
+        st.status = "ready"; st.progress = 1;
+        render();
+      }, 900);
+      return;
+    }
+    if (screenEl.value === "detail") {
+      renderDetailIfNeeded(st);
+    } else {
+      render();
+    }
+  }, 220);
+}
+
+function renderDetailIfNeeded(st) {
+  if (st.status === "downloading") {
+    // keep draft's detail card alive if user switched from settings
+    const card = document.getElementById("subtitleCard");
+    if (card && stateEl.value === "detailDownloading") {
+      card.innerHTML = `<div class="row"><h3>字幕</h3>${badge("accent", `模型下载中 ${Math.round(st.progress * 100)}%`)}</div>
+        <p class="subtitle-desc">Large v3 Turbo 正在下载，完成后即可生成字幕。</p>
+        <div class="progress"><i style="width:${Math.round(st.progress * 100)}%"></i></div>
+        <div class="progress-meta">model.bin · ${sizeText(st.downloaded)} / ${sizeText(st.total)}</div>
+        <div class="row" style="margin-top:10px"><button class="btn sm primary" data-action="go-settings">前往设置查看进度</button></div>`;
+    }
+  }
+}
+
+document.addEventListener("click", (e) => {
+  const target = e.target.closest("[data-action]");
+  if (!target) return;
+  const action = target.dataset.action;
+  const modelId = target.dataset.model;
+  if (action === "select") {
+    mock.selected = modelId;
+    render();
+  } else if (action === "download") {
+    stopTimer();
+    startMockDownload(modelId);
+    render();
+  } else if (action === "cancel") {
+    stopTimer();
+    mock.models[modelId].status = "idle";
+    mock.models[modelId].progress = 0;
+    mock.models[modelId].downloaded = 0;
+    render();
+  } else if (action === "delete") {
+    stopTimer();
+    mock.models[modelId].status = "idle";
+    mock.models[modelId].progress = 0;
+    mock.models[modelId].downloaded = 0;
+    render();
+  } else if (action === "toggle") {
+    mock[target.dataset.key] = !mock[target.dataset.key];
+    render();
+  } else if (action === "save") {
+    mock.notice = "设置已保存 ✓";
+    mock.error = "";
+    render();
+  } else if (action === "go-settings") {
+    screenEl.value = "settings";
+    stateEl.value = mock.models[mock.selected].status === "downloading" ? "downloading" : (stateEl.value === "detailEnvMissing" ? "envMissing" : "missing");
+    render();
+  }
+});
+
+screenEl.addEventListener("change", () => {
+  const screen = screenEl.value;
+  if (screen === "settings") {
+    if (!stateEl.value.startsWith("detail") && stateEl.value !== "ready" && stateEl.value !== "missing" && stateEl.value !== "envMissing" && stateEl.value !== "downloading" && stateEl.value !== "verifying" && stateEl.value !== "error" && stateEl.value !== "loading" && stateEl.value !== "long") {
+      stateEl.value = "ready";
+    }
+  } else {
+    stateEl.value = mock.models[mock.selected].status === "downloading" ? "detailDownloading" : "detailReady";
+  }
+  render();
+});
+stateEl.addEventListener("change", render);
+viewportEl.addEventListener("change", render);
+render();
+</script>
+</body>
+</html>

@@ -8,6 +8,7 @@
 #   README.txt          first-run notes for non-technical users
 #   FFmpeg-LICENSE.txt  LGPL license text (required when redistributing)
 #   browser-extension/  optional Chrome/Edge extension for JavDB (load unpacked)
+#   runtime/python/     bundled CPU Python + faster-whisper runtime for subtitles
 #
 # Usage:
 #   scripts/package-windows.sh
@@ -83,6 +84,114 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
     -o build/bin/muse-cli.exe ./cmd/muse-cli
 [ -f build/bin/muse-cli.exe ] || die "build/bin/muse-cli.exe was not produced"
 
+# ---------- bundled subtitle runtime ----------
+
+# CPU-only Python + faster-whisper runtime. The app looks for runtime/python/
+# next to Muse.exe; models are still lazily downloaded from ModelScope.
+PYTHON_EMBED_VERSION="3.12.10"
+PYTHON_EMBED_ASSET="python-${PYTHON_EMBED_VERSION}-embed-amd64.zip"
+PYTHON_EMBED_URLS=(
+    "https://www.python.org/ftp/python/${PYTHON_EMBED_VERSION}/${PYTHON_EMBED_ASSET}"
+    "https://mirrors.huaweicloud.com/python/${PYTHON_EMBED_VERSION}/${PYTHON_EMBED_ASSET}"
+)
+PYTHON_EMBED_SHA256="4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
+RUNTIME_CACHE_DIR="$ROOT/.cache/subtitle-runtime-win64"
+RUNTIME_BUILT="$RUNTIME_CACHE_DIR/python"
+
+file_sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$1" | awk '{print $1}'
+    else
+        printf 'error: sha256sum or shasum is required\n' >&2
+        exit 1
+    fi
+}
+
+find_build_python() {
+    for candidate in python3 python; do
+        if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -m pip --version >/dev/null 2>&1; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+if [ "${MUSE_NO_RUNTIME:-0}" = "1" ]; then
+    step "Skipping subtitle runtime (MUSE_NO_RUNTIME=1)"
+    RUNTIME_READY=0
+else
+    step "Preparing bundled subtitle runtime (Python ${PYTHON_EMBED_VERSION} + faster-whisper, CPU)"
+    BUILD_PYTHON="$(find_build_python)" || die "python3 with pip not found (needed to download/assemble the Windows subtitle runtime)"
+    mkdir -p "$RUNTIME_CACHE_DIR"
+    RUNTIME_STAMP="py${PYTHON_EMBED_VERSION}-$(file_sha256 packaging/subtitle-runtime-requirements.txt)"
+    RUNTIME_STAMP_FILE="$RUNTIME_BUILT/.muse-runtime-stamp"
+
+    EMBED_ZIP="$RUNTIME_CACHE_DIR/$PYTHON_EMBED_ASSET"
+    if [ ! -f "$EMBED_ZIP" ]; then
+        command -v curl >/dev/null 2>&1 || die "curl not found and $EMBED_ZIP is missing"
+        fetched=0
+        for url in "${PYTHON_EMBED_URLS[@]}"; do
+            printf '  downloading %s\n' "$url"
+            if curl -fSL --retry 2 --connect-timeout 20 -o "$EMBED_ZIP.part" "$url"; then
+                mv "$EMBED_ZIP.part" "$EMBED_ZIP"
+                fetched=1
+                break
+            fi
+            rm -f "$EMBED_ZIP.part"
+        done
+        [ "$fetched" = "1" ] || die "could not download Python embeddable zip"
+    else
+        printf '  using cached %s\n' "$EMBED_ZIP"
+    fi
+    got_sha="$(file_sha256 "$EMBED_ZIP")"
+    [ "$got_sha" = "$PYTHON_EMBED_SHA256" ] || die "Python embeddable zip sha256 mismatch: got $got_sha"
+
+    WHEELS_DIR="$RUNTIME_CACHE_DIR/wheels"
+    if [ ! -f "$WHEELS_DIR/.complete" ] || [ "$(cat "$WHEELS_DIR/.complete")" != "$RUNTIME_STAMP" ]; then
+        rm -rf "$WHEELS_DIR"
+        mkdir -p "$WHEELS_DIR"
+        printf '  downloading pinned win_amd64 wheels (cached in .cache/)\n'
+        "$BUILD_PYTHON" -m pip download --quiet --only-binary=:all: \
+            --platform win_amd64 --python-version 3.12 --implementation cp --abi cp312 \
+            --dest "$WHEELS_DIR" -r packaging/subtitle-runtime-requirements.txt
+        printf '%s\n' "$RUNTIME_STAMP" > "$WHEELS_DIR/.complete"
+    else
+        printf '  using cached wheels in %s\n' "$WHEELS_DIR"
+    fi
+
+    if [ -f "$RUNTIME_STAMP_FILE" ] && [ "$(cat "$RUNTIME_STAMP_FILE")" = "$RUNTIME_STAMP" ]; then
+        printf '  using cached runtime in %s\n' "$RUNTIME_BUILT"
+    else
+        rm -rf "$RUNTIME_BUILT.tmp"
+        mkdir -p "$RUNTIME_BUILT.tmp/Lib/site-packages"
+        "$BUILD_PYTHON" - "$EMBED_ZIP" "$RUNTIME_BUILT.tmp" <<'PYRUNTIME'
+import pathlib, sys, zipfile
+zip_path, target = sys.argv[1], pathlib.Path(sys.argv[2])
+with zipfile.ZipFile(zip_path) as archive:
+    archive.extractall(target)
+pth_files = list(target.glob("python*._pth"))
+assert pth_files, "python*._pth not found in embeddable zip"
+pth = pth_files[0]
+text = pth.read_text(encoding="utf-8").replace("#import site", "import site")
+if "Lib\\site-packages" not in text:
+    text = text.rstrip() + "\nLib\\site-packages\n"
+pth.write_text(text, encoding="utf-8")
+PYRUNTIME
+        "$BUILD_PYTHON" -m pip install --quiet --no-index --find-links "$WHEELS_DIR" \
+            --target "$RUNTIME_BUILT.tmp/Lib/site-packages" \
+            --platform win_amd64 --python-version 3.12 --implementation cp --abi cp312 \
+            --only-binary=:all: --no-compile --upgrade \
+            -r packaging/subtitle-runtime-requirements.txt
+        printf '%s\n' "$RUNTIME_STAMP" > "$RUNTIME_BUILT.tmp/.muse-runtime-stamp"
+        rm -rf "$RUNTIME_BUILT"
+        mv "$RUNTIME_BUILT.tmp" "$RUNTIME_BUILT"
+    fi
+    RUNTIME_READY=1
+fi
+
 # ---------- bundled FFmpeg ----------
 
 FFMPEG_FILES=()
@@ -133,6 +242,12 @@ cp build/bin/muse-cli.exe "$STAGE/muse-cli.exe"
 if [ "${#FFMPEG_FILES[@]}" -gt 0 ]; then
     cp "${FFMPEG_FILES[@]}" "$STAGE/"
     cp "$EXTRACT_DIR/LICENSE.txt" "$STAGE/FFmpeg-LICENSE.txt"
+fi
+if [ "${RUNTIME_READY:-0}" = "1" ]; then
+    mkdir -p "$STAGE/runtime"
+    cp -r "$RUNTIME_BUILT" "$STAGE/runtime/python"
+    rm -f "$STAGE/runtime/python/.muse-runtime-stamp"
+    [ -f "$STAGE/runtime/python/LICENSE.txt" ] && cp "$STAGE/runtime/python/LICENSE.txt" "$STAGE/Python-LICENSE.txt"
 fi
 cp packaging/README-Windows.txt "$STAGE/README.txt"
 cp packaging/THIRD-PARTY-NOTICES.txt "$STAGE/THIRD-PARTY-NOTICES.txt"

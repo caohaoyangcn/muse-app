@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import type { SubtitlePipelineState, VideoSubtitleState } from "../types";
+import type { SubtitlePipelineState, SubtitleSetupState, VideoSubtitleState } from "../types";
 import {
+  activeSubtitleDownload,
+  formatSubtitleBytes,
+  subtitleDownloadPercent,
   subtitlePercent,
   subtitlePhase,
   subtitlePipelineSummary,
@@ -116,5 +119,65 @@ describe("sidecar names and summaries", () => {
     expect(subtitlePipelineSummary(pipeline({ paused: true, pausedTasks: 2 }))).toContain("2 条等待继续");
     expect(subtitlePipelineSummary(pipeline({ running: 1, queued: 2 }))).toContain("2 条排队");
     expect(subtitlePipelineSummary(pipeline({}))).toBe("");
+  });
+});
+
+
+describe("subtitle setup helpers", () => {
+  it("formats model sizes in friendly units", () => {
+    expect(formatSubtitleBytes(1617884929)).toBe("1.6 GB");
+    expect(formatSubtitleBytes(483546902)).toBe("484 MB");
+    expect(formatSubtitleBytes(0)).toBe("0 MB");
+  });
+
+  it("reports only the selected model's active download", () => {
+    const setup = {
+      config: { modelId: "large-v3-turbo" },
+      models: [
+        {
+          id: "large-v3-turbo",
+          installed: false,
+          download: {
+            modelId: "large-v3-turbo",
+            status: "downloading",
+            progress: 0.42,
+            downloadedBytes: 42,
+            totalBytes: 100,
+            updatedAt: 0,
+          },
+        },
+        {
+          id: "small",
+          installed: false,
+          download: {
+            modelId: "small",
+            status: "verifying",
+            progress: 1,
+            downloadedBytes: 100,
+            totalBytes: 100,
+            updatedAt: 0,
+          },
+        },
+      ],
+    } as unknown as SubtitleSetupState;
+
+    const active = activeSubtitleDownload(setup);
+    expect(active?.modelId).toBe("large-v3-turbo");
+    expect(subtitleDownloadPercent(active)).toBe(42);
+
+    const switched = {
+      ...setup,
+      config: { ...setup.config, modelId: "small" },
+    } as SubtitleSetupState;
+    expect(activeSubtitleDownload(switched)?.status).toBe("verifying");
+
+    const idle = {
+      ...setup,
+      config: { ...setup.config, modelId: "small" },
+      models: setup.models.map((model) =>
+        model.id === "small" ? { ...model, download: { ...model.download, status: "idle" } } : model,
+      ),
+    } as SubtitleSetupState;
+    expect(activeSubtitleDownload(idle)).toBeNull();
   });
 });

@@ -6,6 +6,8 @@
 // called. This module answers those calls with inert, correctly-shaped data and
 // logs anything it does not know about, which is how a new platform call shows
 // up while capturing screens instead of silently breaking a frame.
+import type { SubtitleConfig } from "../../types";
+import { mockClient } from "./client";
 import { VIDEOS } from "./data";
 
 type Stub = (...args: unknown[]) => unknown;
@@ -176,6 +178,15 @@ const STUBS: Record<string, Stub> = {
   GetLanAccessKey: () => "muse-design-preview",
   RotateLanAccessKey: () => "muse-design-preview",
   GetTrashRetentionDays: () => 14,
+  GetSubtitleSetup: () => mockClient.subtitleSetup(),
+  SetSubtitleConfig: (config: unknown) => mockClient.setSubtitleConfig(config as SubtitleConfig),
+  ProbeSubtitleEnvironment: (force: unknown) =>
+    mockClient.probeSubtitleEnvironment(Boolean(force)),
+  StartSubtitleModelDownload: (modelId: unknown, source: unknown) =>
+    mockClient.startSubtitleModelDownload(String(modelId), String(source ?? "")),
+  CancelSubtitleModelDownload: (modelId: unknown) =>
+    mockClient.cancelSubtitleModelDownload(String(modelId)),
+  DeleteSubtitleModel: (modelId: unknown) => mockClient.deleteSubtitleModel(String(modelId)),
   GetPreviewBatchState: () => previewBatchSnapshot(),
   SetPreviewBatchAuto: (enabled: unknown) => {
     if (enabled) {

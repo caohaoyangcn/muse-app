@@ -16,6 +16,9 @@ import { videoDisplayName } from "../utils/videoName";
 import { providerDisplayName } from "../utils/providerName";
 import { scrapeErrorHint, scrapeErrorLabel, scrapeStatusLabel, scrapeStatusTone } from "../utils/scrapeStatus";
 import {
+  activeSubtitleDownload,
+  formatSubtitleBytes,
+  subtitleDownloadPercent,
   subtitlePercent,
   subtitlePhase,
   subtitleSidecarNames,
@@ -129,8 +132,18 @@ function subtitleBadge(
  * 详情页的「字幕」卡片：手动加入一部影片、暂停/继续、取消、重试、重新生成
  * 或删除字幕。不会全库扫描；只有这里的显式动作会把影片提交给字幕管线。
  */
-function SubtitleSection({ video, blockedReason }: { video: Video; blockedReason?: string }) {
+function SubtitleSection({
+  video,
+  blockedReason,
+  onOpenSettings,
+}: {
+  video: Video;
+  blockedReason?: string;
+  onOpenSettings?: (section?: string) => void;
+}) {
   const query = useLiveQuery(() => client.videoSubtitle(video.id), `subtitle:${video.id}`);
+  const setupQuery = useLiveQuery(() => client.subtitleSetup(), "subtitle-setup");
+  const setup = setupQuery.data;
   const state = query.data;
   const phase = subtitlePhase(state);
   const pipelinePaused = state?.pipelinePaused ?? false;
@@ -140,6 +153,26 @@ function SubtitleSection({ video, blockedReason }: { video: Video; blockedReason
   const stepLabel = subtitleStepLabel(state);
   const sidecars = subtitleSidecarNames(state);
   const badge = subtitleBadge(phase, pipelinePaused);
+  const setupLoading = setupQuery.loading && !setup;
+  const activeDownload = setup?.modelReady ? null : activeSubtitleDownload(setup);
+  const modelMissing = Boolean(setup && !activeDownload && !setup.modelReady);
+  const envMissing = Boolean(setup && setup.modelReady && !setup.environment.available);
+  const headerBadge =
+    phase === "idle" && !setupLoading
+      ? activeDownload
+        ? {
+            label:
+              activeDownload.status === "verifying"
+                ? "模型校验中"
+                : `模型下载中 ${subtitleDownloadPercent(activeDownload)}%`,
+            variant: "purple" as const,
+          }
+        : modelMissing
+          ? { label: "模型未下载", variant: "warning" as const }
+          : envMissing
+            ? { label: "环境未就绪", variant: "warning" as const }
+            : badge
+      : badge;
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -190,15 +223,15 @@ function SubtitleSection({ video, blockedReason }: { video: Video; blockedReason
       <section className="order-[2] min-w-0 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3.5 py-3">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-xs font-semibold">字幕</h3>
-          <Badge label={badge.label} variant={badge.variant} />
+          <Badge label={headerBadge.label} variant={headerBadge.variant} />
         </div>
 
         <div className="mt-2 min-w-0 text-[11px] leading-[1.7] text-[var(--muted)]">
           {query.loading && !state ? (
-            <p className="m-0 flex items-center gap-2">
+            <div className="flex items-center gap-2">
               <Spinner label="读取字幕状态中…" size="sm" />
               正在读取字幕状态…
-            </p>
+            </div>
           ) : errorText ? (
             <Banner
               endContent={
@@ -222,41 +255,108 @@ function SubtitleSection({ video, blockedReason }: { video: Video; blockedReason
           ) : null}
 
           {state && phase === "idle" ? (
-            <>
-              <p className="m-0">
-                {pipelinePaused
-                  ? "字幕管线已暂停，此时加入的影片会停在队列中，不占用 GPU。"
-                  : "尚未为该影片生成字幕。加入后将在后台识别日语语音、由 LLM 校对并翻译为简体中文，生成的 .ja.srt / .zh.srt 会放在影片同目录。"}
-              </p>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <Button
-                  disabled={!!generateBlocked || busy !== null}
-                  icon={<Icon className="size-3.5" name="sparkles" />}
-                  onClick={() => void enqueue(false)}
-                  size="sm"
-                  title={generateBlocked}
-                  variant="primary"
-                >
-                  {busy === "generate" ? "加入中…" : "生成字幕"}
-                </Button>
+            setupLoading ? (
+              <div className="flex items-center gap-2">
+                <Spinner label="读取字幕模型状态中…" size="sm" />
+                正在读取字幕模型状态…
               </div>
-              {generateBlocked ? (
-                <p className="mt-1.5 text-[var(--faint)]">{generateBlocked}</p>
-              ) : null}
-              {pipelinePaused ? (
-                <div className="mt-2">
-                  <Banner
-                    description="恢复管线后开始处理；可在任务页顶部一键继续。"
-                    status="warning"
-                    title="管线已暂停"
+            ) : activeDownload ? (
+              <>
+                <p className="m-0">
+                  {setup?.models.find((model) => model.id === setup.config.modelId)?.label ?? "字幕模型"}{" "}
+                  {activeDownload.status === "verifying"
+                    ? "正在校验 SHA-256，完成后即可生成字幕。"
+                    : "正在下载，完成后即可生成字幕。"}
+                </p>
+                <div className="mt-1.5">
+                  <ProgressBar
+                    isIndeterminate={activeDownload.status === "downloading" && activeDownload.progress <= 0}
+                    isLabelHidden
+                    label="模型下载进度"
+                    value={subtitleDownloadPercent(activeDownload)}
+                    variant="accent"
                   />
                 </div>
-              ) : (
+                <p className="m-0 mt-1 text-[var(--faint)]">
+                  {activeDownload.currentFile || "模型文件"} ·{" "}
+                  {formatSubtitleBytes(activeDownload.downloadedBytes)} /{" "}
+                  {formatSubtitleBytes(activeDownload.totalBytes)}
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Button onClick={() => onOpenSettings?.("subtitle")} size="sm" variant="primary">
+                    前往设置查看进度
+                  </Button>
+                </div>
+              </>
+            ) : modelMissing ? (
+              <>
+                <Banner
+                  description={
+                    setup?.modelProblem ||
+                    "请先在设置中下载模型并完成 faster-whisper 环境配置。"
+                  }
+                  status="warning"
+                  title="字幕模型尚未就绪"
+                />
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Button onClick={() => onOpenSettings?.("subtitle")} size="sm" variant="primary">
+                    前往设置
+                  </Button>
+                </div>
                 <p className="mt-2 text-[var(--faint)]">
                   不会自动处理全库影片，只处理你手动加入的影片。
                 </p>
-              )}
-            </>
+              </>
+            ) : envMissing ? (
+              <>
+                <Banner
+                  description="请先在设置中填写 Python 解释器路径并检测环境。"
+                  status="warning"
+                  title="尚未检测到 faster-whisper 环境"
+                />
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Button onClick={() => onOpenSettings?.("subtitle")} size="sm" variant="primary">
+                    前往设置
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="m-0">
+                  {pipelinePaused
+                    ? "字幕管线已暂停，此时加入的影片会停在队列中，不占用 GPU。"
+                    : "尚未为该影片生成字幕。加入后将在后台识别日语语音、由 LLM 校对并翻译为简体中文，生成的 .ja.srt / .zh.srt 会放在影片同目录。"}
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Button
+                    disabled={!!generateBlocked || busy !== null}
+                    icon={<Icon className="size-3.5" name="sparkles" />}
+                    onClick={() => void enqueue(false)}
+                    size="sm"
+                    title={generateBlocked}
+                    variant="primary"
+                  >
+                    {busy === "generate" ? "加入中…" : "生成字幕"}
+                  </Button>
+                </div>
+                {generateBlocked ? (
+                  <p className="mt-1.5 text-[var(--faint)]">{generateBlocked}</p>
+                ) : null}
+                {pipelinePaused ? (
+                  <div className="mt-2">
+                    <Banner
+                      description="恢复管线后开始处理；可在任务页顶部一键继续。"
+                      status="warning"
+                      title="管线已暂停"
+                    />
+                  </div>
+                ) : (
+                  <p className="mt-2 text-[var(--faint)]">
+                    不会自动处理全库影片，只处理你手动加入的影片。
+                  </p>
+                )}
+              </>
+            )
           ) : null}
 
           {state && phase === "queued" ? (
@@ -450,6 +550,11 @@ function SubtitleSection({ video, blockedReason }: { video: Video; blockedReason
                 >
                   删除字幕
                 </Button>
+                {setup && !setup.ready && !activeDownload ? (
+                  <Button onClick={() => onOpenSettings?.("subtitle")} size="sm">
+                    前往设置
+                  </Button>
+                ) : null}
               </div>
             </>
           ) : null}
@@ -521,7 +626,7 @@ export default function VideoDetailPanel({
   onAction,
 }: {
   video: Video;
-  onOpenSettings: () => void;
+  onOpenSettings: (section?: string) => void;
   onVideoChanged: () => void;
   /** Jump to the aggregated film list for one actor (演员词条快捷跳转). */
   onSelectActor?: (name: string) => void;
@@ -953,7 +1058,7 @@ export default function VideoDetailPanel({
                   </Button>
                 )}
                 {detail?.errorCode === "provider_auth" && (
-                  <Button onClick={onOpenSettings} size="sm">
+                  <Button onClick={() => onOpenSettings("javbus")} size="sm">
                     前往 JavBus 设置
                   </Button>
                 )}
@@ -974,12 +1079,16 @@ export default function VideoDetailPanel({
               </div>
             </section>
 
-            <SubtitleSection blockedReason={playBlockedReason} video={video} />
+            <SubtitleSection
+              blockedReason={playBlockedReason}
+              onOpenSettings={onOpenSettings}
+              video={video}
+            />
 
             <div className="order-[2] flex min-w-0 flex-col gap-2">
               <JavDBRatingCard snapshot={javdb} />
               <JavDBCommentsCard
-                onOpenSettings={onOpenSettings}
+                onOpenSettings={() => onOpenSettings()}
                 onRefresh={() => void syncJavDB()}
                 onRetry={() => void syncJavDB()}
                 retrying={syncingJavDB}

@@ -23,7 +23,11 @@ import type {
   Playlist,
   PreviewState,
   SimilarVideo,
+  SubtitleConfig,
+  SubtitleDownloadState,
+  SubtitleEnvironmentStatus,
   SubtitlePipelineState,
+  SubtitleSetupState,
   TaskCenterDetail,
   TaskCenterPage,
   TaskQuery,
@@ -262,6 +266,40 @@ export function subtitlePipelineState(): Promise<SubtitlePipelineState> {
 export function setSubtitlePipelinePaused(paused: boolean): Promise<SubtitlePipelineState> {
   const action = paused ? "pause" : "resume";
   return jsonRequest<SubtitlePipelineState>(`${API}/subtitles/pipeline/${action}`, "POST");
+}
+
+export function subtitleSetup(): Promise<SubtitleSetupState> {
+  return request<SubtitleSetupState>(`${API}/subtitles/setup`);
+}
+
+export function setSubtitleConfig(config: SubtitleConfig): Promise<void> {
+  return jsonRequest<void>(`${API}/subtitles/setup`, "PUT", config);
+}
+
+export function probeSubtitleEnvironment(force = true): Promise<SubtitleEnvironmentStatus> {
+  return jsonRequest<SubtitleEnvironmentStatus>(`${API}/subtitles/setup/probe`, "POST", { force });
+}
+
+export function startSubtitleModelDownload(
+  modelId: string,
+  source = "",
+): Promise<SubtitleDownloadState> {
+  return jsonRequest<SubtitleDownloadState>(
+    `${API}/subtitles/models/${encodeURIComponent(modelId)}/download`,
+    "POST",
+    { source },
+  );
+}
+
+export function cancelSubtitleModelDownload(modelId: string): Promise<SubtitleDownloadState> {
+  return jsonRequest<SubtitleDownloadState>(
+    `${API}/subtitles/models/${encodeURIComponent(modelId)}/cancel`,
+    "POST",
+  );
+}
+
+export function deleteSubtitleModel(modelId: string): Promise<void> {
+  return jsonRequest<void>(`${API}/subtitles/models/${encodeURIComponent(modelId)}`, "DELETE");
 }
 
 export function listActors(): Promise<ActorSummary[]> {

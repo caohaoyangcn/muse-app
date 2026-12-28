@@ -60,6 +60,19 @@ export type SubtitleRecord = Omit<subtitle.Record, "convertValues">;
 export type VideoSubtitleState = Omit<api.VideoSubtitleState, "convertValues">;
 /** 全局字幕管线的一键暂停/继续状态与计数。 */
 export type SubtitlePipelineState = Omit<api.SubtitlePipelineState, "convertValues">;
+/** 设置 → 字幕：模型懒加载下载与运行环境配置。 */
+export type SubtitleConfig = subtitle.Config;
+export type SubtitleDownloadState = subtitle.DownloadState;
+export type SubtitleEnvironmentStatus = subtitle.EnvironmentStatus;
+export type SubtitleModelStatus = Omit<subtitle.ModelStatus, "convertValues">;
+export type SubtitleSetupState = Omit<
+  api.SubtitleSetupState,
+  "convertValues" | "config" | "models" | "environment"
+> & {
+  config: SubtitleConfig;
+  models: SubtitleModelStatus[];
+  environment: SubtitleEnvironmentStatus;
+};
 
 export type JavTaskOverview = jav.TaskOverview;
 

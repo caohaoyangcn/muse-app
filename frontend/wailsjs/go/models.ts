@@ -110,6 +110,48 @@ export namespace api {
 	        this.currentProgress = source["currentProgress"];
 	    }
 	}
+	export class SubtitleSetupState {
+	    config: subtitle.Config;
+	    resolvedModelDir: string;
+	    models: subtitle.ModelStatus[];
+	    environment: subtitle.EnvironmentStatus;
+	    modelReady: boolean;
+	    modelProblem?: string;
+	    ready: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SubtitleSetupState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.config = this.convertValues(source["config"], subtitle.Config);
+	        this.resolvedModelDir = source["resolvedModelDir"];
+	        this.models = this.convertValues(source["models"], subtitle.ModelStatus);
+	        this.environment = this.convertValues(source["environment"], subtitle.EnvironmentStatus);
+	        this.modelReady = source["modelReady"];
+	        this.modelProblem = source["modelProblem"];
+	        this.ready = source["ready"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class TaskCenterDetail {
 	    task: tasks.Task;
 	    video?: video.Video;
@@ -1091,6 +1133,126 @@ export namespace settings {
 
 export namespace subtitle {
 	
+	export class Config {
+	    pythonPath: string;
+	    modelId: string;
+	    modelDir: string;
+	    device: string;
+	    computeType: string;
+	    language: string;
+	    translateZh: boolean;
+	    writeSidecar: boolean;
+	    downloadSource: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Config(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.pythonPath = source["pythonPath"];
+	        this.modelId = source["modelId"];
+	        this.modelDir = source["modelDir"];
+	        this.device = source["device"];
+	        this.computeType = source["computeType"];
+	        this.language = source["language"];
+	        this.translateZh = source["translateZh"];
+	        this.writeSidecar = source["writeSidecar"];
+	        this.downloadSource = source["downloadSource"];
+	    }
+	}
+	export class DownloadState {
+	    modelId: string;
+	    status: string;
+	    progress: number;
+	    downloadedBytes: number;
+	    totalBytes: number;
+	    currentFile?: string;
+	    source?: string;
+	    error?: string;
+	    updatedAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DownloadState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.modelId = source["modelId"];
+	        this.status = source["status"];
+	        this.progress = source["progress"];
+	        this.downloadedBytes = source["downloadedBytes"];
+	        this.totalBytes = source["totalBytes"];
+	        this.currentFile = source["currentFile"];
+	        this.source = source["source"];
+	        this.error = source["error"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class EnvironmentStatus {
+	    pythonPath: string;
+	    source?: string;
+	    available: boolean;
+	    version?: string;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new EnvironmentStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.pythonPath = source["pythonPath"];
+	        this.source = source["source"];
+	        this.available = source["available"];
+	        this.version = source["version"];
+	        this.error = source["error"];
+	    }
+	}
+	export class ModelStatus {
+	    id: string;
+	    label: string;
+	    description: string;
+	    sizeBytes: number;
+	    recommended: boolean;
+	    installed: boolean;
+	    path: string;
+	    download: DownloadState;
+	
+	    static createFrom(source: any = {}) {
+	        return new ModelStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.label = source["label"];
+	        this.description = source["description"];
+	        this.sizeBytes = source["sizeBytes"];
+	        this.recommended = source["recommended"];
+	        this.installed = source["installed"];
+	        this.path = source["path"];
+	        this.download = this.convertValues(source["download"], DownloadState);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class Record {
 	    videoId: number;
 	    status: string;

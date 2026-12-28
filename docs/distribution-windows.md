@@ -25,13 +25,17 @@ go install github.com/wailsapp/wails/v2/cmd/wails@v2.15.0
    并把 `wails.json` 的版本号写进二进制；
 3. 首次运行从 [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) 下载 **LGPL** 版
    Windows FFmpeg 并缓存在 `.cache/ffmpeg-win64-shared/`（约 78 MB，之后复用）；
-4. 组装 `dist/Muse-<版本>-win64/`，写入 CRLF 换行的 `README.txt` 和许可证文件，并把
+4. 组装字幕用的 CPU Python + faster-whisper 运行时：下载 Python 3.12.10 embeddable zip，
+   按 `packaging/subtitle-runtime-requirements.txt` 用 `pip download` 拉取固定版本的
+   win_amd64/cp312 wheels 并 `pip install --target` 到 `runtime/python/`，缓存在
+   `.cache/subtitle-runtime-win64/`（首次约 100 MB 压缩包，之后复用）；
+5. 组装 `dist/Muse-<版本>-win64/`，写入 CRLF 换行的 `README.txt` 和许可证文件，并把
    `browser-extension/` 一起复制进去（打包前会跑 `node scripts/check-extension.mjs`）；
-5. 压成 `dist/Muse-<版本>-win64.zip`，打印 sha256。
+6. 压成 `dist/Muse-<版本>-win64.zip`，打印 sha256。
 
 在 Apple Silicon Mac 上交叉编译是**已验证可用**的：Wails v2.15 的 Windows 端
 WebView2Loader 是纯 Go 实现，不需要 mingw-w64，也不需要 Windows 机器或虚拟机。
-一次完整打包约 4 分钟（首次多一次 FFmpeg 下载）。
+一次完整打包约 4 分钟（首次多一次 FFmpeg、Python embeddable 与 wheels 下载）。
 
 ## 交付物长这样
 
@@ -44,9 +48,29 @@ Muse-1.0.0-win64/
 ├── avcodec-63.dll 等 7 个 DLL   # 仅 shared 版本需要
 ├── README.txt             # 给朋友看的首次运行说明（含 SmartScreen、防火墙）
 ├── FFmpeg-LICENSE.txt     # LGPL 许可证，再分发时必须保留
+├── Python-LICENSE.txt     # CPython 许可证（内置字幕运行时）
 ├── THIRD-PARTY-NOTICES.txt
+├── runtime/python/        # 内置 CPU Python + faster-whisper（字幕识别，无需用户装 Python）
 └── browser-extension/     # JavDB 浏览器扩展（可选，Chrome「加载已解压的扩展程序」）
 ```
+
+## 字幕运行环境内置，模型按需下载
+
+字幕生成是可选的本地能力。Windows 分发包**内置 CPU 运行时**（`runtime/python/`，
+约 100 MB 压缩后），但**不内嵌** faster-whisper 模型（最大约 3.1 GB）：
+
+- 后端按「显式配置的 Python 路径 → `runtime/python/` 内置运行时 → PATH 中的
+  python/python3」顺序解析解释器，设置页据此显示 `environment.source`
+  （`bundled` / `configured` / `path`）。普通用户无需安装 Python，也不用手填路径；
+  手工路径与自定义模型目录收在「高级设置」里作为可选覆盖。
+- 首次使用时在「设置 → 字幕」按需下载模型，默认保存到数据目录
+  `%LOCALAPPDATA%\Muse\subtitles\models\`（便携模式在 `<exe>/data` 下）。
+  下载源默认 `auto`：优先 ModelScope（大陆可直连），失败回退 HF-Mirror 与
+  Hugging Face；下载带 Range 断点续传与 SHA-256 校验，可在设置中取消或删除。
+- 内置运行时只含 CPU 版依赖，NVIDIA GPU 加速组件留待后续可选包；设置里的推理
+  设备为 `auto` 时会先尝试 GPU，失败自动回退 CPU。
+- 第三方组件说明见 `packaging/THIRD-PARTY-NOTICES.txt`，wheel 自带许可证随
+  `runtime/python/Lib/site-packages/*.dist-info` 一起分发。
 
 两种 FFmpeg 打包方式，按分发渠道挑一个：
 
@@ -64,6 +88,7 @@ MUSE_FFMPEG_FLAVOR=static scripts/package-windows.sh
 ```bash
 MUSE_SKIP_BUILD=1 scripts/package-windows.sh        # 复用 build/bin/Muse.exe（CLI 仍会重新编译）
 MUSE_NO_FFMPEG=1 scripts/package-windows.sh         # 不打包 FFmpeg（对方自己装）
+MUSE_NO_RUNTIME=1 scripts/package-windows.sh        # 不打包字幕 CPU 运行时（退回用户自备 Python）
 MUSE_FFMPEG_ZIP=/path/to/ffmpeg-...-lgpl-shared.zip scripts/package-windows.sh  # 用本地 zip，不联网
 ```
 

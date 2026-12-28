@@ -20,6 +20,7 @@ import (
 	"muse-app/backend/playlist"
 	"muse-app/backend/server"
 	"muse-app/backend/settings"
+	"muse-app/backend/subtitle"
 	"muse-app/backend/tasks"
 	"muse-app/backend/video"
 	"muse-app/backend/watch"
@@ -517,6 +518,57 @@ func (a *App) SetSubtitlePipelinePaused(paused bool) (*api.SubtitlePipelineState
 		return a.lib.PauseSubtitlePipeline()
 	}
 	return a.lib.ResumeSubtitlePipeline()
+}
+
+// GetSubtitleSetup returns the subtitle pipeline settings, model catalog,
+// download progress and Python environment status.
+func (a *App) GetSubtitleSetup() (*api.SubtitleSetupState, error) {
+	if a.lib == nil {
+		return nil, fmt.Errorf("library not initialized")
+	}
+	return a.lib.SubtitleSetup()
+}
+
+// SetSubtitleConfig saves the subtitle model/environment configuration. The
+// caller reloads setup state afterwards (or invalidates the live query).
+func (a *App) SetSubtitleConfig(cfg subtitle.Config) error {
+	if a.lib == nil {
+		return fmt.Errorf("library not initialized")
+	}
+	return a.lib.SetSubtitleConfig(cfg)
+}
+
+// ProbeSubtitleEnvironment re-checks whether the configured Python can import
+// faster_whisper (the settings page's 检测环境 button).
+func (a *App) ProbeSubtitleEnvironment(force bool) (subtitle.EnvironmentStatus, error) {
+	if a.lib == nil {
+		return subtitle.EnvironmentStatus{}, fmt.Errorf("library not initialized")
+	}
+	return a.lib.ProbeSubtitleEnvironment(force)
+}
+
+// StartSubtitleModelDownload starts or resumes downloading a catalog model.
+func (a *App) StartSubtitleModelDownload(modelID string, source string) (subtitle.DownloadState, error) {
+	if a.lib == nil {
+		return subtitle.DownloadState{}, fmt.Errorf("library not initialized")
+	}
+	return a.lib.StartSubtitleModelDownload(modelID, source)
+}
+
+// CancelSubtitleModelDownload cancels an active model download.
+func (a *App) CancelSubtitleModelDownload(modelID string) (subtitle.DownloadState, error) {
+	if a.lib == nil {
+		return subtitle.DownloadState{}, fmt.Errorf("library not initialized")
+	}
+	return a.lib.CancelSubtitleModelDownload(modelID)
+}
+
+// DeleteSubtitleModel removes a downloaded model from the Muse data directory.
+func (a *App) DeleteSubtitleModel(modelID string) error {
+	if a.lib == nil {
+		return fmt.Errorf("library not initialized")
+	}
+	return a.lib.DeleteSubtitleModel(modelID)
 }
 
 // RetranslateAllTitles queues every successfully scraped favorite for a fresh

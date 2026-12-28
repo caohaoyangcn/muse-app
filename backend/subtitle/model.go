@@ -10,7 +10,6 @@ package subtitle
 
 import (
 	"context"
-	"runtime"
 	"strings"
 	"time"
 
@@ -43,14 +42,17 @@ const (
 	OutcomeCancelled = "cancelled"
 )
 
-// Config is the runtime configuration of the subtitle pipeline. The defaults
-// point at the faster-whisper environment already present on this machine; a
-// missing interpreter or model directory falls back to something the user can
-// still diagnose from the task error message.
+// Config is the runtime configuration of the subtitle pipeline. Models are
+// downloaded on demand into the Muse data directory; ModelDir is only an
+// optional user override pointing at an existing local CTranslate2 model.
 type Config struct {
-	// PythonPath is the venv interpreter that has faster-whisper installed.
+	// PythonPath is the interpreter with faster-whisper installed. Empty asks
+	// the service to look for python on PATH.
 	PythonPath string `json:"pythonPath"`
-	// ModelDir is the CTranslate2 model directory (or a Hugging Face model id).
+	// ModelID selects one catalog model under subtitles/models/<id>/.
+	ModelID string `json:"modelId"`
+	// ModelDir is an optional custom CTranslate2 model directory. When set it
+	// overrides ModelID so an offline copy of a model can be used.
 	ModelDir    string `json:"modelDir"`
 	Device      string `json:"device"`
 	ComputeType string `json:"computeType"`
@@ -60,56 +62,53 @@ type Config struct {
 	// WriteSidecar copies generated subtitles next to the source video so
 	// external players pick them up automatically.
 	WriteSidecar bool `json:"writeSidecar"`
-	// LLMEnabled runs Japanese proofreading and Chinese translation.
-	LLMEnabled bool `json:"llmEnabled"`
+	// DownloadSource chooses where lazy model downloads come from.
+	DownloadSource string `json:"downloadSource"`
 }
 
-// DefaultConfig returns the pipeline defaults: Japanese ASR, LLM proofreading
-// and Simplified Chinese translation, and sidecars written next to the video.
+// DefaultConfig returns the fresh-install defaults: the recommended
+// large-v3-turbo model downloaded on demand, automatic GPU/CPU selection,
+// Japanese ASR, LLM proofreading/translation and sidecars next to the video.
 func DefaultConfig() Config {
-	python := `D:\AI\faster-whisper\venv\Scripts\python.exe`
-	if runtime.GOOS != "windows" {
-		python = "python3"
-	}
-	model := `D:\AI\faster-whisper\models\models--Systran--faster-whisper-large-v3\snapshots\edaa852ec7e145841d8ffdb056a99866b5f0a478`
-	if runtime.GOOS != "windows" {
-		model = "large-v3"
-	}
 	return Config{
-		PythonPath:   python,
-		ModelDir:     model,
-		Device:       "cuda",
-		ComputeType:  "int8_float16",
-		Language:     "ja",
-		TranslateZh:  true,
-		WriteSidecar: true,
-		LLMEnabled:   true,
+		PythonPath:     "",
+		ModelID:        DefaultModelID,
+		ModelDir:       "",
+		Device:         "auto",
+		ComputeType:    "auto",
+		Language:       "ja",
+		TranslateZh:    true,
+		WriteSidecar:   true,
+		DownloadSource: SourceAuto,
 	}
 }
 
-// Normalize fills empty fields with defaults and trims whitespace.
+// Normalize fills empty or unknown fields with defaults and trims whitespace.
 func (c Config) Normalize() Config {
 	d := DefaultConfig()
-	if strings.TrimSpace(c.PythonPath) == "" {
-		c.PythonPath = d.PythonPath
+	c.PythonPath = strings.TrimSpace(c.PythonPath)
+	c.ModelID = strings.TrimSpace(c.ModelID)
+	c.ModelDir = strings.TrimSpace(c.ModelDir)
+	c.Device = strings.ToLower(strings.TrimSpace(c.Device))
+	c.ComputeType = strings.ToLower(strings.TrimSpace(c.ComputeType))
+	c.Language = strings.TrimSpace(c.Language)
+	c.DownloadSource = strings.ToLower(strings.TrimSpace(c.DownloadSource))
+
+	if c.ModelID == "" {
+		c.ModelID = d.ModelID
 	}
-	if strings.TrimSpace(c.ModelDir) == "" {
-		c.ModelDir = d.ModelDir
-	}
-	if strings.TrimSpace(c.Device) == "" {
+	if c.Device == "" {
 		c.Device = d.Device
 	}
-	if strings.TrimSpace(c.ComputeType) == "" {
+	if c.ComputeType == "" {
 		c.ComputeType = d.ComputeType
 	}
-	if strings.TrimSpace(c.Language) == "" {
+	if c.Language == "" {
 		c.Language = d.Language
 	}
-	c.PythonPath = strings.TrimSpace(c.PythonPath)
-	c.ModelDir = strings.TrimSpace(c.ModelDir)
-	c.Device = strings.TrimSpace(c.Device)
-	c.ComputeType = strings.TrimSpace(c.ComputeType)
-	c.Language = strings.TrimSpace(c.Language)
+	if c.DownloadSource == "" {
+		c.DownloadSource = d.DownloadSource
+	}
 	return c
 }
 
