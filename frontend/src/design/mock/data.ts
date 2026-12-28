@@ -40,6 +40,8 @@ interface Seed {
   customTitle?: string;
   /** 分集标记; two seeds sharing a code become one collection card. */
   part?: string;
+  /** 已生成简体中文字幕（卡片角标用）。 */
+  subtitleZh?: boolean;
 }
 
 const SEEDS: Seed[] = [
@@ -54,6 +56,7 @@ const SEEDS: Seed[] = [
     hoursAgo: 2,
     liked: 12,
     notes: "第 3 段的海景镜头值得做封面",
+    subtitleZh: true,
   },
   {
     code: "AURA-208",
@@ -76,6 +79,7 @@ const SEEDS: Seed[] = [
     sizeGb: 7.8,
     hoursAgo: 20,
     liked: 31,
+    subtitleZh: true,
   },
   {
     code: "LUMI-317",
@@ -331,6 +335,7 @@ function makeVideo(seed: Seed, index: number): Video {
     sourceOffline: false,
     sourceEnabled: remote,
     backedUp: false,
+    hasZh: seed.subtitleZh === true,
     cloudUrl: "",
     deletedAt: 0,
     deleteReason: "",

@@ -62,6 +62,7 @@ export function makeVideo(overrides: Partial<Video> = {}): Video {
     sourceOffline: false,
     sourceEnabled: false,
     backedUp: false,
+    hasZh: false,
     cloudUrl: "",
     deletedAt: 0,
     deleteReason: "",

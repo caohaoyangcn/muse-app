@@ -17,6 +17,7 @@ import { LoopingClip } from "../../ui/clip";
 import { CoverImage } from "../../ui/cover";
 import { Icon } from "../../ui/icon";
 import { InfiniteListFooter } from "../../ui/infinite-list-footer";
+import { SubtitleBadge } from "../../ui/subtitle-badge";
 import { coverURL } from "../../services/web";
 import { cn } from "../../lib/utils";
 import { MOBILE_BATCH_SIZE, useInfiniteList } from "../../hooks/useInfiniteList";
@@ -99,7 +100,7 @@ function OverlayMeta({ v, faded = false }: { v: Video; faded?: boolean }) {
         faded ? "opacity-0" : "opacity-100",
       )}
     >
-      {v.watchLaterAt > 0 || v.mosaicRestored || v.backedUp ? (
+      {v.watchLaterAt > 0 || v.mosaicRestored || v.backedUp || v.hasZh ? (
         <div className="mb-1 flex flex-wrap gap-1">
           {v.watchLaterAt > 0 ? (
             <Badge
@@ -111,6 +112,7 @@ function OverlayMeta({ v, faded = false }: { v: Video; faded?: boolean }) {
           ) : null}
           {v.mosaicRestored ? <Badge className={compactBadgeClass} label="马赛克破解" variant="purple" /> : null}
           {v.backedUp ? <Badge className={compactBadgeClass} label="已备份" variant="success" /> : null}
+          <SubtitleBadge hasZh={v.hasZh} />
         </div>
       ) : null}
       {/* Text owns the clamp so a long 译名 ellipsizes and reveals itself on
@@ -505,6 +507,7 @@ export function VideoList({
                     ) : null}
                     {v.mosaicRestored ? <Badge className={compactBadgeClass} label="马赛克破解" variant="purple" /> : null}
                     {v.backedUp ? <Badge className={compactBadgeClass} label="已备份" variant="success" /> : null}
+                    <SubtitleBadge hasZh={v.hasZh} />
                   </span>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">

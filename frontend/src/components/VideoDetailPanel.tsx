@@ -44,6 +44,7 @@ import { Dialog, DialogCloseButton, DialogContent } from "../ui/dialog";
 import { Disclosure } from "../ui/disclosure";
 import { Icon } from "../ui/icon";
 import { StatusLine, statusLineMetaClass } from "../ui/status-line";
+import { SubtitleBadge } from "../ui/subtitle-badge";
 import SimilarVideos from "./SimilarVideos";
 import HighlightMomentsSection from "./HighlightMomentsSection";
 import { JavDBCommentsCard, JavDBRatingCard } from "../views/javdb/JavDBSections";
@@ -875,6 +876,7 @@ export default function VideoDetailPanel({
           {codeForCopy && <Badge label={codeForCopy} variant="neutral" />}
           {video.mosaicRestored && <Badge label="马赛克破解" variant="purple" />}
           {video.backedUp && <Badge label="已备份" variant="success" />}
+          <SubtitleBadge compact={false} hasZh={video.hasZh} />
         </div>
 
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">

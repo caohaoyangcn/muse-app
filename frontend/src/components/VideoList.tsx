@@ -12,6 +12,7 @@ import { Button } from "../ui/button";
 import { CoverImage } from "../ui/cover";
 import { Icon } from "../ui/icon";
 import { InfiniteListFooter } from "../ui/infinite-list-footer";
+import { SubtitleBadge } from "../ui/subtitle-badge";
 import { scrollToTop } from "../utils/scroll";
 
 /**
@@ -177,6 +178,7 @@ export default function VideoList({
                     {v.backedUp ? (
                       <Badge className={compactBadgeClass} label="已备份" variant="success" />
                     ) : null}
+                    <SubtitleBadge hasZh={v.hasZh} />
                     {watchLaterCount > 0 ? (
                       <Badge
                         className={compactBadgeClass}

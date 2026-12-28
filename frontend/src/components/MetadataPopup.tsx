@@ -9,6 +9,7 @@ import {
 } from "../utils/format";
 import { videoDisplayName } from "../utils/videoName";
 import { Badge, HoverCard } from "../ui/astryx";
+import { SubtitleBadge } from "../ui/subtitle-badge";
 
 /**
  * Shared hover wrapper for any video card so the single-video grid and the
@@ -57,6 +58,7 @@ export default function MetadataPopup({ video }: { video: Video }) {
         <div className="min-w-0 break-all font-semibold">{videoDisplayName(video)}</div>
         {video.mosaicRestored && <Badge label="马赛克破解" variant="purple" />}
         {video.backedUp && <Badge label="已备份" variant="success" />}
+        <SubtitleBadge hasZh={video.hasZh} />
       </div>
       <dl className="m-0">
         {rows.map(([k, v]) => (

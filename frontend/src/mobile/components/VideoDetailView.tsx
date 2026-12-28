@@ -38,6 +38,7 @@ import { Disclosure } from "../../ui/disclosure";
 import { MediaWell } from "../../ui/cover";
 import { Icon } from "../../ui/icon";
 import { StatusLine, statusLineMetaClass } from "../../ui/status-line";
+import { SubtitleBadge } from "../../ui/subtitle-badge";
 import { SimilarVideos } from "./SimilarVideos";
 import { HighlightMoments } from "./HighlightMoments";
 import { JavDBCommentsCard, JavDBRatingCard } from "../../views/javdb/JavDBSections";
@@ -195,7 +196,12 @@ export function VideoDetailView({
     // 仍然禁选，避免点卡片或滚动时误选 UI 文本（见 mobile.css）。
     <div className="flex h-full select-text flex-col">
       <DetailHeader
-        badge={v.mosaicRestored ? <Badge label="马赛克破解" variant="purple" /> : null}
+        badge={
+          <>
+            {v.mosaicRestored ? <Badge label="马赛克破解" variant="purple" /> : null}
+            <SubtitleBadge compact={false} hasZh={v.hasZh} />
+          </>
+        }
         onBack={onBack}
         onEdit={() => onEdit(v)}
         title={videoName(v)}

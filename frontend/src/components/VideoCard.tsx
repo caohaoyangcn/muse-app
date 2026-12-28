@@ -9,6 +9,7 @@ import { Badge, ClickableCard, Spinner, Text, compactBadgeClass } from "../ui/as
 import { Button } from "../ui/button";
 import { CoverImage } from "../ui/cover";
 import { Icon } from "../ui/icon";
+import { SubtitleBadge } from "../ui/subtitle-badge";
 
 /**
  * 收藏库的卡片（画布 `01 · 收藏库 · 桌面 1440×900`）。
@@ -163,6 +164,7 @@ export default function VideoCard({
             {video.backedUp ? (
               <Badge className={compactBadgeClass} label="已备份" variant="success" />
             ) : null}
+            <SubtitleBadge hasZh={video.hasZh} />
           </div>
           <div className="mt-0.5 flex items-center gap-2 text-[11px] leading-4 text-[var(--muted)]">
             <span className="truncate">{missing ? "找不到文件" : meta}</span>
