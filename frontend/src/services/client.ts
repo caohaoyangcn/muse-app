@@ -27,11 +27,13 @@ import type {
   Playlist,
   PreviewState,
   SimilarVideo,
+  SubtitlePipelineState,
   TaskCenterDetail,
   TaskCenterPage,
   TaskQuery,
   TaskRecord,
   TrashSnapshot,
+  VideoSubtitleState,
   Video,
 } from "../types";
 
@@ -73,6 +75,14 @@ export interface MuseClient {
   resumeTask(id: number): Promise<void>;
   cancelTask(id: number): Promise<void>;
   retryTask(id: number): Promise<TaskRecord>;
+
+  // ---- subtitle pipeline ----
+  videoSubtitle(videoId: number): Promise<VideoSubtitleState>;
+  enqueueVideoSubtitle(videoId: number, force?: boolean): Promise<VideoSubtitleState>;
+  cancelVideoSubtitle(videoId: number): Promise<void>;
+  deleteVideoSubtitle(videoId: number): Promise<void>;
+  subtitlePipelineState(): Promise<SubtitlePipelineState>;
+  setSubtitlePipelinePaused(paused: boolean): Promise<SubtitlePipelineState>;
 
   // ---- duplicate reads ----
   listJavDuplicates(includeIgnored?: boolean): Promise<JavDuplicateGroup[]>;
@@ -157,6 +167,12 @@ export const client: MuseClient = {
   resumeTask: (id) => bound().resumeTask(id),
   cancelTask: (id) => bound().cancelTask(id),
   retryTask: (id) => bound().retryTask(id),
+  videoSubtitle: (videoId) => bound().videoSubtitle(videoId),
+  enqueueVideoSubtitle: (videoId, force) => bound().enqueueVideoSubtitle(videoId, force),
+  cancelVideoSubtitle: (videoId) => bound().cancelVideoSubtitle(videoId),
+  deleteVideoSubtitle: (videoId) => bound().deleteVideoSubtitle(videoId),
+  subtitlePipelineState: () => bound().subtitlePipelineState(),
+  setSubtitlePipelinePaused: (paused) => bound().setSubtitlePipelinePaused(paused),
 
   listJavDuplicates: (includeIgnored) => bound().listJavDuplicates(includeIgnored),
   listContentDuplicates: (includeIgnored) => bound().listContentDuplicates(includeIgnored),

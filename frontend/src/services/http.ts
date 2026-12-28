@@ -23,12 +23,14 @@ import type {
   Playlist,
   PreviewState,
   SimilarVideo,
+  SubtitlePipelineState,
   TaskCenterDetail,
   TaskCenterPage,
   TaskQuery,
   TaskRecord,
   TrashSnapshot,
   Video,
+  VideoSubtitleState,
 } from "../types";
 
 const API = "/api";
@@ -230,6 +232,36 @@ export function cancelTask(id: number): Promise<void> {
 
 export function retryTask(id: number): Promise<TaskRecord> {
   return jsonRequest<TaskRecord>(`${API}/tasks/${id}/retry`, "POST");
+}
+
+// ---------- subtitle pipeline ----------
+
+export function videoSubtitle(videoId: number): Promise<VideoSubtitleState> {
+  return request<VideoSubtitleState>(`${API}/videos/${videoId}/subtitle`);
+}
+
+export function enqueueVideoSubtitle(
+  videoId: number,
+  force = false,
+): Promise<VideoSubtitleState> {
+  return jsonRequest<VideoSubtitleState>(`${API}/videos/${videoId}/subtitle`, "POST", { force });
+}
+
+export function cancelVideoSubtitle(videoId: number): Promise<void> {
+  return jsonRequest<void>(`${API}/videos/${videoId}/subtitle/cancel`, "POST");
+}
+
+export function deleteVideoSubtitle(videoId: number): Promise<void> {
+  return jsonRequest<void>(`${API}/videos/${videoId}/subtitle`, "DELETE");
+}
+
+export function subtitlePipelineState(): Promise<SubtitlePipelineState> {
+  return request<SubtitlePipelineState>(`${API}/subtitles/pipeline`);
+}
+
+export function setSubtitlePipelinePaused(paused: boolean): Promise<SubtitlePipelineState> {
+  const action = paused ? "pause" : "resume";
+  return jsonRequest<SubtitlePipelineState>(`${API}/subtitles/pipeline/${action}`, "POST");
 }
 
 export function listActors(): Promise<ActorSummary[]> {

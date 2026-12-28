@@ -2,6 +2,9 @@ import { useMemo, useState } from "react";
 
 import type { Video } from "../types";
 import { cn } from "../lib/utils";
+import { useLiveQuery } from "../hooks/useLiveQuery";
+import { client } from "../services/client";
+import { invalidate } from "../services/live";
 import { Button } from "../ui/button";
 import { Icon } from "../ui/icon";
 import {
@@ -20,6 +23,7 @@ import {
   TaskVideoGroupHeader,
 } from "../views/tasks/TaskCenterParts";
 import { useTaskCenter, useTaskDetail } from "../views/tasks/useTaskCenter";
+import { subtitlePipelineSummary } from "../utils/subtitle";
 import {
   groupTasksByVideo,
   taskFilterCount,
@@ -37,6 +41,12 @@ export default function TaskBoard({
 }) {
   const [filterOpen, setFilterOpen] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
+  const [subtitleBusy, setSubtitleBusy] = useState(false);
+  const [subtitleError, setSubtitleError] = useState<string | null>(null);
+  const subtitlePipeline = useLiveQuery(
+    () => client.subtitlePipelineState(),
+    "subtitle-pipeline",
+  );
   const center = useTaskCenter();
   const data = center.data;
   const facets = data?.facets;
@@ -49,11 +59,30 @@ export default function TaskBoard({
   const totalAll = totalTaskCount(facets);
   const runningCount = facets?.statuses?.running ?? 0;
   const waitingCount = facets?.statuses?.waiting ?? 0;
+  const pipelineSummary = subtitlePipelineSummary(subtitlePipeline.data);
   const summary = data
-    ? `${data.total} 条任务${hasFilter ? `（共 ${totalAll} 条）` : ""} · ${runningCount} 条运行中${waitingCount > 0 ? ` · ${waitingCount} 条等待访问 JavDB` : ""} · 每条任务都关联原影片`
+    ? `${data.total} 条任务${hasFilter ? `（共 ${totalAll} 条）` : ""} · ${runningCount} 条运行中${waitingCount > 0 ? ` · ${waitingCount} 条等待访问 JavDB` : ""}${pipelineSummary ? ` · ${pipelineSummary}` : ""} · 每条任务都关联原影片`
     : center.loading
       ? "正在读取任务，按原影片整理列表…"
       : "无法读取任务状态";
+
+  const toggleSubtitlePipeline = async () => {
+    const next = !(subtitlePipeline.data?.paused ?? false);
+    setSubtitleBusy(true);
+    setSubtitleError(null);
+    try {
+      await client.setSubtitlePipelinePaused(next);
+      invalidate();
+      onNotify?.(next ? "字幕管线已暂停，已释放 GPU" : "字幕管线已继续", "success");
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      setSubtitleError(message);
+      onNotify?.(message, "error");
+    } finally {
+      setSubtitleBusy(false);
+    }
+  };
+  const subtitlePaused = subtitlePipeline.data?.paused ?? false;
 
   const selectTask = (taskId: number) => {
     setSelectedTaskId((current) => (current === taskId ? null : taskId));
@@ -64,11 +93,41 @@ export default function TaskBoard({
       <header className="flex flex-wrap items-baseline gap-2">
         <h2 className="m-0 text-[17px] font-semibold leading-6">任务</h2>
         <span className="text-[12px] leading-5 text-[var(--muted)]">{summary}</span>
-        <span className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-[var(--faint)]">
-          <span aria-hidden="true" className="size-1.5 rounded-full bg-[var(--accent)]" />
-          实时更新
-        </span>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <Button
+            disabled={subtitleBusy || subtitlePipeline.loading}
+            icon={<Icon className="size-3.5" name="sparkles" />}
+            onClick={() => void toggleSubtitlePipeline()}
+            size="sm"
+            title={
+              subtitlePaused
+                ? "继续处理排队和已暂停的字幕任务"
+                : "立即暂停字幕任务并释放 GPU；已完成片段保留，可随时继续"
+            }
+            variant={subtitlePaused ? "primary" : "default"}
+          >
+            {subtitleBusy
+              ? subtitlePaused
+                ? "继续中…"
+                : "暂停中…"
+              : subtitlePaused
+                ? "继续字幕管线"
+                : "暂停字幕管线"}
+          </Button>
+          <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--faint)]">
+            <span aria-hidden="true" className="size-1.5 rounded-full bg-[var(--accent)]" />
+            实时更新
+          </span>
+        </div>
       </header>
+      {subtitleError ? (
+        <div
+          className="flex items-center gap-2 rounded-[var(--radius)] border border-[var(--danger)]/30 bg-[var(--danger)]/10 px-3 py-2 text-[12px] text-[var(--danger)]"
+          role="alert"
+        >
+          <span className="min-w-0 truncate">{subtitleError}</span>
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-[220px] flex-1">

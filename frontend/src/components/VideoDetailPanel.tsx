@@ -15,6 +15,14 @@ import { formatDateTime, formatReleaseDate } from "../utils/datetime";
 import { videoDisplayName } from "../utils/videoName";
 import { providerDisplayName } from "../utils/providerName";
 import { scrapeErrorHint, scrapeErrorLabel, scrapeStatusLabel, scrapeStatusTone } from "../utils/scrapeStatus";
+import {
+  subtitlePercent,
+  subtitlePhase,
+  subtitleSidecarNames,
+  subtitleStepLabel,
+  subtitleSummary,
+  type SubtitlePhase,
+} from "../utils/subtitle";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import {
@@ -22,6 +30,7 @@ import {
   Banner,
   ClickableCard,
   MoreMenu,
+  ProgressBar,
   RadioList,
   RadioListItem,
   Spinner,
@@ -89,6 +98,396 @@ function MetaRow({ label, children }: { label: string; children: React.ReactNode
       <span className="w-[74px] shrink-0 text-[11px] leading-5 text-[var(--faint)]">{label}</span>
       <span className="min-w-0 flex-1 break-words leading-5 text-[var(--text)]">{children}</span>
     </div>
+  );
+}
+
+
+function subtitleBadge(
+  phase: SubtitlePhase,
+  pipelinePaused: boolean,
+): { label: string; variant: "neutral" | "purple" | "success" | "warning" | "error" } {
+  if (phase === "idle" && pipelinePaused) return { label: "管线已暂停", variant: "warning" };
+  switch (phase) {
+    case "idle":
+      return { label: "未加入", variant: "neutral" };
+    case "queued":
+      return { label: "排队中", variant: "neutral" };
+    case "running":
+      return { label: "识别中", variant: "purple" };
+    case "paused":
+      return { label: "已暂停", variant: "warning" };
+    case "ready":
+      return { label: "已完成", variant: "success" };
+    case "partial":
+      return { label: "部分完成", variant: "warning" };
+    case "failed":
+      return { label: "失败", variant: "error" };
+  }
+}
+
+/**
+ * 详情页的「字幕」卡片：手动加入一部影片、暂停/继续、取消、重试、重新生成
+ * 或删除字幕。不会全库扫描；只有这里的显式动作会把影片提交给字幕管线。
+ */
+function SubtitleSection({ video, blockedReason }: { video: Video; blockedReason?: string }) {
+  const query = useLiveQuery(() => client.videoSubtitle(video.id), `subtitle:${video.id}`);
+  const state = query.data;
+  const phase = subtitlePhase(state);
+  const pipelinePaused = state?.pipelinePaused ?? false;
+  const record = state?.record ?? null;
+  const task = state?.task ?? null;
+  const percent = subtitlePercent(state);
+  const stepLabel = subtitleStepLabel(state);
+  const sidecars = subtitleSidecarNames(state);
+  const badge = subtitleBadge(phase, pipelinePaused);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const generateBlocked =
+    blockedReason ??
+    (video.sourceId > 0 ? "网盘影片暂不支持本机语音识别，请使用本地文件" : undefined);
+
+  const run = async (key: string, action: () => Promise<unknown>) => {
+    setBusy(key);
+    setActionError(null);
+    try {
+      await action();
+      invalidate();
+      query.reload();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const enqueue = (force: boolean) =>
+    run(force ? "regenerate" : "generate", () => client.enqueueVideoSubtitle(video.id, force));
+  const pauseTask = () => {
+    if (!task) return;
+    void run("pause", () => client.pauseTask(task.id));
+  };
+  const resumeTask = () => {
+    if (pipelinePaused) {
+      void run("resume", () => client.setSubtitlePipelinePaused(false));
+      return;
+    }
+    if (!task) return;
+    void run("resume", () => client.resumeTask(task.id));
+  };
+  const cancelTask = () => void run("cancel", () => client.cancelVideoSubtitle(video.id));
+  const deleteSubtitle = () =>
+    void run("delete", async () => {
+      await client.deleteVideoSubtitle(video.id);
+      setConfirmDelete(false);
+    });
+
+  const errorText = actionError ?? query.error;
+
+  return (
+    <>
+      <section className="order-[2] min-w-0 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] px-3.5 py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-xs font-semibold">字幕</h3>
+          <Badge label={badge.label} variant={badge.variant} />
+        </div>
+
+        <div className="mt-2 min-w-0 text-[11px] leading-[1.7] text-[var(--muted)]">
+          {query.loading && !state ? (
+            <p className="m-0 flex items-center gap-2">
+              <Spinner label="读取字幕状态中…" size="sm" />
+              正在读取字幕状态…
+            </p>
+          ) : errorText ? (
+            <Banner
+              endContent={
+                <Button
+                  onClick={() => {
+                    setActionError(null);
+                    query.reload();
+                  }}
+                  size="sm"
+                >
+                  重试
+                </Button>
+              }
+              status="error"
+              title={errorText}
+            />
+          ) : null}
+
+          {!state && !query.loading && !errorText ? (
+            <p className="m-0">尚未读取到字幕状态。</p>
+          ) : null}
+
+          {state && phase === "idle" ? (
+            <>
+              <p className="m-0">
+                {pipelinePaused
+                  ? "字幕管线已暂停，此时加入的影片会停在队列中，不占用 GPU。"
+                  : "尚未为该影片生成字幕。加入后将在后台识别日语语音、由 LLM 校对并翻译为简体中文，生成的 .ja.srt / .zh.srt 会放在影片同目录。"}
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <Button
+                  disabled={!!generateBlocked || busy !== null}
+                  icon={<Icon className="size-3.5" name="sparkles" />}
+                  onClick={() => void enqueue(false)}
+                  size="sm"
+                  title={generateBlocked}
+                  variant="primary"
+                >
+                  {busy === "generate" ? "加入中…" : "生成字幕"}
+                </Button>
+              </div>
+              {generateBlocked ? (
+                <p className="mt-1.5 text-[var(--faint)]">{generateBlocked}</p>
+              ) : null}
+              {pipelinePaused ? (
+                <div className="mt-2">
+                  <Banner
+                    description="恢复管线后开始处理；可在任务页顶部一键继续。"
+                    status="warning"
+                    title="管线已暂停"
+                  />
+                </div>
+              ) : (
+                <p className="mt-2 text-[var(--faint)]">
+                  不会自动处理全库影片，只处理你手动加入的影片。
+                </p>
+              )}
+            </>
+          ) : null}
+
+          {state && phase === "queued" ? (
+            <>
+              <p className="m-0">已加入队列，等待 GPU 空闲后开始。</p>
+              {stepLabel ? <p className="m-0 mt-1 text-[var(--muted)]">{stepLabel}</p> : null}
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <Button
+                  disabled={busy !== null || !task}
+                  onClick={pauseTask}
+                  size="sm"
+                >
+                  {busy === "pause" ? "暂停中…" : "暂停"}
+                </Button>
+                <Button
+                  disabled={busy !== null}
+                  onClick={cancelTask}
+                  size="sm"
+                  variant="danger"
+                >
+                  {busy === "cancel" ? "取消中…" : "移出队列"}
+                </Button>
+              </div>
+            </>
+          ) : null}
+
+          {state && phase === "running" ? (
+            <>
+              <p className="m-0">{stepLabel || "语音识别中…"}</p>
+              <div className="mt-1.5">
+                <ProgressBar
+                  isIndeterminate={percent === null}
+                  isLabelHidden
+                  label="字幕生成进度"
+                  value={percent ?? 0}
+                  variant="accent"
+                />
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <Button
+                  disabled={busy !== null || !task}
+                  onClick={pauseTask}
+                  size="sm"
+                >
+                  {busy === "pause" ? "暂停中…" : "暂停"}
+                </Button>
+                <Button
+                  disabled={busy !== null}
+                  onClick={cancelTask}
+                  size="sm"
+                  variant="danger"
+                >
+                  {busy === "cancel" ? "取消中…" : "取消"}
+                </Button>
+              </div>
+              <p className="mt-2 text-[var(--faint)]">
+                暂停会立即停止识别进程释放 GPU；已完成片段保留，继续时从断点续跑。
+              </p>
+            </>
+          ) : null}
+
+          {state && phase === "paused" ? (
+            <>
+              <p className="m-0">任务已暂停，GPU 空闲。进度与已完成片段已保留。</p>
+              {stepLabel ? <p className="m-0 mt-1 text-[var(--muted)]">{stepLabel}</p> : null}
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <Button
+                  disabled={busy !== null || (!pipelinePaused && !task)}
+                  onClick={resumeTask}
+                  size="sm"
+                  variant="primary"
+                >
+                  {busy === "resume" ? "继续中…" : "继续"}
+                </Button>
+                <Button
+                  disabled={busy !== null}
+                  onClick={cancelTask}
+                  size="sm"
+                  variant="danger"
+                >
+                  {busy === "cancel" ? "取消中…" : "取消"}
+                </Button>
+              </div>
+              {pipelinePaused ? (
+                <p className="mt-2 text-[var(--faint)]">
+                  字幕管线已暂停，继续将恢复管线并处理所有已暂停的字幕任务。
+                </p>
+              ) : null}
+            </>
+          ) : null}
+
+          {state && phase === "ready" ? (
+            <>
+              <p className="m-0">{subtitleSummary(state)}</p>
+              {sidecars.length > 0 ? (
+                <p className="m-0 mt-1 text-[var(--faint)]">
+                  已写入影片同目录：
+                  {sidecars.map((name, index) => (
+                    <span key={name}>
+                      {index > 0 ? "、" : null}
+                      <code>{name}</code>
+                    </span>
+                  ))}
+                </p>
+              ) : (
+                <p className="m-0 mt-1 text-[var(--faint)]">
+                  字幕保存在 Muse 数据目录（未写入影片目录）。
+                </p>
+              )}
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <Button
+                  disabled={busy !== null || !!generateBlocked}
+                  onClick={() => void enqueue(true)}
+                  size="sm"
+                  title={generateBlocked}
+                >
+                  {busy === "regenerate" ? "提交中…" : "重新生成"}
+                </Button>
+                <Button
+                  disabled={busy !== null}
+                  onClick={() => setConfirmDelete(true)}
+                  size="sm"
+                  variant="danger"
+                >
+                  删除字幕
+                </Button>
+              </div>
+            </>
+          ) : null}
+
+          {state && phase === "partial" ? (
+            <>
+              <p className="m-0">{subtitleSummary(state)}</p>
+              {record?.error ? (
+                <div className="mt-2">
+                  <Banner description={record.error} status="warning" title="部分批次未完成" />
+                </div>
+              ) : null}
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <Button
+                  disabled={busy !== null || !!generateBlocked}
+                  onClick={() => void enqueue(false)}
+                  size="sm"
+                  title={generateBlocked}
+                  variant="primary"
+                >
+                  {busy === "generate" ? "提交中…" : "重试"}
+                </Button>
+                <Button
+                  disabled={busy !== null || !!generateBlocked}
+                  onClick={() => void enqueue(true)}
+                  size="sm"
+                  title={generateBlocked}
+                >
+                  {busy === "regenerate" ? "提交中…" : "重新生成"}
+                </Button>
+                <Button
+                  disabled={busy !== null}
+                  onClick={() => setConfirmDelete(true)}
+                  size="sm"
+                  variant="danger"
+                >
+                  删除字幕
+                </Button>
+              </div>
+            </>
+          ) : null}
+
+          {state && phase === "failed" ? (
+            <>
+              <Banner
+                description={record?.error || record?.message || "字幕生成失败"}
+                status="error"
+                title="字幕生成失败"
+              />
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <Button
+                  disabled={busy !== null || !!generateBlocked}
+                  onClick={() => void enqueue(false)}
+                  size="sm"
+                  title={generateBlocked}
+                  variant="primary"
+                >
+                  {busy === "generate" ? "提交中…" : "重试"}
+                </Button>
+                <Button
+                  disabled={busy !== null}
+                  onClick={() => setConfirmDelete(true)}
+                  size="sm"
+                  variant="danger"
+                >
+                  删除字幕
+                </Button>
+              </div>
+            </>
+          ) : null}
+        </div>
+      </section>
+
+      <Dialog
+        label="删除字幕"
+        onOpenChange={setConfirmDelete}
+        open={confirmDelete}
+        width="min(420px, calc(100vw - 48px))"
+      >
+        <DialogContent className="p-4">
+          <DialogCloseButton />
+          <h3 className="m-0 text-sm font-semibold">删除这部影片的字幕？</h3>
+          <p className="mt-2 text-xs leading-5 text-[var(--muted)]">
+            会删除 Muse 数据目录中的字幕、识别缓存，以及影片同目录的 .ja.srt / .zh.srt；影片文件本身不受影响。
+          </p>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button
+              disabled={busy === "delete"}
+              onClick={() => setConfirmDelete(false)}
+              size="sm"
+            >
+              取消
+            </Button>
+            <Button
+              disabled={busy === "delete"}
+              onClick={deleteSubtitle}
+              size="sm"
+              variant="danger"
+            >
+              {busy === "delete" ? "删除中…" : "删除字幕"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -574,6 +973,8 @@ export default function VideoDetailPanel({
                 )}
               </div>
             </section>
+
+            <SubtitleSection blockedReason={playBlockedReason} video={video} />
 
             <div className="order-[2] flex min-w-0 flex-col gap-2">
               <JavDBRatingCard snapshot={javdb} />

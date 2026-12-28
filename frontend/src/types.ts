@@ -1,6 +1,6 @@
 // Types re-export the Wails-generated models so the bindings stay the single
 // source of truth for backend shapes.
-import { api, cloud, jav, javdb, main, playlist, server, tasks, video, watch } from "../wailsjs/go/models";
+import { api, cloud, jav, javdb, main, playlist, server, subtitle, tasks, video, watch } from "../wailsjs/go/models";
 
 export type Video = video.Video;
 /** 一个片单：内置置顶的稍后再看（id 0）或用户自定义片单。 */
@@ -54,6 +54,12 @@ export type ContentScanStatus = video.ContentScanStatus;
 export type FileScanStatus = video.FileScanStatus;
 /** One volume's attachment state as the backend last observed it. */
 export type VolumeChange = video.VolumeChange;
+
+/** 单部影片的字幕记录、最新字幕任务与管线暂停状态。 */
+export type SubtitleRecord = Omit<subtitle.Record, "convertValues">;
+export type VideoSubtitleState = Omit<api.VideoSubtitleState, "convertValues">;
+/** 全局字幕管线的一键暂停/继续状态与计数。 */
+export type SubtitlePipelineState = Omit<api.SubtitlePipelineState, "convertValues">;
 
 export type JavTaskOverview = jav.TaskOverview;
 

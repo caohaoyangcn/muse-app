@@ -6,7 +6,8 @@ export type TaskTypeKey =
   | "scrape"
   | "title_translation"
   | "actor_fill"
-  | "javdb_sync";
+  | "javdb_sync"
+  | "subtitle";
 
 export type TaskStatusKey =
   | "queued"
@@ -55,6 +56,7 @@ export const TASK_TYPE_ORDER: TaskTypeKey[] = [
   "title_translation",
   "actor_fill",
   "javdb_sync",
+  "subtitle",
 ];
 
 export const TASK_TYPE_META: Record<TaskTypeKey, TaskTypeMeta> = {
@@ -93,6 +95,15 @@ export const TASK_TYPE_META: Record<TaskTypeKey, TaskTypeMeta> = {
     background: "rgba(224, 182, 79, 0.12)",
     border: "rgba(224, 182, 79, 0.26)",
     steps: ["打开 JavDB 页面时采集", "筛除无关评论", "保存评分与热评"],
+  },
+  subtitle: {
+    label: "字幕",
+    taskName: "生成字幕",
+    icon: "sparkles",
+    color: "#5ec8e0",
+    background: "rgba(94, 200, 224, 0.12)",
+    border: "rgba(94, 200, 224, 0.26)",
+    steps: ["抽取音轨", "语音识别与校对", "写入字幕文件"],
   },
 };
 

@@ -33,6 +33,12 @@ export const httpClient: MuseClient = {
   resumeTask: (id) => http.resumeTask(id),
   cancelTask: (id) => http.cancelTask(id),
   retryTask: (id) => http.retryTask(id),
+  videoSubtitle: (videoId) => http.videoSubtitle(videoId),
+  enqueueVideoSubtitle: (videoId, force) => http.enqueueVideoSubtitle(videoId, force),
+  cancelVideoSubtitle: (videoId) => http.cancelVideoSubtitle(videoId),
+  deleteVideoSubtitle: (videoId) => http.deleteVideoSubtitle(videoId),
+  subtitlePipelineState: () => http.subtitlePipelineState(),
+  setSubtitlePipelinePaused: (paused) => http.setSubtitlePipelinePaused(paused),
 
   listJavDuplicates: (includeIgnored) => http.listJavDuplicates(includeIgnored),
   listContentDuplicates: (includeIgnored) => http.listContentDuplicates(includeIgnored),

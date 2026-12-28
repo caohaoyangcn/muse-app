@@ -11,11 +11,13 @@ import { videoPreviewEligible } from "../../utils/preview";
 import type {
   Playlist,
   PreviewState,
+  SubtitlePipelineState,
   TaskCenterPage,
   TaskQuery,
   TaskRecord,
   TrashSnapshot,
   Video,
+  VideoSubtitleState,
 } from "../../types";
 import {
   ACTORS,
@@ -47,6 +49,73 @@ type MockPlaylist = {
   updatedAt: number;
   members: { videoId: number; addedAt: number }[];
 };
+
+let mockSubtitlePaused = false;
+const mockSubtitles = new Map<number, NonNullable<VideoSubtitleState["record"]>>();
+
+function subtitleRecord(videoId: number, status: string): NonNullable<VideoSubtitleState["record"]> {
+  const existing = mockSubtitles.get(videoId);
+  const now = Date.now();
+  const record = {
+    videoId,
+    status,
+    language: "ja",
+    hasJa: status === "ready" || status === "partial",
+    hasZh: status === "ready",
+    durationMs: existing?.durationMs ?? 0,
+    segmentCount: existing?.segmentCount ?? 0,
+    progress: status === "ready" ? 1 : status === "queued" || status === "paused" ? 0 : 0.42,
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now,
+    sidecarFiles: existing?.sidecarFiles ?? [],
+  } as NonNullable<VideoSubtitleState["record"]>;
+  mockSubtitles.set(videoId, record);
+  return record;
+}
+
+function subtitleStateFor(videoId: number): VideoSubtitleState {
+  const record = mockSubtitles.get(videoId);
+  return record
+    ? { record, pipelinePaused: mockSubtitlePaused }
+    : { pipelinePaused: mockSubtitlePaused };
+}
+
+function subtitlePipelineFor(): SubtitlePipelineState {
+  const state: SubtitlePipelineState = {
+    paused: mockSubtitlePaused,
+    queued: 0,
+    running: 0,
+    pausedTasks: 0,
+    ready: 0,
+    partial: 0,
+    failed: 0,
+  };
+  for (const record of mockSubtitles.values()) {
+    switch (record.status) {
+      case "queued":
+      case "running":
+        if (mockSubtitlePaused) state.pausedTasks += 1;
+        else if (record.status === "queued") state.queued += 1;
+        else state.running += 1;
+        break;
+      case "paused":
+        state.pausedTasks += 1;
+        break;
+      case "ready":
+        state.ready += 1;
+        break;
+      case "partial":
+        state.partial += 1;
+        break;
+      case "failed":
+        state.failed += 1;
+        break;
+      default:
+        break;
+    }
+  }
+  return state;
+}
 
 let playlistClock = 0;
 let mockPlaylists: MockPlaylist[] = [
@@ -207,6 +276,33 @@ export const mockClient: MuseClient = {
     Promise.resolve(SIMILAR.filter((item) => item.video.id !== videoId).slice(0, 4)),
   actorProfile: (name) =>
     Promise.resolve(ACTORS.find((actor) => actor.name === name)?.profile ?? null),
+
+  videoSubtitle: (videoId) => Promise.resolve(subtitleStateFor(videoId)),
+  enqueueVideoSubtitle: (videoId, force) => {
+    void force;
+    subtitleRecord(videoId, mockSubtitlePaused ? "paused" : "queued");
+    return afterWrite(subtitleStateFor(videoId));
+  },
+  cancelVideoSubtitle: (videoId) => {
+    subtitleRecord(videoId, "cancelled");
+    return afterWrite(undefined);
+  },
+  deleteVideoSubtitle: (videoId) => {
+    mockSubtitles.delete(videoId);
+    return afterWrite(undefined);
+  },
+  subtitlePipelineState: () => Promise.resolve(subtitlePipelineFor()),
+  setSubtitlePipelinePaused: (paused) => {
+    mockSubtitlePaused = paused;
+    for (const record of mockSubtitles.values()) {
+      if (paused && (record.status === "queued" || record.status === "running")) {
+        subtitleRecord(record.videoId, "paused");
+      } else if (!paused && record.status === "paused") {
+        subtitleRecord(record.videoId, "queued");
+      }
+    }
+    return afterWrite(subtitlePipelineFor());
+  },
 
   videoJav: (id) => Promise.resolve(javDetailFor(byId(id))),
   javdbSnapshot: () => Promise.resolve(null),

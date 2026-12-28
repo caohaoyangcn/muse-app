@@ -27,6 +27,12 @@ export const wailsClient: MuseClient = {
   resumeTask: (id) => api.resumeTask(id),
   cancelTask: (id) => api.cancelTask(id),
   retryTask: (id) => api.retryTask(id),
+  videoSubtitle: (videoId) => api.getVideoSubtitle(videoId),
+  enqueueVideoSubtitle: (videoId, force) => api.enqueueVideoSubtitle(videoId, force),
+  cancelVideoSubtitle: (videoId) => api.cancelVideoSubtitle(videoId),
+  deleteVideoSubtitle: (videoId) => api.deleteVideoSubtitle(videoId),
+  subtitlePipelineState: () => api.getSubtitlePipelineState(),
+  setSubtitlePipelinePaused: (paused) => api.setSubtitlePipelinePaused(paused),
 
   listJavDuplicates: (includeIgnored) => api.listJavDuplicates(includeIgnored),
   listContentDuplicates: (includeIgnored) => api.listContentDuplicates(includeIgnored),

@@ -82,6 +82,12 @@ import {
   CancelTask,
   PauseTask,
   QueryTasks,
+  GetVideoSubtitle,
+  EnqueueVideoSubtitle,
+  CancelVideoSubtitle,
+  DeleteVideoSubtitle,
+  GetSubtitlePipelineState,
+  SetSubtitlePipelinePaused,
   ResumeTask,
   RetryTask,
   TaskDetail,
@@ -163,6 +169,8 @@ import type {
   HighlightPreview,
   PreviewBatchState,
   PreviewState,
+  SubtitlePipelineState,
+  VideoSubtitleState,
   TaskCenterDetail,
   TaskCenterPage,
   TaskQuery,
@@ -405,6 +413,22 @@ export const scanContentDuplicates = (): Promise<ContentScanStatus> =>
 /** 内容指纹扫描的当前（或最近一次）状态。 */
 export const contentScanStatus = (): Promise<ContentScanStatus> =>
   ContentScanStatusBinding();
+
+export const getVideoSubtitle = (videoId: number): Promise<VideoSubtitleState> =>
+  GetVideoSubtitle(videoId);
+export const enqueueVideoSubtitle = (
+  videoId: number,
+  force = false,
+): Promise<VideoSubtitleState> => EnqueueVideoSubtitle(videoId, force);
+export const cancelVideoSubtitle = (videoId: number): Promise<void> =>
+  CancelVideoSubtitle(videoId);
+export const deleteVideoSubtitle = (videoId: number): Promise<void> =>
+  DeleteVideoSubtitle(videoId);
+export const getSubtitlePipelineState = (): Promise<SubtitlePipelineState> =>
+  GetSubtitlePipelineState();
+export const setSubtitlePipelinePaused = (
+  paused: boolean,
+): Promise<SubtitlePipelineState> => SetSubtitlePipelinePaused(paused);
 
 export const queryTasks = (query: TaskQuery): Promise<TaskCenterPage> => QueryTasks(query);
 export const taskDetail = (id: number): Promise<TaskCenterDetail> => TaskDetail(id);
