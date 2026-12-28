@@ -120,6 +120,25 @@ async function captureMobile(browser) {
     await page.close();
   }
 
+  // Filter sheet: the subtitle segment and an applied subtitle condition.
+  {
+    const page = await open();
+    try {
+      await page.getByRole("button", { name: "筛选", exact: true }).click({ timeout: 4000 });
+      await page.getByRole("dialog").first().waitFor({ timeout: 5000 });
+      await shot(page, "21b-mobile-filter-sheet");
+      await page.getByRole("dialog").getByRole("button", { name: "字幕", exact: true }).click({ timeout: 4000 });
+      await settle(page);
+      await shot(page, "21c-mobile-filter-subtitles");
+      await page.getByRole("dialog").getByText("有中文字幕", { exact: true }).click({ timeout: 4000 });
+      await settle(page);
+      await shot(page, "21d-mobile-filter-subtitles-selected");
+    } catch (error) {
+      FAILED.push(`21b-mobile-filter: ${error.message}`);
+    }
+    await page.close();
+  }
+
   {
     const page = await open();
     await shot(page, "21-mobile-library");
@@ -228,13 +247,22 @@ async function main() {
     await page.close();
   }
 
-  // 6. Filter dialog.
+  // 6. Filter dialog, including the subtitle segment and an applied condition.
   {
     const page = await fresh(browser);
     try {
       await clickText(page, "筛选");
       await page.getByRole("dialog").first().waitFor({ timeout: 5000 });
       await shot(page, "06-filter-dialog");
+      await page.getByRole("dialog").getByRole("button", { name: "字幕", exact: true }).click({ timeout: 4000 });
+      await settle(page);
+      await shot(page, "06b-filter-dialog-subtitles");
+      await page.getByRole("dialog").getByText("有中文字幕", { exact: true }).click({ timeout: 4000 });
+      await settle(page);
+      await shot(page, "06c-filter-dialog-subtitles-selected");
+      await page.getByRole("button", { name: /^应用筛选/ }).click({ timeout: 4000 });
+      await settle(page);
+      await shot(page, "06d-library-subtitle-filtered");
     } catch (error) {
       FAILED.push(`06-filter-dialog: ${error.message}`);
     }

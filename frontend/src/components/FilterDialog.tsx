@@ -10,8 +10,9 @@ import { FilterSections, type FilterSegment } from "../views/library/FilterSecti
 
 /**
  * The desktop app's filter surface. It mirrors the phone's FilterSheet: tags,
- * actors and disks, live selection (no draft), and closing never discards a
- * condition. Only the shell differs — a dialog here, a bottom sheet there.
+ * actors, disks and subtitles, live selection (no draft), and closing never
+ * discards a condition. Only the shell differs — a dialog here, a bottom sheet
+ * there.
  */
 export default function FilterDialog({
   open,
@@ -19,6 +20,7 @@ export default function FilterDialog({
   tags,
   actors,
   disks,
+  subtitles,
   filters,
   segments,
   hiddenTags = [],
@@ -32,6 +34,7 @@ export default function FilterDialog({
   tags: ValueOption[];
   actors: ValueOption[];
   disks: DiskOption[];
+  subtitles?: ValueOption[];
   filters: LibraryFilters;
   segments?: readonly FilterSegment[];
   /** Quick tags hidden from the sidebar; restorable from this dialog. */
@@ -64,6 +67,7 @@ export default function FilterDialog({
             onUnhideTag={onUnhideTag}
             open={open}
             segments={segments}
+            subtitles={subtitles}
             tags={tags}
           />
         </div>

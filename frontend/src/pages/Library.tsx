@@ -60,6 +60,7 @@ import {
   buildFilterChips,
   chipKindLabel,
   collectActorOptions,
+  collectSubtitleOptions,
   collectTagOptions,
   filterCount,
   filterVideos,
@@ -67,6 +68,7 @@ import {
   withSelectedActors,
   withSelectedDisks,
   withSelectedTags,
+  withSelectedValues,
   type LibraryFilters,
 } from "../utils/libraryFilter";
 import { groupRecentlyPlayed } from "../utils/recent";
@@ -744,6 +746,10 @@ export default function Library({
   const diskOptions = useMemo(
     () => withSelectedDisks(collectDiskOptions(videos), filters.disks),
     [videos, filters.disks],
+  );
+  const subtitleOptions = useMemo(
+    () => withSelectedValues(collectSubtitleOptions(videos), filters.subtitles),
+    [videos, filters.subtitles],
   );
   const shownVideos = useMemo(() => filterVideos(sortedVideos, filters), [sortedVideos, filters]);
   // 抽一部只从当前筛选里挑，并跳过肯定打不开的影片；网盘离线仍可由播放路径
@@ -1550,6 +1556,7 @@ export default function Library({
         [...filters.tags].sort().join(","),
         [...filters.actors].sort().join(","),
         [...filters.disks].sort().join(","),
+        [...filters.subtitles].sort().join(","),
       ].join("|"),
     [filterIdentity, debouncedKeyword, sortBy, sortDir, filters],
   );
@@ -2010,6 +2017,7 @@ export default function Library({
         onReset={clearViewFilters}
         onUnhideTag={unhideTag}
         open={filterOpen}
+        subtitles={subtitleOptions}
         tags={tagOptions}
       />
 

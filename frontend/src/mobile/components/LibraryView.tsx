@@ -17,6 +17,7 @@ import { Button } from "../../ui/button";
 import { Icon } from "../../ui/icon";
 import {
   collectActorOptions,
+  collectSubtitleOptions,
   collectTagOptions,
   filterCount,
   filterVideos,
@@ -24,6 +25,7 @@ import {
   withSelectedActors,
   withSelectedDisks,
   withSelectedTags,
+  withSelectedValues,
   type LibraryFilters,
 } from "../../utils/libraryFilter";
 import {
@@ -151,8 +153,9 @@ export function LibraryView({
         filters.tags.join(","),
         filters.actors.join(","),
         filters.disks.join(","),
+        filters.subtitles.join(","),
       ].join("|"),
-    [scope, sortKey, sortDir, keyword, filters.tags, filters.actors, filters.disks],
+    [scope, sortKey, sortDir, keyword, filters.tags, filters.actors, filters.disks, filters.subtitles],
   );
 
   const tagOptions = useMemo(
@@ -166,6 +169,10 @@ export function LibraryView({
   const diskOptions = useMemo(
     () => withSelectedDisks(collectDiskOptions(baseVideos), filters.disks),
     [baseVideos, filters.disks],
+  );
+  const subtitleOptions = useMemo(
+    () => withSelectedValues(collectSubtitleOptions(baseVideos), filters.subtitles),
+    [baseVideos, filters.subtitles],
   );
   const shown = useMemo(() => filterVideos(sorted, filters), [sorted, filters]);
   const drawPool = useMemo(
@@ -452,6 +459,7 @@ export function LibraryView({
         onClose={() => onFilterOpenChange(false)}
         onReset={resetFilters}
         open={filterOpen}
+        subtitles={subtitleOptions}
         tags={tagOptions}
       />
 

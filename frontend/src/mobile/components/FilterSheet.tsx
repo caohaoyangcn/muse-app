@@ -21,9 +21,10 @@ import { FilterSections, type FilterSegment } from "../../views/library/FilterSe
  * copy to fall out of sync. "应用" only closes the sheet; the home screen has
  * already been showing the filtered rows and the chips behind it.
  *
- * Tags, actors and disks share their sections with the desktop dialog
- * (`views/library/FilterSections`), so the two clients cannot drift apart.
- * Actor and tag lists can be huge, so each has its own search box and page.
+ * Tags, actors, disks and subtitles share their sections with the desktop
+ * dialog (`views/library/FilterSections`), so the two clients cannot drift
+ * apart. Actor and tag lists can be huge, so each has its own search box and
+ * page.
  */
 export function FilterSheet({
   open,
@@ -31,6 +32,7 @@ export function FilterSheet({
   tags,
   actors,
   disks,
+  subtitles,
   filters,
   segments,
   emptyHint = "未选择条件，显示全部收藏。同一栏内可多选。",
@@ -42,6 +44,7 @@ export function FilterSheet({
   tags: ValueOption[];
   actors: ValueOption[];
   disks: DiskOption[];
+  subtitles?: ValueOption[];
   filters: LibraryFilters;
   segments?: readonly FilterSegment[];
   emptyHint?: string;
@@ -82,6 +85,7 @@ export function FilterSheet({
           onChange={onChange}
           open={open}
           segments={segments}
+          subtitles={subtitles}
           tags={tags}
         />
 

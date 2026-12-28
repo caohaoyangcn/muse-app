@@ -12,22 +12,23 @@ import {
   type ValueOption,
 } from "../../utils/libraryFilter";
 
-export type FilterSegment = "tags" | "actors" | "disks";
+export type FilterSegment = "tags" | "actors" | "disks" | "subtitles";
 
 const SEGMENT_LABELS: Record<FilterSegment, string> = {
   tags: "标签",
   actors: "演员",
   disks: "硬盘",
+  subtitles: "字幕",
 };
 
-const DEFAULT_SEGMENTS: readonly FilterSegment[] = ["tags", "actors", "disks"];
+const DEFAULT_SEGMENTS: readonly FilterSegment[] = ["tags", "actors", "disks", "subtitles"];
 
 /**
- * 筛选的三个分段（标签 / 演员 / 硬盘），桌面弹窗与手机底部抽屉共用。
+ * 筛选的四个分段（标签 / 演员 / 硬盘 / 字幕），桌面弹窗与手机底部抽屉共用。
  *
- * 画布（`收藏库 · 筛选面板`）把三个条件收成**分段 + 一个搜索框 + 单选列表**，
- * 而不是三块依次铺开的 chip 墙：520 宽的弹窗里，三块 chip 墙意味着用户要滚很久
- * 才能看到"硬盘"；分段让每一段都能一屏看完，搜索框也只服务当前这一段。
+ * 画布（`收藏库 · 筛选面板`）把条件收成**分段 + 一个搜索框 + 单选列表**，
+ * 而不是依次铺开的 chip 墙：520 宽的弹窗里，多块 chip 墙意味着用户要滚很久
+ * 才能看到后面的条件；分段让每一段都能一屏看完，搜索框也只服务当前这一段。
  *
  * 已选条件常驻在列表上方（可单个 ×、可整段清除），因为筛选是可逆操作，
  * 用户需要随时看到"我现在筛了什么"。
@@ -37,6 +38,7 @@ export function FilterSections({
   tags,
   actors,
   disks,
+  subtitles = [],
   filters,
   segments = DEFAULT_SEGMENTS,
   hiddenTags = [],
@@ -49,8 +51,9 @@ export function FilterSections({
   tags: ValueOption[];
   actors: ValueOption[];
   disks: DiskOption[];
+  subtitles?: ValueOption[];
   filters: LibraryFilters;
-  /** 要展示的条件分段，默认包含全部（标签 / 演员 / 硬盘）。 */
+  /** 要展示的条件分段，默认包含全部（标签 / 演员 / 硬盘 / 字幕）。 */
   segments?: readonly FilterSegment[];
   /** 从快捷入口隐藏的标签；仍可在这里恢复。 */
   hiddenTags?: readonly string[];
@@ -76,10 +79,24 @@ export function FilterSections({
   }, [open, firstSegment]);
 
   const options = useMemo<ValueOption[]>(
-    () => (segment === "tags" ? tags : segment === "actors" ? actors : []),
-    [segment, tags, actors],
+    () =>
+      segment === "tags"
+        ? tags
+        : segment === "actors"
+          ? actors
+          : segment === "subtitles"
+            ? subtitles
+            : [],
+    [segment, tags, actors, subtitles],
   );
-  const selected = segment === "tags" ? filters.tags : segment === "actors" ? filters.actors : filters.disks;
+  const selected =
+    segment === "tags"
+      ? filters.tags
+      : segment === "actors"
+        ? filters.actors
+        : segment === "subtitles"
+          ? filters.subtitles
+          : filters.disks;
   const isDisks = segment === "disks";
 
   const page = useMemo(
@@ -99,6 +116,7 @@ export function FilterSections({
   const setSelected = (values: string[]) => {
     if (segment === "tags") onChange({ ...filters, tags: values });
     else if (segment === "actors") onChange({ ...filters, actors: values });
+    else if (segment === "subtitles") onChange({ ...filters, subtitles: values });
     else onChange({ ...filters, disks: values });
   };
 
@@ -107,9 +125,21 @@ export function FilterSections({
   };
 
   const countOf = (key: FilterSegment) =>
-    key === "tags" ? filters.tags.length : key === "actors" ? filters.actors.length : filters.disks.length;
+    key === "tags"
+      ? filters.tags.length
+      : key === "actors"
+        ? filters.actors.length
+        : key === "subtitles"
+          ? filters.subtitles.length
+          : filters.disks.length;
   const totalOf = (key: FilterSegment) =>
-    key === "tags" ? tags.length : key === "actors" ? actors.length : disks.length;
+    key === "tags"
+      ? tags.length
+      : key === "actors"
+        ? actors.length
+        : key === "subtitles"
+          ? subtitles.length
+          : disks.length;
 
   const matched = isDisks ? diskPage.length : (page?.matched ?? 0);
   const hiddenCount = isDisks ? Math.max(0, disks.length - limit) : (page?.hidden ?? 0);
@@ -220,7 +250,9 @@ export function FilterSections({
                 ? "还没有标签——刮削成功后会出现在这里"
                 : segment === "actors"
                   ? "还没有演员——刮削成功后会出现在这里"
-                  : "没有接入的硬盘"}
+                  : segment === "subtitles"
+                    ? "还没有字幕选项"
+                    : "没有接入的硬盘"}
           </p>
         ) : null}
 
