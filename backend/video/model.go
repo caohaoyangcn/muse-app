@@ -152,6 +152,10 @@ type Video struct {
 	// active available copy on both a local disk and a cloud source. It is a
 	// work-level backup marker, not a byte-identical claim.
 	BackedUp bool `json:"backedUp"`
+	// HasZh is a read-model projection from video_subtitles: whether a finished
+	// subtitle record produced the Simplified Chinese track. The UI shows the
+	// 中文字幕 badge from it; it is never a column on videos.
+	HasZh bool `json:"hasZh"`
 	// CloudURL is the OpenList file page for a remote favorite. Playback is
 	// delegated to OpenList, so the desktop and mobile clients only need this
 	// URL; it is empty for local videos and when no web root is configured.

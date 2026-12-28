@@ -1635,6 +1635,7 @@ export namespace video {
 	    sourceOffline: boolean;
 	    sourceEnabled: boolean;
 	    backedUp: boolean;
+	    hasZh: boolean;
 	    cloudUrl: string;
 	    deletedAt: number;
 	    deleteReason: string;
@@ -1690,6 +1691,7 @@ export namespace video {
 	        this.sourceOffline = source["sourceOffline"];
 	        this.sourceEnabled = source["sourceEnabled"];
 	        this.backedUp = source["backedUp"];
+	        this.hasZh = source["hasZh"];
 	        this.cloudUrl = source["cloudUrl"];
 	        this.deletedAt = source["deletedAt"];
 	        this.deleteReason = source["deleteReason"];

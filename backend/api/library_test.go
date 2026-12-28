@@ -13,6 +13,7 @@ import (
 
 	"muse-app/backend/database"
 	"muse-app/backend/jav"
+	"muse-app/backend/subtitle"
 	"muse-app/backend/video"
 )
 
@@ -1216,5 +1217,63 @@ func TestSearchVideosMatchesScrapedTitlesAndProjectsDisplayFields(t *testing.T) 
 	}
 	if len(got) != 1 || got[0].ID != scraped.ID {
 		t.Fatalf("file-name search = %+v, want one non-duplicated row", got)
+	}
+}
+
+// Every read path that hands the UI a Video carries the Chinese subtitle
+// projection, so cards can show the 中文字幕 badge without a per-card query.
+func TestVideoReadModelCarriesSubtitleAvailability(t *testing.T) {
+	dir := t.TempDir()
+	db, err := sql.Open(database.DriverName, "file:"+filepath.Join(dir, "app.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := database.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
+	vr := &memVideoRepo{all: []video.Video{
+		{ID: 1, Path: filepath.Join(dir, "zh.mp4"), FileName: "zh.mp4", Status: video.StatusAvailable},
+		{ID: 2, Path: filepath.Join(dir, "ja.mp4"), FileName: "ja.mp4", Status: video.StatusAvailable},
+		{ID: 3, Path: filepath.Join(dir, "none.mp4"), FileName: "none.mp4", Status: video.StatusAvailable},
+	}}
+	lib := New(video.NewService(vr, nil, dir, discard, nil), discard)
+	store := subtitle.NewStore(db)
+	if err := store.Finish(1, subtitle.FinishResult{Status: subtitle.StatusReady, HasJA: true, HasZh: true}, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Finish(2, subtitle.FinishResult{Status: subtitle.StatusPartial, HasJA: true}, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkQueued(3, "ja", "model", 1); err != nil {
+		t.Fatal(err)
+	}
+	lib.SetSubtitleService(subtitle.NewService(store, dir, "", nil, discard))
+
+	list, err := lib.ListVideos()
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[int64]video.Video{}
+	for _, v := range list {
+		byID[v.ID] = v
+	}
+	if got := byID[1]; !got.HasZh {
+		t.Errorf("video 1 hasZh = %v, want true", got.HasZh)
+	}
+	if got := byID[2]; got.HasZh {
+		t.Errorf("video 2 hasZh = %v, want false for JA-only subtitle", got.HasZh)
+	}
+	if got := byID[3]; got.HasZh {
+		t.Errorf("video 3 hasZh = %v, want false while queued", got.HasZh)
+	}
+	single, err := lib.Video(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !single.HasZh {
+		t.Errorf("single video hasZh = %v, want true", single.HasZh)
 	}
 }

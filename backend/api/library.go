@@ -188,13 +188,14 @@ func (l *Library) scrapedTags() map[int64][]string {
 // videoReadModel bundles the fields a Video carries only for reading. The maps
 // are loaded once per batch by loadVideoReadModel and applied to every row.
 type videoReadModel struct {
-	codes   map[int64]string
-	titles  map[int64]jav.ScrapedTitle
-	actors  map[int64][]string
-	tags    map[int64][]string
-	sources map[int64]cloud.SourceState
-	backups map[string]bool
-	ratings map[int64]javdb.Rating
+	codes     map[int64]string
+	titles    map[int64]jav.ScrapedTitle
+	actors    map[int64][]string
+	tags      map[int64][]string
+	sources   map[int64]cloud.SourceState
+	backups   map[string]bool
+	ratings   map[int64]javdb.Rating
+	subtitles map[int64]subtitle.Languages
 }
 
 // loadVideoReadModel reads the projections a batch of favorites needs. Every
@@ -202,14 +203,30 @@ type videoReadModel struct {
 // empty instead of failing the library.
 func (l *Library) loadVideoReadModel() videoReadModel {
 	return videoReadModel{
-		codes:   l.scrapedCodes(),
-		titles:  l.scrapedTitles(),
-		actors:  l.scrapedActors(),
-		tags:    l.scrapedTags(),
-		sources: l.cloudSources(),
-		backups: l.backedUpKeys(),
-		ratings: l.javdbRatings(),
+		codes:     l.scrapedCodes(),
+		titles:    l.scrapedTitles(),
+		actors:    l.scrapedActors(),
+		tags:      l.scrapedTags(),
+		sources:   l.cloudSources(),
+		backups:   l.backedUpKeys(),
+		ratings:   l.javdbRatings(),
+		subtitles: l.subtitleLanguages(),
 	}
+}
+
+// subtitleLanguages loads the finished subtitle languages per favorite for the
+// card badge. Best effort like the other read-model projections: a missing or
+// broken subtitle store only drops the badge, never fails the library read.
+func (l *Library) subtitleLanguages() map[int64]subtitle.Languages {
+	if l.subtitles == nil {
+		return nil
+	}
+	langs, err := l.subtitles.Availability()
+	if err != nil {
+		l.log.Warn("load subtitle languages failed", "err", err)
+		return nil
+	}
+	return langs
 }
 
 // apply fills the read-model fields: the authoritative 番号 and canonical cast,
@@ -259,6 +276,9 @@ func (m videoReadModel) apply(v *video.Video) {
 	if rating, ok := m.ratings[v.ID]; ok {
 		v.JavDBRating = rating.Value
 		v.JavDBRatingCount = rating.Count
+	}
+	if avail, ok := m.subtitles[v.ID]; ok {
+		v.HasZh = avail.HasZh
 	}
 }
 
