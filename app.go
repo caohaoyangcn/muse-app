@@ -463,6 +463,62 @@ func (a *App) RetryTask(id int64) (tasks.Task, error) {
 	return a.lib.RetryTask(id)
 }
 
+// ---- 字幕管线 ----
+
+// GetVideoSubtitle returns one favorite's subtitle record, latest subtitle
+// task and whether the global pipeline is paused.
+func (a *App) GetVideoSubtitle(videoID int64) (*api.VideoSubtitleState, error) {
+	if a.lib == nil {
+		return nil, fmt.Errorf("library not initialized")
+	}
+	return a.lib.VideoSubtitle(videoID)
+}
+
+// EnqueueVideoSubtitle adds one favorite to the subtitle pipeline. force
+// clears cached ASR/LLM intermediates and regenerates the outputs.
+func (a *App) EnqueueVideoSubtitle(videoID int64, force bool) (*api.VideoSubtitleState, error) {
+	if a.lib == nil {
+		return nil, fmt.Errorf("library not initialized")
+	}
+	return a.lib.EnqueueVideoSubtitle(videoID, force)
+}
+
+// CancelVideoSubtitle cancels active subtitle work for one favorite.
+func (a *App) CancelVideoSubtitle(videoID int64) error {
+	if a.lib == nil {
+		return fmt.Errorf("library not initialized")
+	}
+	return a.lib.CancelVideoSubtitle(videoID)
+}
+
+// DeleteVideoSubtitle removes generated subtitle files and the record.
+func (a *App) DeleteVideoSubtitle(videoID int64) error {
+	if a.lib == nil {
+		return fmt.Errorf("library not initialized")
+	}
+	return a.lib.DeleteVideoSubtitle(videoID)
+}
+
+// GetSubtitlePipelineState returns the global subtitle pipeline snapshot.
+func (a *App) GetSubtitlePipelineState() (*api.SubtitlePipelineState, error) {
+	if a.lib == nil {
+		return nil, fmt.Errorf("library not initialized")
+	}
+	return a.lib.SubtitlePipelineState()
+}
+
+// SetSubtitlePipelinePaused is the one-click pause/resume switch: paused stops
+// every queued/running subtitle task and keeps new additions waiting.
+func (a *App) SetSubtitlePipelinePaused(paused bool) (*api.SubtitlePipelineState, error) {
+	if a.lib == nil {
+		return nil, fmt.Errorf("library not initialized")
+	}
+	if paused {
+		return a.lib.PauseSubtitlePipeline()
+	}
+	return a.lib.ResumeSubtitlePipeline()
+}
+
 // RetranslateAllTitles queues every successfully scraped favorite for a fresh
 // 中文译名 translation, including works that already have one. It backs the
 // settings page's 重新翻译全部译名 action after a prompt or provider change.

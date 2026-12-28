@@ -78,6 +78,38 @@ export namespace api {
 		    return a;
 		}
 	}
+	export class SubtitlePipelineState {
+	    paused: boolean;
+	    queued: number;
+	    running: number;
+	    pausedTasks: number;
+	    ready: number;
+	    partial: number;
+	    failed: number;
+	    currentVideoId?: number;
+	    currentName?: string;
+	    currentStep?: string;
+	    currentProgress?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SubtitlePipelineState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.paused = source["paused"];
+	        this.queued = source["queued"];
+	        this.running = source["running"];
+	        this.pausedTasks = source["pausedTasks"];
+	        this.ready = source["ready"];
+	        this.partial = source["partial"];
+	        this.failed = source["failed"];
+	        this.currentVideoId = source["currentVideoId"];
+	        this.currentName = source["currentName"];
+	        this.currentStep = source["currentStep"];
+	        this.currentProgress = source["currentProgress"];
+	    }
+	}
 	export class TaskCenterDetail {
 	    task: tasks.Task;
 	    video?: video.Video;
@@ -214,6 +246,40 @@ export namespace api {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.videos = this.convertValues(source["videos"], video.Video);
 	        this.retentionDays = source["retentionDays"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class VideoSubtitleState {
+	    record?: subtitle.Record;
+	    task?: tasks.Task;
+	    pipelinePaused: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new VideoSubtitleState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.record = this.convertValues(source["record"], subtitle.Record);
+	        this.task = this.convertValues(source["task"], tasks.Task);
+	        this.pipelinePaused = source["pipelinePaused"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1018,6 +1084,67 @@ export namespace settings {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	
+	    }
+	}
+
+}
+
+export namespace subtitle {
+	
+	export class Record {
+	    videoId: number;
+	    status: string;
+	    language: string;
+	    hasJa: boolean;
+	    hasZh: boolean;
+	    durationMs: number;
+	    segmentCount: number;
+	    jaPath?: string;
+	    zhPath?: string;
+	    sidecarFiles?: string[];
+	    sourceSize?: number;
+	    sourceMtime?: number;
+	    asrModel?: string;
+	    asrVersion?: string;
+	    llmModel?: string;
+	    promptVersion?: string;
+	    progress: number;
+	    step?: string;
+	    message?: string;
+	    error?: string;
+	    createdAt: number;
+	    updatedAt: number;
+	    finishedAt?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Record(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.videoId = source["videoId"];
+	        this.status = source["status"];
+	        this.language = source["language"];
+	        this.hasJa = source["hasJa"];
+	        this.hasZh = source["hasZh"];
+	        this.durationMs = source["durationMs"];
+	        this.segmentCount = source["segmentCount"];
+	        this.jaPath = source["jaPath"];
+	        this.zhPath = source["zhPath"];
+	        this.sidecarFiles = source["sidecarFiles"];
+	        this.sourceSize = source["sourceSize"];
+	        this.sourceMtime = source["sourceMtime"];
+	        this.asrModel = source["asrModel"];
+	        this.asrVersion = source["asrVersion"];
+	        this.llmModel = source["llmModel"];
+	        this.promptVersion = source["promptVersion"];
+	        this.progress = source["progress"];
+	        this.step = source["step"];
+	        this.message = source["message"];
+	        this.error = source["error"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	        this.finishedAt = source["finishedAt"];
 	    }
 	}
 

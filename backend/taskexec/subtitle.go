@@ -1,0 +1,100 @@
+package taskexec
+
+import (
+	"context"
+	"time"
+
+	"muse-app/backend/subtitle"
+	"muse-app/backend/tasks"
+)
+
+// SubtitleService is the subtitle pipeline surface the executor drives.
+type SubtitleService interface {
+	RunTask(ctx context.Context, videoID int64, reporter subtitle.Reporter) subtitle.RunResult
+	MarkPaused(videoID int64)
+	MarkCancelled(videoID int64)
+}
+
+// SubtitleExecutor adapts the subtitle pipeline to the unified task kernel. A
+// subtitle task is pausable (the GPU process is killed on pause), retryable on
+// transient failures, and reports per-chunk progress to the task center.
+type SubtitleExecutor struct {
+	Subs SubtitleService
+}
+
+type subtitleReporter struct{ r tasks.Reporter }
+
+func (a subtitleReporter) Progress(done, total int, unit, step, message, current string) error {
+	d, t := done, total
+	return a.r.Progress(tasks.ProgressUpdate{
+		Done:    &d,
+		Total:   &t,
+		Unit:    unit,
+		Step:    step,
+		Message: message,
+		Current: current,
+	})
+}
+
+// Run executes one subtitle attempt.
+func (e *SubtitleExecutor) Run(ctx context.Context, execution tasks.Execution, reporter tasks.Reporter) tasks.Result {
+	videoID := execution.Task.VideoID
+	if videoID <= 0 {
+		return tasks.Result{
+			Outcome:   tasks.OutcomeFailed,
+			ErrorCode: "subtitle_invalid",
+			Error:     "任务缺少影片",
+			Message:   "字幕任务无效",
+		}
+	}
+	result := e.Subs.RunTask(ctx, videoID, subtitleReporter{r: reporter})
+	if ctx.Err() != nil {
+		// The kernel records the pause/cancel/shutdown transition; the domain
+		// row only needs to reflect what the user will see.
+		switch {
+		case tasks.IsPause(ctx):
+			e.Subs.MarkPaused(videoID)
+		case tasks.IsCancel(ctx):
+			e.Subs.MarkCancelled(videoID)
+		}
+		return tasks.Result{}
+	}
+	switch result.Outcome {
+	case subtitle.OutcomeSucceeded:
+		return tasks.Result{Outcome: tasks.OutcomeSucceeded, Message: result.Message}
+	case subtitle.OutcomePartial:
+		return tasks.Result{
+			Outcome:   tasks.OutcomePartial,
+			ErrorCode: result.ErrorCode,
+			Error:     result.Error,
+			Message:   result.Message,
+		}
+	case subtitle.OutcomeCancelled:
+		e.Subs.MarkCancelled(videoID)
+		return tasks.Result{Outcome: tasks.OutcomeCancelled, Message: "已取消"}
+	default:
+		return tasks.Result{
+			Outcome:   tasks.OutcomeFailed,
+			ErrorCode: result.ErrorCode,
+			Error:     result.Error,
+			Message:   result.Message,
+			Retryable: result.Retryable,
+		}
+	}
+}
+
+// RegisterSubtitle registers the single-GPU subtitle executor. Concurrency is
+// one on purpose: one faster-whisper process owns the GPU at a time.
+func RegisterSubtitle(manager *tasks.Manager, svc SubtitleService) error {
+	if svc == nil {
+		return nil
+	}
+	return manager.Register(tasks.ExecutorSpec{
+		Type:        tasks.TypeSubtitle,
+		Name:        "subtitle-worker",
+		Executor:    &SubtitleExecutor{Subs: svc},
+		Concurrency: 1,
+		Lease:       2 * time.Minute,
+		Pausable:    true,
+	})
+}

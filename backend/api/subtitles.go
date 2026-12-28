@@ -1,0 +1,331 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"strconv"
+	"strings"
+
+	"muse-app/backend/subtitle"
+	"muse-app/backend/tasks"
+)
+
+// VideoSubtitleState is the detail-panel read model for one favorite: the
+// durable subtitle record plus the latest subtitle task (if any) and whether
+// the global pipeline is paused.
+type VideoSubtitleState struct {
+	Record         *subtitle.Record `json:"record,omitempty"`
+	Task           *tasks.Task      `json:"task,omitempty"`
+	PipelinePaused bool             `json:"pipelinePaused"`
+}
+
+// SubtitlePipelineState is the one-click pause/resume read model shown in the
+// task center and detail panel.
+type SubtitlePipelineState struct {
+	Paused          bool    `json:"paused"`
+	Queued          int     `json:"queued"`
+	Running         int     `json:"running"`
+	PausedTasks     int     `json:"pausedTasks"`
+	Ready           int     `json:"ready"`
+	Partial         int     `json:"partial"`
+	Failed          int     `json:"failed"`
+	CurrentVideoID  int64   `json:"currentVideoId,omitempty"`
+	CurrentName     string  `json:"currentName,omitempty"`
+	CurrentStep     string  `json:"currentStep,omitempty"`
+	CurrentProgress float64 `json:"currentProgress,omitempty"`
+}
+
+// SetSubtitleService wires the subtitle pipeline into the façade.
+func (l *Library) SetSubtitleService(svc *subtitle.Service) { l.subtitles = svc }
+
+// SetSubtitlePauseSettings wires the persisted global pause switch.
+func (l *Library) SetSubtitlePauseSettings(load func() (bool, error), save func(bool) error) {
+	l.subtitlePausedLoad = load
+	l.subtitlePausedSave = save
+}
+
+func (l *Library) subtitlePaused() bool {
+	if l.subtitlePausedLoad == nil {
+		return false
+	}
+	paused, err := l.subtitlePausedLoad()
+	if err != nil {
+		return false
+	}
+	return paused
+}
+
+func (l *Library) requireSubtitle() (*subtitle.Service, *tasks.Manager, error) {
+	if l.subtitles == nil {
+		return nil, nil, errors.New("字幕服务未初始化")
+	}
+	manager, err := l.taskManager()
+	if err != nil {
+		return nil, nil, err
+	}
+	return l.subtitles, manager, nil
+}
+
+func (l *Library) latestSubtitleTask(videoID int64) *tasks.Task {
+	manager, err := l.taskManager()
+	if err != nil {
+		return nil
+	}
+	all, err := manager.List(tasks.Query{Types: []tasks.Type{tasks.TypeSubtitle}})
+	if err != nil {
+		return nil
+	}
+	var latest *tasks.Task
+	for i := range all {
+		if all[i].VideoID != videoID && all[i].SubjectID != strconv.FormatInt(videoID, 10) {
+			continue
+		}
+		if latest == nil || all[i].ID > latest.ID {
+			t := all[i]
+			latest = &t
+		}
+	}
+	return latest
+}
+
+// VideoSubtitle returns the subtitle state for one favorite. A missing record
+// is reported as a state with nil Record, not an error.
+func (l *Library) VideoSubtitle(videoID int64) (*VideoSubtitleState, error) {
+	if l.subtitles == nil {
+		return &VideoSubtitleState{PipelinePaused: l.subtitlePaused()}, nil
+	}
+	rec, err := l.subtitles.Get(videoID)
+	if err != nil {
+		return nil, err
+	}
+	return &VideoSubtitleState{
+		Record:         rec,
+		Task:           l.latestSubtitleTask(videoID),
+		PipelinePaused: l.subtitlePaused(),
+	}, nil
+}
+
+// EnqueueVideoSubtitle adds one favorite to the subtitle pipeline. It is
+// idempotent: an active subtitle task for the same video is reused. No
+// library-wide pass exists; only this explicit call queues work.
+func (l *Library) EnqueueVideoSubtitle(videoID int64, force bool) (*VideoSubtitleState, error) {
+	svc, manager, err := l.requireSubtitle()
+	if err != nil {
+		return nil, err
+	}
+	if l.videos == nil {
+		return nil, errors.New("视频服务未初始化")
+	}
+	v, err := l.videos.Get(videoID)
+	if err != nil {
+		return nil, err
+	}
+	if v.IsRemote() {
+		return nil, errors.New("网盘影片暂不支持本机语音识别，请使用本地文件")
+	}
+	info, statErr := os.Stat(v.Path)
+	if statErr != nil || info.IsDir() {
+		return nil, errors.New("影片文件不可用（磁盘未接入或文件缺失）")
+	}
+	if err := svc.Prepare(videoID, force, info.Size(), info.ModTime().UnixMilli()); err != nil {
+		return nil, err
+	}
+	payload, _ := json.Marshal(map[string]bool{"force": force})
+	task, _, err := manager.Enqueue(tasks.NewTask{
+		Type:         tasks.TypeSubtitle,
+		Title:        "生成字幕",
+		Description:  "日语语音识别、LLM 校对与简体中文翻译",
+		SubjectKind:  tasks.SubjectVideo,
+		SubjectID:    strconv.FormatInt(videoID, 10),
+		SubjectTitle: l.taskVideoTitle(videoID),
+		VideoID:      videoID,
+		Trigger:      tasks.TriggerManual,
+		Payload:      payload,
+		DedupeKey:    "subtitle:" + strconv.FormatInt(videoID, 10),
+		MaxAttempts:  3,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if l.subtitlePaused() && task.ID > 0 && task.State != tasks.StateFinished {
+		if pauseErr := manager.Pause(task.ID); pauseErr != nil && l.log != nil {
+			l.log.Warn("pause queued subtitle task failed", "task", task.ID, "err", pauseErr)
+		}
+	}
+	return l.VideoSubtitle(videoID)
+}
+
+// CancelVideoSubtitle cancels active subtitle work for one favorite. Generated
+// files from a previous completed run stay until DeleteVideoSubtitle.
+func (l *Library) CancelVideoSubtitle(videoID int64) error {
+	svc, manager, err := l.requireSubtitle()
+	if err != nil {
+		return err
+	}
+	if _, err := manager.CancelBySubject(tasks.TypeSubtitle, tasks.SubjectVideo, strconv.FormatInt(videoID, 10)); err != nil {
+		return err
+	}
+	svc.MarkCancelled(videoID)
+	return nil
+}
+
+// DeleteVideoSubtitle cancels active work and removes generated subtitle files
+// (data-dir copies, caches and sidecars next to the video). The video file is
+// never touched.
+func (l *Library) DeleteVideoSubtitle(videoID int64) error {
+	svc, manager, err := l.requireSubtitle()
+	if err != nil {
+		return err
+	}
+	_, _ = manager.CancelBySubject(tasks.TypeSubtitle, tasks.SubjectVideo, strconv.FormatInt(videoID, 10))
+	return svc.Delete(videoID)
+}
+
+// SubtitlePipelineState returns the global pipeline snapshot.
+func (l *Library) SubtitlePipelineState() (*SubtitlePipelineState, error) {
+	if l.subtitles == nil {
+		return &SubtitlePipelineState{Paused: l.subtitlePaused()}, nil
+	}
+	state := &SubtitlePipelineState{Paused: l.subtitlePaused()}
+	if stats, err := l.subtitles.Stats(); err == nil {
+		state.Ready = stats[subtitle.StatusReady]
+		state.Partial = stats[subtitle.StatusPartial]
+		state.Failed = stats[subtitle.StatusFailed]
+	}
+	manager, err := l.taskManager()
+	if err != nil {
+		return state, nil
+	}
+	all, err := manager.List(tasks.Query{Types: []tasks.Type{tasks.TypeSubtitle}})
+	if err != nil {
+		return state, nil
+	}
+	for i := range all {
+		t := all[i]
+		if t.State == tasks.StateFinished {
+			continue
+		}
+		switch t.State {
+		case tasks.StateQueued:
+			state.Queued++
+		case tasks.StateRunning:
+			state.Running++
+			if state.CurrentVideoID == 0 {
+				state.CurrentVideoID = t.VideoID
+				state.CurrentName = strings.TrimSpace(t.SubjectTitle)
+				if state.CurrentName == "" {
+					state.CurrentName = strings.TrimSpace(t.Progress.Current)
+				}
+				state.CurrentStep = t.Progress.Current
+				if t.Progress.Total > 0 {
+					state.CurrentProgress = float64(t.Progress.Done) / float64(t.Progress.Total)
+				}
+			}
+		case tasks.StatePaused:
+			state.PausedTasks++
+		}
+	}
+	return state, nil
+}
+
+// PauseSubtitlePipeline is the one-click "don't use the GPU now" switch: it
+// persists the paused flag and pauses every queued or running subtitle task.
+// The running faster-whisper process is killed at the next cooperative stop;
+// finished ASR chunks and LLM batches are cached for resume.
+func (l *Library) PauseSubtitlePipeline() (*SubtitlePipelineState, error) {
+	if _, manager, err := l.requireSubtitle(); err != nil {
+		return nil, err
+	} else {
+		if l.subtitlePausedSave != nil {
+			if err := l.subtitlePausedSave(true); err != nil {
+				return nil, err
+			}
+		}
+		all, err := manager.List(tasks.Query{
+			Types:  []tasks.Type{tasks.TypeSubtitle},
+			States: []tasks.State{tasks.StateQueued, tasks.StateRunning},
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range all {
+			if err := manager.Pause(t.ID); err != nil && l.log != nil {
+				l.log.Warn("pause subtitle task failed", "task", t.ID, "err", err)
+			}
+		}
+	}
+	return l.SubtitlePipelineState()
+}
+
+// ResumeSubtitlePipeline clears the persisted pause flag and re-queues every
+// paused subtitle task.
+func (l *Library) ResumeSubtitlePipeline() (*SubtitlePipelineState, error) {
+	if _, manager, err := l.requireSubtitle(); err != nil {
+		return nil, err
+	} else {
+		if l.subtitlePausedSave != nil {
+			if err := l.subtitlePausedSave(false); err != nil {
+				return nil, err
+			}
+		}
+		all, err := manager.List(tasks.Query{
+			Types:  []tasks.Type{tasks.TypeSubtitle},
+			States: []tasks.State{tasks.StatePaused},
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range all {
+			if err := manager.Resume(t.ID); err != nil && l.log != nil {
+				l.log.Warn("resume subtitle task failed", "task", t.ID, "err", err)
+			}
+		}
+	}
+	return l.SubtitlePipelineState()
+}
+
+// SubtitleVTT returns the WebVTT body for LAN playback, preferring Simplified
+// Chinese when available.
+func (l *Library) SubtitleVTT(videoID int64, lang string) ([]byte, error) {
+	if l.subtitles == nil {
+		return nil, errors.New("字幕服务未初始化")
+	}
+	return l.subtitles.VTT(videoID, lang)
+}
+
+// subtitleSourceLookup builds the favorite lookup the subtitle service uses.
+// It lives in the façade so the service never reads the videos table directly.
+func (l *Library) subtitleSourceLookup(videoID int64) (*subtitle.VideoSource, error) {
+	if l.videos == nil {
+		return nil, errors.New("视频服务未初始化")
+	}
+	v, err := l.videos.GetAny(videoID)
+	if err != nil {
+		return nil, err
+	}
+	src := &subtitle.VideoSource{
+		ID:         v.ID,
+		Path:       v.Path,
+		FileName:   v.FileName,
+		Title:      v.Title,
+		Code:       v.JavCode,
+		Actors:     append([]string(nil), v.Actors...),
+		DurationMs: v.DurationMs,
+		FileSize:   v.FileSize,
+		Remote:     v.IsRemote(),
+	}
+	if src.Title == "" {
+		src.Title = v.JavTitle
+	}
+	if src.Path == "" {
+		src.Path = v.RemotePath
+	}
+	return src, nil
+}
+
+// SubtitleSourceLookup is exposed for main wiring (the subtitle service is
+// built before the Library is fully assembled).
+func (l *Library) SubtitleSourceLookup() func(int64) (*subtitle.VideoSource, error) {
+	return l.subtitleSourceLookup
+}

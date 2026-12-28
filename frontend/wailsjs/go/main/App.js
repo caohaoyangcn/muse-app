@@ -46,6 +46,10 @@ export function CancelTask(arg1) {
   return window['go']['main']['App']['CancelTask'](arg1);
 }
 
+export function CancelVideoSubtitle(arg1) {
+  return window['go']['main']['App']['CancelVideoSubtitle'](arg1);
+}
+
 export function CheckJavCodes(arg1) {
   return window['go']['main']['App']['CheckJavCodes'](arg1);
 }
@@ -110,6 +114,10 @@ export function DeleteVideoPermanently(arg1) {
   return window['go']['main']['App']['DeleteVideoPermanently'](arg1);
 }
 
+export function DeleteVideoSubtitle(arg1) {
+  return window['go']['main']['App']['DeleteVideoSubtitle'](arg1);
+}
+
 export function DiscardVideoHighlightPreview(arg1) {
   return window['go']['main']['App']['DiscardVideoHighlightPreview'](arg1);
 }
@@ -124,6 +132,10 @@ export function EmptyTrash() {
 
 export function EnableCloudConnection(arg1) {
   return window['go']['main']['App']['EnableCloudConnection'](arg1);
+}
+
+export function EnqueueVideoSubtitle(arg1, arg2) {
+  return window['go']['main']['App']['EnqueueVideoSubtitle'](arg1, arg2);
 }
 
 export function EnsureVideoPreview(arg1) {
@@ -178,12 +190,20 @@ export function GetServerPort() {
   return window['go']['main']['App']['GetServerPort']();
 }
 
+export function GetSubtitlePipelineState() {
+  return window['go']['main']['App']['GetSubtitlePipelineState']();
+}
+
 export function GetTourSeen() {
   return window['go']['main']['App']['GetTourSeen']();
 }
 
 export function GetTrashRetentionDays() {
   return window['go']['main']['App']['GetTrashRetentionDays']();
+}
+
+export function GetVideoSubtitle(arg1) {
+  return window['go']['main']['App']['GetVideoSubtitle'](arg1);
 }
 
 export function IgnoreContentDuplicate(arg1) {
@@ -448,6 +468,10 @@ export function SetService(arg1) {
 
 export function SetSettings(arg1) {
   return window['go']['main']['App']['SetSettings'](arg1);
+}
+
+export function SetSubtitlePipelinePaused(arg1) {
+  return window['go']['main']['App']['SetSubtitlePipelinePaused'](arg1);
 }
 
 export function SetTourSeen() {

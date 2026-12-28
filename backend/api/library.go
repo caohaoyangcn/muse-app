@@ -25,6 +25,7 @@ import (
 	"muse-app/backend/javdb"
 	"muse-app/backend/playlist"
 	"muse-app/backend/similar"
+	"muse-app/backend/subtitle"
 	"muse-app/backend/tasks"
 	"muse-app/backend/video"
 	"muse-app/backend/watch"
@@ -60,7 +61,14 @@ type Library struct {
 	// playlists owns custom playlist CRUD and memberships; the pinned 稍后再看
 	// playlist is synthesized over videos.watch_later_at in the façade.
 	playlists *playlist.Service
-	log       *slog.Logger
+	// subtitles owns the local speech-to-text + LLM proofreading pipeline.
+	// Optional: tests that predate the pipeline leave it nil.
+	subtitles *subtitle.Service
+	// subtitlePausedLoad / Save read and persist the global pipeline pause
+	// switch (keeps the GPU free during gaming). nil keeps the pipeline running.
+	subtitlePausedLoad func() (bool, error)
+	subtitlePausedSave func(bool) error
+	log                *slog.Logger
 	// trashRetention reads the configured retention in days. nil falls back to
 	// DefaultTrashRetentionDays.
 	trashRetention func() int

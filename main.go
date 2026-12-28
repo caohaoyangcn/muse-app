@@ -33,6 +33,7 @@ import (
 	"muse-app/backend/scrape"
 	"muse-app/backend/server"
 	"muse-app/backend/settings"
+	"muse-app/backend/subtitle"
 	"muse-app/backend/taskexec"
 	"muse-app/backend/tasks"
 	"muse-app/backend/video"
@@ -143,7 +144,8 @@ func main() {
 	videoPreviewsDir := filepath.Join(dataDir, video.PreviewRelativeDir)
 	javCoverDir := filepath.Join(dataDir, "covers", "jav")
 	actorAvatarDir := filepath.Join(dataDir, "avatars")
-	for _, dir := range []string{dataDir, thumbDir, highlightDir, previewDir, videoPreviewsDir, javCoverDir, actorAvatarDir, filepath.Join(dataDir, "logs")} {
+	subtitleDir := filepath.Join(dataDir, subtitle.RelativeDir)
+	for _, dir := range []string{dataDir, thumbDir, highlightDir, previewDir, videoPreviewsDir, javCoverDir, actorAvatarDir, subtitleDir, filepath.Join(dataDir, "logs")} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			log.Error("create data dir failed", "dir", dir, "err", err)
 			fatalExit(dataDir)
@@ -327,6 +329,18 @@ func main() {
 	}
 	if err := taskexec.RegisterJavDB(taskManager, javdbSvc); err != nil {
 		log.Error("register JavDB task executor failed", "err", err)
+		fatalExit(dataDir)
+	}
+	// 字幕: local faster-whisper worker + LLM proofreading/translation. Videos
+	// enter the pipeline only when the user adds them; there is no automatic
+	// library-wide pass. The global pause switch keeps the GPU free for gaming.
+	subtitleSvc := subtitle.NewService(subtitle.NewStore(db), dataDir, ffmpegBin, app.Emit, log)
+	subtitleSvc.SetChatClient(llmClient)
+	subtitleSvc.SetVideoSource(lib.SubtitleSourceLookup())
+	lib.SetSubtitleService(subtitleSvc)
+	lib.SetSubtitlePauseSettings(settingsStore.SubtitlePaused, settingsStore.SetSubtitlePaused)
+	if err := taskexec.RegisterSubtitle(taskManager, subtitleSvc); err != nil {
+		log.Error("register subtitle task executor failed", "err", err)
 		fatalExit(dataDir)
 	}
 	javSvc.SetExternalTaskManagement(true)

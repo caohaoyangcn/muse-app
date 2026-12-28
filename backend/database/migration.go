@@ -8,7 +8,7 @@ import (
 // currentSchemaVersion is the highest applied schema version. It is tracked in
 // PRAGMA user_version. Bump it whenever a migration adds a column/table that
 // requires (or could benefit from) re-extracting data for pre-existing rows.
-const currentSchemaVersion = 39
+const currentSchemaVersion = 40
 
 // RequiredSchemaVersion is the schema version this build reads and writes.
 func RequiredSchemaVersion() int { return currentSchemaVersion }
@@ -671,6 +671,18 @@ func Migrate(db *sql.DB) (MigrationResult, error) {
 			return res, fmt.Errorf("migrate database v39 commit: %w", err)
 		}
 		version = 39
+	}
+
+	if version < 40 {
+		// v40 adds video_subtitles: one row per favorite whose audio has been
+		// (or is being) transcribed into subtitles. Generated files live under
+		// the data directory and next to the source video; this table owns the
+		// durable per-video result and progress. Pure table creation, additive,
+		// no backfill — the user adds videos to the pipeline explicitly.
+		if _, err := db.Exec(schemaV40Subtitles); err != nil {
+			return res, fmt.Errorf("migrate database v40 subtitles: %w", err)
+		}
+		version = 40
 	}
 
 	res.SchemaVersion = version
@@ -1404,6 +1416,38 @@ CREATE TABLE IF NOT EXISTS actor_fill_tasks (
 );
 CREATE INDEX IF NOT EXISTS idx_actor_fill_tasks_status ON actor_fill_tasks(status);
 CREATE INDEX IF NOT EXISTS idx_actor_fill_tasks_retry ON actor_fill_tasks(next_retry_at);
+`
+
+// schemaV40Subtitles stores per-favorite subtitle results and progress.
+// No foreign key on purpose (foreign_keys is off in this database): the video
+// deletion paths remove the generated subtitle files and row explicitly.
+const schemaV40Subtitles = `
+CREATE TABLE IF NOT EXISTS video_subtitles (
+    video_id           INTEGER PRIMARY KEY,
+    status             TEXT NOT NULL DEFAULT 'queued',
+    language           TEXT NOT NULL DEFAULT 'ja',
+    has_ja             INTEGER NOT NULL DEFAULT 0,
+    has_zh             INTEGER NOT NULL DEFAULT 0,
+    duration_ms        INTEGER NOT NULL DEFAULT 0,
+    segment_count      INTEGER NOT NULL DEFAULT 0,
+    ja_file            TEXT NOT NULL DEFAULT '',
+    zh_file            TEXT NOT NULL DEFAULT '',
+    sidecar_files_json TEXT NOT NULL DEFAULT '[]',
+    source_size        INTEGER NOT NULL DEFAULT 0,
+    source_mtime       INTEGER NOT NULL DEFAULT 0,
+    asr_model          TEXT NOT NULL DEFAULT '',
+    asr_version        TEXT NOT NULL DEFAULT '',
+    llm_model          TEXT NOT NULL DEFAULT '',
+    prompt_version     TEXT NOT NULL DEFAULT '',
+    progress           REAL NOT NULL DEFAULT 0,
+    step               TEXT NOT NULL DEFAULT '',
+    message            TEXT NOT NULL DEFAULT '',
+    error              TEXT NOT NULL DEFAULT '',
+    created_at         INTEGER NOT NULL,
+    updated_at         INTEGER NOT NULL,
+    finished_at        INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_video_subtitles_status ON video_subtitles(status);
 `
 
 // schemaV39Playlists stores custom playlists and their video memberships.

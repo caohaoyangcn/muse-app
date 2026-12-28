@@ -5,10 +5,10 @@ import {video} from '../models';
 import {watch} from '../models';
 import {cloud} from '../models';
 import {playlist} from '../models';
+import {api} from '../models';
 import {context} from '../models';
 import {main} from '../models';
 import {javdb} from '../models';
-import {api} from '../models';
 import {tasks} from '../models';
 import {server} from '../models';
 import {settings} from '../models';
@@ -34,6 +34,8 @@ export function ArchiveCloudConnection(arg1:number):Promise<number>;
 export function BrowseCloud(arg1:number,arg2:string):Promise<Array<cloud.Entry>>;
 
 export function CancelTask(arg1:number):Promise<void>;
+
+export function CancelVideoSubtitle(arg1:number):Promise<void>;
 
 export function CheckJavCodes(arg1:Array<string>):Promise<Array<jav.JavCodeCheck>>;
 
@@ -67,6 +69,8 @@ export function DeleteVideoHighlight(arg1:number,arg2:number):Promise<void>;
 
 export function DeleteVideoPermanently(arg1:number):Promise<void>;
 
+export function DeleteVideoSubtitle(arg1:number):Promise<void>;
+
 export function DiscardVideoHighlightPreview(arg1:string):Promise<void>;
 
 export function Emit(arg1:string,arg2:Array<any>):Promise<void>;
@@ -74,6 +78,8 @@ export function Emit(arg1:string,arg2:Array<any>):Promise<void>;
 export function EmptyTrash():Promise<number>;
 
 export function EnableCloudConnection(arg1:number):Promise<void>;
+
+export function EnqueueVideoSubtitle(arg1:number,arg2:boolean):Promise<api.VideoSubtitleState>;
 
 export function EnsureVideoPreview(arg1:number):Promise<video.PreviewState>;
 
@@ -101,9 +107,13 @@ export function GetScrapeProxy():Promise<string>;
 
 export function GetServerPort():Promise<number>;
 
+export function GetSubtitlePipelineState():Promise<api.SubtitlePipelineState>;
+
 export function GetTourSeen():Promise<boolean>;
 
 export function GetTrashRetentionDays():Promise<number>;
+
+export function GetVideoSubtitle(arg1:number):Promise<api.VideoSubtitleState>;
 
 export function IgnoreContentDuplicate(arg1:string):Promise<void>;
 
@@ -236,6 +246,8 @@ export function SetServerPort(arg1:number):Promise<void>;
 export function SetService(arg1:video.Service):Promise<void>;
 
 export function SetSettings(arg1:settings.Store):Promise<void>;
+
+export function SetSubtitlePipelinePaused(arg1:boolean):Promise<api.SubtitlePipelineState>;
 
 export function SetTourSeen():Promise<void>;
 

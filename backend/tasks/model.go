@@ -20,6 +20,10 @@ const (
 	TypeTitleTranslation Type = "title_translation"
 	TypeActorFill        Type = "actor_fill"
 	TypeJavDBSync        Type = "javdb_sync"
+	// TypeSubtitle transcribes one favorite's audio with the local
+	// faster-whisper worker and runs LLM proofreading/translation. It is only
+	// ever queued explicitly by the user; no automatic library-wide pass.
+	TypeSubtitle Type = "subtitle"
 )
 
 // SubjectKind names what a task is about. Video-linked tasks carry a real

@@ -1,0 +1,107 @@
+package subtitle
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// RenderSRT renders cues for one language ("ja" or "zh"). Empty lines (for
+// example cues the LLM flagged as non-speech) are skipped and renumbered.
+func RenderSRT(lines []Line, lang string) string {
+	var b strings.Builder
+	index := 0
+	for _, line := range lines {
+		text := cueText(line, lang)
+		if text == "" {
+			continue
+		}
+		index++
+		fmt.Fprintf(&b, "%d\r\n%s --> %s\r\n%s\r\n\r\n", index, srtTime(line.Start), srtTime(line.End), text)
+	}
+	return b.String()
+}
+
+// RenderVTT renders WebVTT for browser <track> playback on the LAN page.
+func RenderVTT(lines []Line, lang string) string {
+	var b strings.Builder
+	b.WriteString("WEBVTT\r\n\r\n")
+	for _, line := range lines {
+		text := cueText(line, lang)
+		if text == "" {
+			continue
+		}
+		fmt.Fprintf(&b, "%s --> %s\r\n%s\r\n\r\n", vttTime(line.Start), vttTime(line.End), text)
+	}
+	return b.String()
+}
+
+func cueText(line Line, lang string) string {
+	var text string
+	switch lang {
+	case "ja":
+		text = strings.TrimSpace(line.JA)
+	case "zh":
+		text = strings.TrimSpace(line.ZH)
+	default:
+		text = strings.TrimSpace(line.JA)
+	}
+	// A single cue must stay one line: collapse any stray newlines the LLM
+	// returned inside a field.
+	text = strings.Join(strings.Fields(text), " ")
+	return text
+}
+
+func splitMillis(seconds float64) (int, int, int, int) {
+	if seconds < 0 {
+		seconds = 0
+	}
+	total := int(seconds*1000 + 0.5)
+	ms := total % 1000
+	total /= 1000
+	s := total % 60
+	total /= 60
+	m := total % 60
+	h := total / 60
+	return h, m, s, ms
+}
+
+func srtTime(seconds float64) string {
+	h, m, s, ms := splitMillis(seconds)
+	return fmt.Sprintf("%02d:%02d:%02d,%03d", h, m, s, ms)
+}
+
+func vttTime(seconds float64) string {
+	h, m, s, ms := splitMillis(seconds)
+	return fmt.Sprintf("%02d:%02d:%02d.%03d", h, m, s, ms)
+}
+
+// writeAtomic writes a file through a temp sibling and rename, so a crash or
+// a killed process never leaves a truncated subtitle next to the video.
+func writeAtomic(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp := fmt.Sprintf("%s.tmp-%d", path, os.Getpid())
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// SidecarPath returns the sidecar subtitle path next to the source video.
+// lang is "ja" or "zh"; e.g. "SSIS-001.zh.srt".
+func SidecarPath(videoPath, fileName, lang string) string {
+	ext := filepath.Ext(fileName)
+	if ext == "" {
+		ext = filepath.Ext(videoPath)
+	}
+	base := strings.TrimSuffix(fileName, ext)
+	return filepath.Join(filepath.Dir(videoPath), base+"."+lang+".srt")
+}

@@ -43,6 +43,7 @@ const (
 	keyLLMEnabled       = "llm_enabled"
 	keyLLMResumeTitles  = "llm_resume_missing_titles"
 	keyPreviewBatchAuto = "preview_batch_auto"
+	keySubtitlePaused   = "subtitle_paused"
 	keyLLMAPIKey        = "llm_api_key_dpapi"
 	keyJavDBRatings     = "javdb_ratings_enabled"
 	keyJavDBComments    = "javdb_comments_enabled"
@@ -363,6 +364,19 @@ func (s *Store) SetLLMResumeMissingTitles(enabled bool) error {
 		value = "1"
 	}
 	return s.set(keyLLMResumeTitles, value)
+}
+
+// SubtitlePaused reports whether the user paused the subtitle pipeline so the
+// GPU stays free (for example while gaming). It defaults to false: nothing is
+// queued or processed automatically, and manually added videos only run when
+// this switch is off.
+func (s *Store) SubtitlePaused() (bool, error) {
+	return s.boolSetting(keySubtitlePaused, false)
+}
+
+// SetSubtitlePaused persists the pipeline pause switch.
+func (s *Store) SetSubtitlePaused(paused bool) error {
+	return s.setBool(keySubtitlePaused, paused)
 }
 
 // PreviewBatchAuto reports whether starting the app should resume the

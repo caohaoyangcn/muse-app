@@ -1,0 +1,151 @@
+package subtitle
+
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+func TestCleanSegmentsDropsHallucinationsAndLowConfidence(t *testing.T) {
+	segs := []Segment{
+		{Start: 0, End: 2, Text: "ご視聴ありがとうございました"},
+		{Start: 2, End: 4, Text: "あっ", NoSpeechProb: 0.9, AvgLogprob: -0.8},
+		{Start: 4, End: 6, Text: "あああああああ"},
+		// High no_speech_prob with a strong logprob is still real speech.
+		{Start: 6, End: 7, Text: "そうなんですか", NoSpeechProb: 0.87, AvgLogprob: -0.25},
+		{Start: 6, End: 8, Text: "。。。！？"},
+		{Start: 8, End: 10, Text: "今日はいい天気ですね", AvgLogprob: -0.3, NoSpeechProb: 0.05},
+		{Start: 10, End: 12, Text: "今日はいい天気ですね", AvgLogprob: -0.3, NoSpeechProb: 0.05},
+		{Start: 12, End: 14, Text: "そうですね", AvgLogprob: -0.2, NoSpeechProb: 0.1},
+	}
+	got := CleanSegments(segs)
+	if len(got) != 3 {
+		t.Fatalf("got %d segments, want 3: %+v", len(got), got)
+	}
+	if got[0].Text != "そうなんですか" || got[1].Text != "今日はいい天気ですね" || got[2].Text != "そうですね" {
+		t.Fatalf("unexpected cleaned segments: %+v", got)
+	}
+}
+
+func TestBuildLinesSplitsLongSegmentByWords(t *testing.T) {
+	seg := Segment{
+		Start: 1, End: 7,
+		Text: "今日はとてもいい天気ですね。明日も晴れるといいですね。",
+		Words: []Word{
+			{Start: 1.0, End: 1.5, Word: "今日は"},
+			{Start: 1.5, End: 2.0, Word: "とても"},
+			{Start: 2.0, End: 2.5, Word: "いい"},
+			{Start: 2.5, End: 3.0, Word: "天気"},
+			{Start: 3.0, End: 3.5, Word: "ですね。"},
+			{Start: 4.0, End: 4.5, Word: "明日も"},
+			{Start: 4.5, End: 5.0, Word: "晴れると"},
+			{Start: 5.0, End: 5.5, Word: "いい"},
+			{Start: 5.5, End: 6.0, Word: "ですね。"},
+		},
+	}
+	lines := BuildLines([]Segment{seg}, 12)
+	if len(lines) < 2 {
+		t.Fatalf("expected split lines, got %+v", lines)
+	}
+	for i, line := range lines {
+		if n := utf8.RuneCountInString(line.JA); n > 12 {
+			t.Fatalf("line %d has %d runes: %q", i, n, line.JA)
+		}
+		if line.End <= line.Start {
+			t.Fatalf("line %d has invalid range: %+v", i, line)
+		}
+		if i > 0 && line.Start < lines[i-1].End-0.0001 {
+			t.Fatalf("line %d overlaps previous: %+v / %+v", i, lines[i-1], line)
+		}
+	}
+	if !strings.Contains(lines[0].JA, "今日は") {
+		t.Fatalf("first line lost text: %+v", lines)
+	}
+}
+
+func TestRenderSRTAndVTT(t *testing.T) {
+	lines := []Line{
+		{Start: 1.2, End: 3.45, JA: "こんにちは", ZH: "你好"},
+		{Start: 4, End: 5, JA: "", ZH: ""},
+		{Start: 6.5, End: 8.0, JA: "元気ですか", ZH: "你好吗"},
+	}
+	srt := RenderSRT(lines, "zh")
+	if !strings.Contains(srt, "1\r\n00:00:01,200 --> 00:00:03,450\r\n你好\r\n\r\n") {
+		t.Fatalf("unexpected srt:\n%s", srt)
+	}
+	if !strings.Contains(srt, "2\r\n00:00:06,500 --> 00:00:08,000\r\n你好吗\r\n") {
+		t.Fatalf("dropped line was not renumbered:\n%s", srt)
+	}
+	if strings.Contains(srt, "元気") {
+		t.Fatalf("ja text leaked into zh srt:\n%s", srt)
+	}
+	vtt := RenderVTT(lines, "ja")
+	if !strings.HasPrefix(vtt, "WEBVTT\r\n\r\n") || !strings.Contains(vtt, "00:00:01.200 --> 00:00:03.450\r\nこんにちは") {
+		t.Fatalf("unexpected vtt:\n%s", vtt)
+	}
+}
+
+func TestParseLLMBatch(t *testing.T) {
+	valid := `[{"i":1,"ja":"こんにちは","zh":"你好"},{"i":2,"ja":"","zh":""}]`
+	items, err := parseLLMBatch(valid, 2)
+	if err != nil {
+		t.Fatalf("valid reply rejected: %v", err)
+	}
+	if items[0].ZH != "你好" || items[1].JA != "" {
+		t.Fatalf("unexpected items: %+v", items)
+	}
+
+	fenced := "```json\n" + valid + "\n```"
+	if _, err := parseLLMBatch(fenced, 2); err != nil {
+		t.Fatalf("fenced reply rejected: %v", err)
+	}
+
+	positional := `[{"ja":"a","zh":"甲"},{"ja":"b","zh":"乙"}]`
+	if items, err := parseLLMBatch(positional, 2); err != nil || items[1].JA != "b" {
+		t.Fatalf("positional reply rejected: %v %+v", err, items)
+	}
+
+	if _, err := parseLLMBatch(`[{"i":1,"ja":"a","zh":"甲"}]`, 2); err == nil {
+		t.Fatal("short reply must be rejected")
+	}
+	if _, err := parseLLMBatch(`[{"i":1,"ja":"a"},{"i":1,"ja":"b"}]`, 2); err == nil {
+		t.Fatal("duplicate index must be rejected")
+	}
+	if _, err := parseLLMBatch("抱歉，我无法翻译这些内容。", 2); err == nil {
+		t.Fatal("refusal must be rejected")
+	}
+}
+
+func TestApplyLLMBatchDropsEmptyAndKeepsTimestamps(t *testing.T) {
+	lines := []Line{
+		{Start: 1, End: 2, JA: "あっ"},
+		{Start: 2, End: 3, JA: "きょうは"},
+		{Start: 3, End: 4, JA: "いい"},
+	}
+	items := []LLMItem{
+		{I: 1, JA: "", ZH: ""},
+		{I: 2, JA: "今日は", ZH: "今天"},
+		{I: 3, JA: "いい", ZH: ""},
+	}
+	out, dropped, missingZh := applyLLMBatch(lines, items, true)
+	if dropped != 1 || missingZh != 1 {
+		t.Fatalf("dropped=%d missingZh=%d", dropped, missingZh)
+	}
+	if len(out) != 2 {
+		t.Fatalf("got %d lines, want 2", len(out))
+	}
+	if out[0].Start != 2 || out[0].End != 3 || out[0].JA != "今日は" || out[0].ZH != "今天" {
+		t.Fatalf("unexpected first line: %+v", out[0])
+	}
+	if out[1].JA != "いい" || out[1].ZH != "" {
+		t.Fatalf("unexpected second line: %+v", out[1])
+	}
+}
+
+func TestSidecarPath(t *testing.T) {
+	got := SidecarPath(`H:\porn\2026\SSIS-001.mp4`, "SSIS-001.mp4", "zh")
+	want := `H:\porn\2026\SSIS-001.zh.srt`
+	if got != want {
+		t.Fatalf("SidecarPath = %q, want %q", got, want)
+	}
+}

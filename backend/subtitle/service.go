@@ -1,0 +1,815 @@
+package subtitle
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha1"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"muse-app/backend/platform"
+)
+
+//go:embed worker/asr_worker.py
+var workerScript []byte
+
+const (
+	// chunkSeconds is the audio slice handed to one worker process. Twenty
+	// minutes keeps per-chunk resumability useful without paying model load
+	// cost too often.
+	chunkSeconds = 1200.0
+	// audioSampleRate is the mono 16 kHz PCM rate faster-whisper expects.
+	audioSampleBytes = 16000 * 2 // bytes per second of s16le mono
+)
+
+// Service owns the subtitle pipeline: audio extraction, the faster-whisper
+// worker, line cleaning, LLM proofreading/translation and output rendering.
+// It is driven by the unified task kernel through RunTask and never writes the
+// queue itself.
+type Service struct {
+	store     *Store
+	dataDir   string
+	ffmpegBin string
+	emit      func(string, ...any)
+	log       *slog.Logger
+
+	loadConfig  func() (Config, error)
+	chat        ChatClient
+	videoSource func(videoID int64) (*VideoSource, error)
+	now         func() time.Time
+}
+
+// NewService builds the subtitle service over the app database and data dir.
+func NewService(store *Store, dataDir, ffmpegBin string, emit func(string, ...any), log *slog.Logger) *Service {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Service{
+		store:     store,
+		dataDir:   dataDir,
+		ffmpegBin: ffmpegBin,
+		emit:      emit,
+		log:       log,
+		now:       time.Now,
+		loadConfig: func() (Config, error) {
+			return DefaultConfig(), nil
+		},
+	}
+}
+
+// SetConfigLoader wires the runtime configuration source.
+func (s *Service) SetConfigLoader(load func() (Config, error)) {
+	if load != nil {
+		s.loadConfig = load
+	}
+}
+
+// SetChatClient wires the OpenAI-compatible client used for proofreading and
+// translation.
+func (s *Service) SetChatClient(chat ChatClient) { s.chat = chat }
+
+// SetVideoSource wires the favorite lookup supplied by the API façade.
+func (s *Service) SetVideoSource(lookup func(videoID int64) (*VideoSource, error)) {
+	s.videoSource = lookup
+}
+
+// Config returns the normalized runtime configuration.
+func (s *Service) Config() Config {
+	cfg, err := s.loadConfig()
+	if err != nil {
+		s.log.Warn("read subtitle config failed; using defaults", "err", err)
+		return DefaultConfig()
+	}
+	return cfg.Normalize()
+}
+
+func (s *Service) nowMs() int64 { return s.now().UnixMilli() }
+
+func (s *Service) emitUpdate(videoID int64) {
+	if s.emit != nil {
+		s.emit("video:subtitle:updated", videoID)
+	}
+}
+
+// Get returns one video's subtitle record, or (nil, nil) when none exists.
+func (s *Service) Get(videoID int64) (*Record, error) { return s.store.Get(videoID) }
+
+// Stats returns record counts grouped by status.
+func (s *Service) Stats() (map[string]int, error) { return s.store.CountByStatus() }
+
+// Prepare queues a video: it clears cached intermediates when force is set
+// (or when the source file changed) and stamps the row as queued.
+func (s *Service) Prepare(videoID int64, force bool, sourceSize, sourceMTime int64) error {
+	cfg := s.Config()
+	rec, err := s.store.Get(videoID)
+	if err != nil {
+		return err
+	}
+	stale := rec != nil && (rec.SourceSize != sourceSize || rec.SourceMTime != sourceMTime)
+	if force || stale {
+		s.clearCache(videoID)
+	}
+	if err := s.store.MarkQueued(videoID, cfg.Language, cfg.ModelDir, s.nowMs()); err != nil {
+		return err
+	}
+	s.emitUpdate(videoID)
+	return nil
+}
+
+func (s *Service) subtitleDir(videoID int64) string {
+	return filepath.Join(s.dataDir, RelativeDir, strconv.FormatInt(videoID, 10))
+}
+
+func (s *Service) workDir(videoID int64) string {
+	return filepath.Join(s.dataDir, RelativeDir, "work", strconv.FormatInt(videoID, 10))
+}
+
+func (s *Service) clearCache(videoID int64) {
+	dir := s.subtitleDir(videoID)
+	for _, sub := range []string{"asr", "llm"} {
+		_ = os.RemoveAll(filepath.Join(dir, sub))
+	}
+	_ = os.RemoveAll(s.workDir(videoID))
+}
+
+// Delete removes every generated file belonging to the video (data-dir copy,
+// caches and sidecar copies) and the record. The source video is never touched.
+func (s *Service) Delete(videoID int64) error {
+	rec, err := s.store.Get(videoID)
+	if err != nil {
+		return err
+	}
+	_ = os.RemoveAll(s.subtitleDir(videoID))
+	_ = os.RemoveAll(s.workDir(videoID))
+	if rec != nil {
+		for _, path := range rec.SidecarFiles {
+			if strings.TrimSpace(path) == "" {
+				continue
+			}
+			if abs, err := filepath.Abs(path); err == nil {
+				_ = os.Remove(abs)
+			}
+		}
+	}
+	if err := s.store.Delete(videoID); err != nil {
+		return err
+	}
+	s.emitUpdate(videoID)
+	return nil
+}
+
+// MarkPaused records that the running task was paused; the task kernel keeps
+// the task in its paused state and resume re-enters RunTask.
+func (s *Service) MarkPaused(videoID int64) {
+	_ = s.store.MarkPaused(videoID, s.nowMs())
+	s.emitUpdate(videoID)
+}
+
+// MarkCancelled records a cancellation from the task executor.
+func (s *Service) MarkCancelled(videoID int64) {
+	_ = s.store.MarkCancelled(videoID, s.nowMs())
+	s.emitUpdate(videoID)
+}
+
+// VTT returns the WebVTT body for LAN playback. lang may be "ja", "zh" or ""
+// (prefer Simplified Chinese, falling back to Japanese).
+func (s *Service) VTT(videoID int64, lang string) ([]byte, error) {
+	rec, err := s.store.Get(videoID)
+	if err != nil {
+		return nil, err
+	}
+	if rec == nil {
+		return nil, os.ErrNotExist
+	}
+	if lang == "" {
+		if rec.HasZh {
+			lang = "zh"
+		} else {
+			lang = "ja"
+		}
+	}
+	if lang != "ja" && lang != "zh" {
+		return nil, os.ErrNotExist
+	}
+	path := filepath.Join(s.subtitleDir(videoID), lang+".vtt")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+// RunResult helpers.
+func failedResult(code, message string, retryable bool) RunResult {
+	return RunResult{Outcome: OutcomeFailed, ErrorCode: code, Error: message, Message: message, Retryable: retryable}
+}
+
+// RunTask executes the whole pipeline for one favorite. It is safe to call
+// again after a pause or a crash: completed ASR chunks and LLM batches are
+// loaded from disk caches.
+func (s *Service) RunTask(ctx context.Context, videoID int64, reporter Reporter) RunResult {
+	cfg := s.Config()
+	if s.videoSource == nil {
+		return failedResult("subtitle_config", "字幕服务未初始化", false)
+	}
+	src, err := s.videoSource(videoID)
+	if err != nil {
+		return failedResult("subtitle_source", "无法读取影片记录："+err.Error(), false)
+	}
+	if src.Remote {
+		return failedResult("subtitle_source", "网盘影片暂不支持本机语音识别，请使用本地文件", false)
+	}
+	info, err := os.Stat(src.Path)
+	if err != nil || info.IsDir() {
+		return failedResult("subtitle_source", "影片文件不可用（磁盘未接入或文件缺失）", false)
+	}
+	if info.Size() <= 0 {
+		return failedResult("subtitle_source", "影片文件为空", false)
+	}
+	if strings.TrimSpace(s.ffmpegBin) == "" {
+		return failedResult("subtitle_config", "未找到 ffmpeg，无法提取音轨", false)
+	}
+	if strings.TrimSpace(cfg.PythonPath) == "" || strings.TrimSpace(cfg.ModelDir) == "" {
+		return failedResult("subtitle_config", "未配置 faster-whisper 解释器或模型目录", false)
+	}
+
+	now := s.nowMs()
+	if err := s.store.MarkRunning(videoID, cfg.Language, cfg.ModelDir, now); err != nil {
+		s.log.Warn("mark subtitle running failed", "video", videoID, "err", err)
+	}
+	s.emitUpdate(videoID)
+
+	workDir := s.workDir(videoID)
+	defer func() { _ = os.RemoveAll(workDir) }()
+
+	// Throttle both kernel and record writes: the ASR worker emits one event
+	// per segment, which can be thousands for a film.
+	lastStore := time.Time{}
+	lastWrittenPct := -1.0
+	lastStepName := ""
+	report := func(done, total int, unit, step, message string) {
+		pct := 0.0
+		if total > 0 && done > 0 {
+			pct = float64(done) / float64(total)
+			if pct > 1 {
+				pct = 1
+			}
+		}
+		nowTime := time.Now()
+		if step == lastStepName && step == "语音识别" && lastWrittenPct >= 0 &&
+			pct-lastWrittenPct < 0.01 && nowTime.Sub(lastStore) < 3*time.Second && pct < 1 {
+			return
+		}
+		if step != lastStepName || nowTime.Sub(lastStore) >= 3*time.Second || pct >= 1 {
+			lastStore = nowTime
+			lastWrittenPct = pct
+			lastStepName = step
+			if reporter != nil {
+				_ = reporter.Progress(done, total, unit, step, message, src.FileName)
+			}
+			_ = s.store.UpdateProgress(videoID, pct*0.95, step, message, s.nowMs())
+			s.emitUpdate(videoID)
+		}
+	}
+
+	fail := func(code, message string, retryable bool) RunResult {
+		_ = s.store.Finish(videoID, FinishResult{
+			Status: StatusFailed, Error: message, Message: message,
+			SourceSize: info.Size(), SourceMTime: info.ModTime().UnixMilli(),
+			ASRModel: cfg.ModelDir, PromptVersion: PromptVersion,
+		}, s.nowMs())
+		s.emitUpdate(videoID)
+		return failedResult(code, message, retryable)
+	}
+
+	// 1. Extract the audio track once and reuse it across chunk worker runs.
+	wavPath := filepath.Join(workDir, "audio.wav")
+	if !wavUsable(wavPath) {
+		report(0, 0, "", "抽取音频", "正在从影片提取音轨")
+		if err := s.extractAudio(ctx, src.Path, wavPath); err != nil {
+			if ctx.Err() != nil {
+				return RunResult{Outcome: OutcomeCancelled}
+			}
+			return fail("subtitle_audio", "提取音轨失败："+err.Error(), true)
+		}
+	}
+	duration := wavDurationSeconds(wavPath)
+	if duration <= 0 {
+		return fail("subtitle_audio", "音轨长度无效，无法识别", false)
+	}
+
+	// 2. Speech recognition, one cached result per 20-minute chunk.
+	chunks := int(math.Ceil(duration / chunkSeconds))
+	if chunks < 1 {
+		chunks = 1
+	}
+	asrDir := filepath.Join(s.subtitleDir(videoID), "asr")
+	_ = os.MkdirAll(asrDir, 0o755)
+	var segments []Segment
+	for i := 0; i < chunks; i++ {
+		if ctx.Err() != nil {
+			return RunResult{Outcome: OutcomeCancelled}
+		}
+		offset := float64(i) * chunkSeconds
+		chunkDuration := math.Min(chunkSeconds, duration-offset)
+		cached, ok := loadASRCache(asrDir, i, cfg.ModelDir)
+		if !ok {
+			chunkWav := wavPath
+			if chunks > 1 {
+				chunkWav = filepath.Join(workDir, fmt.Sprintf("chunk-%03d.wav", i))
+				if err := s.cutChunk(ctx, wavPath, chunkWav, offset, chunkDuration); err != nil {
+					if ctx.Err() != nil {
+						return RunResult{Outcome: OutcomeCancelled}
+					}
+					return fail("subtitle_audio", "切分音轨失败："+err.Error(), true)
+				}
+			}
+			stepMsg := fmt.Sprintf("第 %d/%d 段", i+1, chunks)
+			report(int(offset), int(duration), "秒", "语音识别", stepMsg)
+			outJSON := filepath.Join(workDir, fmt.Sprintf("chunk-%03d.json", i))
+			segs, err := s.runWorker(ctx, cfg, chunkWav, outJSON, func(processed float64) {
+				report(int(offset+processed), int(duration), "秒", "语音识别", stepMsg)
+			})
+			if chunks > 1 {
+				_ = os.Remove(chunkWav)
+			}
+			if err != nil {
+				if ctx.Err() != nil {
+					return RunResult{Outcome: OutcomeCancelled}
+				}
+				return fail("subtitle_asr", "语音识别失败："+err.Error(), true)
+			}
+			cached = asrChunk{Model: cfg.ModelDir, Offset: offset, Duration: chunkDuration, Segments: segs}
+			saveASRCache(asrDir, i, cached)
+		}
+		for _, seg := range cached.Segments {
+			segments = append(segments, shiftSegment(seg, offset))
+		}
+		report(int(math.Min(offset+chunkDuration, duration)), int(duration), "秒", "语音识别", fmt.Sprintf("第 %d/%d 段", i+1, chunks))
+	}
+
+	// 3. Deterministic cleaning and cue building before any LLM sees the text.
+	lines := BuildLines(CleanSegments(segments), MaxLineRunes)
+	if len(lines) == 0 {
+		return fail("subtitle_empty", "未识别到可用的日语语音（可能整段为音乐或非对白）", false)
+	}
+
+	// 4. LLM proofreading + Simplified Chinese translation, batch by batch.
+	var warnings []string
+	var batchFailures int
+	hasZh := false
+	finalLines := lines
+	translateZh := cfg.TranslateZh
+	llmAvailable := cfg.LLMEnabled && s.chat != nil && s.chat.Available()
+	if cfg.LLMEnabled && !llmAvailable {
+		warnings = append(warnings, "LLM 未配置，未进行校对与翻译")
+	}
+	if llmAvailable {
+		llmDir := filepath.Join(s.subtitleDir(videoID), "llm")
+		_ = os.MkdirAll(llmDir, 0o755)
+		modelName := s.chat.Model()
+		out := make([]Line, 0, len(lines))
+		totalBatches := (len(lines) + llmBatchSize - 1) / llmBatchSize
+		for b := 0; b < totalBatches; b++ {
+			if ctx.Err() != nil {
+				return RunResult{Outcome: OutcomeCancelled}
+			}
+			lo := b * llmBatchSize
+			hi := lo + llmBatchSize
+			if hi > len(lines) {
+				hi = len(lines)
+			}
+			batch := lines[lo:hi]
+			report(lo, len(lines), "行", "AI 校对与翻译", fmt.Sprintf("第 %d/%d 批", b+1, totalBatches))
+			cachePath := filepath.Join(llmDir, batchCacheKey(b, cfg, modelName, translateZh))
+			result, ok := loadLLMBatchCache(cachePath, len(batch))
+			if !ok {
+				res, warn, err := s.polishBatch(ctx, cfg, src, batch, translateZh)
+				if err != nil {
+					if ctx.Err() != nil {
+						return RunResult{Outcome: OutcomeCancelled}
+					}
+					batchFailures++
+					warnings = append(warnings, fmt.Sprintf("第 %d 批 LLM 处理失败，保留原始日语（%v）", b+1, err))
+					res = batch
+				} else {
+					if warn != "" {
+						warnings = append(warnings, fmt.Sprintf("第 %d 批：%s", b+1, warn))
+					}
+					if saveErr := saveLLMBatchCache(cachePath, res); saveErr != nil {
+						s.log.Warn("save subtitle llm cache failed", "video", videoID, "err", saveErr)
+					}
+				}
+				result = res
+			}
+			for _, line := range result {
+				if strings.TrimSpace(line.ZH) != "" {
+					hasZh = true
+				}
+			}
+			out = append(out, result...)
+			report(hi, len(lines), "行", "AI 校对与翻译", fmt.Sprintf("第 %d/%d 批", b+1, totalBatches))
+		}
+		finalLines = out
+	}
+
+	// 5. Render and write outputs: canonical copy in the data dir, optional
+	// sidecars next to the source video.
+	sidecars, writeWarnings, err := s.writeOutputs(videoID, src, finalLines, hasZh, cfg)
+	if err != nil {
+		return fail("subtitle_io", "写入字幕文件失败："+err.Error(), true)
+	}
+	warnings = append(warnings, writeWarnings...)
+
+	status := StatusReady
+	outcome := OutcomeSucceeded
+	if (translateZh && !hasZh) || batchFailures > 0 {
+		status = StatusPartial
+		outcome = OutcomePartial
+	}
+	message := fmt.Sprintf("已生成日语与简体中文字幕，共 %d 条", len(finalLines))
+	if !hasZh {
+		if translateZh {
+			message = fmt.Sprintf("已生成日语字幕，共 %d 条；未生成中文字幕", len(finalLines))
+		} else {
+			message = fmt.Sprintf("已生成日语字幕，共 %d 条", len(finalLines))
+		}
+	}
+	if len(warnings) > 0 {
+		message += "；" + strings.Join(warnings, "；")
+	}
+	dirName := strconv.FormatInt(videoID, 10)
+	jaRel := RelativeDir + "/" + dirName + "/ja.srt"
+	zhRel := ""
+	if hasZh {
+		zhRel = RelativeDir + "/" + dirName + "/zh.srt"
+	}
+	llmModel := ""
+	if llmAvailable {
+		llmModel = s.chat.Model()
+	}
+	finish := FinishResult{
+		Status:         status,
+		HasJA:          true,
+		HasZh:          hasZh,
+		DurationMs:     int64(duration * 1000),
+		SegmentCount:   len(finalLines),
+		JARelativePath: jaRel,
+		ZhRelativePath: zhRel,
+		SidecarFiles:   sidecars,
+		SourceSize:     info.Size(),
+		SourceMTime:    info.ModTime().UnixMilli(),
+		ASRModel:       cfg.ModelDir,
+		LLM:            llmModel,
+		PromptVersion:  PromptVersion,
+		Message:        message,
+		Error:          "",
+	}
+	if status == StatusPartial {
+		finish.Error = strings.Join(warnings, "；")
+		if finish.Error == "" {
+			finish.Error = "未生成完整的中文字幕"
+		}
+	}
+	if err := s.store.Finish(videoID, finish, s.nowMs()); err != nil {
+		s.log.Warn("save subtitle result failed", "video", videoID, "err", err)
+	}
+	s.emitUpdate(videoID)
+	s.log.Info("subtitle generated", "video", videoID, "lines", len(finalLines), "hasZh", hasZh, "status", status, "warnings", len(warnings))
+	return RunResult{Outcome: outcome, Message: message, Error: finish.Error, ErrorCode: func() string {
+		if status == StatusPartial {
+			return "subtitle_partial"
+		}
+		return ""
+	}()}
+}
+
+// ---- audio extraction ----
+
+func wavUsable(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir() && info.Size() > 44
+}
+
+func wavDurationSeconds(path string) float64 {
+	info, err := os.Stat(path)
+	if err != nil || info.Size() <= 44 {
+		return 0
+	}
+	return float64(info.Size()-44) / float64(audioSampleBytes)
+}
+
+func (s *Service) extractAudio(ctx context.Context, videoPath, wavPath string) error {
+	if err := os.MkdirAll(filepath.Dir(wavPath), 0o755); err != nil {
+		return err
+	}
+	_ = os.Remove(wavPath)
+	args := []string{
+		"-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+		"-i", videoPath,
+		"-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+		"-f", "wav", wavPath,
+	}
+	cmd := platform.CommandContext(ctx, s.ffmpegBin, args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		_ = os.Remove(wavPath)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		if len(msg) > 400 {
+			msg = msg[len(msg)-400:]
+		}
+		return errors.New(msg)
+	}
+	if !wavUsable(wavPath) {
+		_ = os.Remove(wavPath)
+		return errors.New("影片没有可用的音轨")
+	}
+	return nil
+}
+
+func (s *Service) cutChunk(ctx context.Context, wavPath, outPath string, start, duration float64) error {
+	args := []string{
+		"-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+		"-ss", fmt.Sprintf("%.3f", start), "-t", fmt.Sprintf("%.3f", duration),
+		"-i", wavPath, "-c:a", "pcm_s16le", outPath,
+	}
+	cmd := platform.CommandContext(ctx, s.ffmpegBin, args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return errors.New(strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}
+
+// ---- ASR worker ----
+
+type asrChunk struct {
+	Model    string    `json:"model"`
+	Offset   float64   `json:"offset"`
+	Duration float64   `json:"duration"`
+	Segments []Segment `json:"segments"`
+}
+
+func asrCachePath(dir string, idx int) string {
+	return filepath.Join(dir, fmt.Sprintf("chunk-%03d.json", idx))
+}
+
+func loadASRCache(dir string, idx int, model string) (asrChunk, bool) {
+	var cached asrChunk
+	data, err := os.ReadFile(asrCachePath(dir, idx))
+	if err != nil {
+		return cached, false
+	}
+	if err := json.Unmarshal(data, &cached); err != nil {
+		return cached, false
+	}
+	if cached.Model != model {
+		return cached, false
+	}
+	return cached, true
+}
+
+func saveASRCache(dir string, idx int, chunk asrChunk) {
+	data, err := json.Marshal(chunk)
+	if err != nil {
+		return
+	}
+	if err := writeAtomic(asrCachePath(dir, idx), data); err != nil {
+		// Cache is an optimization; a read-only cache dir must not fail a run.
+		return
+	}
+}
+
+func shiftSegment(seg Segment, offset float64) Segment {
+	seg.Start += offset
+	seg.End += offset
+	if len(seg.Words) > 0 {
+		words := make([]Word, len(seg.Words))
+		for i, w := range seg.Words {
+			w.Start += offset
+			w.End += offset
+			words[i] = w
+		}
+		seg.Words = words
+	}
+	return seg
+}
+
+func (s *Service) ensureWorkerScript() (string, error) {
+	path := filepath.Join(s.dataDir, RelativeDir, "worker", "asr_worker.py")
+	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, workerScript) {
+		return path, nil
+	}
+	if err := writeAtomic(path, workerScript); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+type workerEvent struct {
+	Type      string  `json:"type"`
+	Stage     string  `json:"stage"`
+	Processed float64 `json:"processed"`
+	Duration  float64 `json:"duration"`
+	Message   string  `json:"message"`
+	Segments  int     `json:"segments"`
+}
+
+func (s *Service) runWorker(ctx context.Context, cfg Config, wavPath, outPath string, onProgress func(processed float64)) ([]Segment, error) {
+	script, err := s.ensureWorkerScript()
+	if err != nil {
+		return nil, fmt.Errorf("无法释放识别脚本：%w", err)
+	}
+	_ = os.Remove(outPath)
+	args := []string{
+		"-u", script,
+		"--audio", wavPath,
+		"--model", cfg.ModelDir,
+		"--language", cfg.Language,
+		"--output", outPath,
+		"--device", cfg.Device,
+		"--compute-type", cfg.ComputeType,
+		"--prompt", "以下は日本語の会話音声の文字起こしです。標準的な日本語で、句読点を含めて書き起こしてください。",
+	}
+	cmd := platform.CommandContext(ctx, cfg.PythonPath, args...)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("无法启动识别进程：%w", err)
+	}
+
+	workerMsg := ""
+	scanner := bufio.NewScanner(stdout)
+	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || !strings.HasPrefix(line, "{") {
+			continue
+		}
+		var ev workerEvent
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			continue
+		}
+		switch ev.Type {
+		case "progress":
+			if onProgress != nil {
+				onProgress(ev.Processed)
+			}
+		case "error":
+			workerMsg = ev.Message
+		}
+	}
+	waitErr := cmd.Wait()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if waitErr != nil {
+		msg := workerMsg
+		if msg == "" {
+			msg = lastLines(strings.TrimSpace(stderr.String()), 3)
+		}
+		if msg == "" {
+			msg = waitErr.Error()
+		}
+		return nil, errors.New(msg)
+	}
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		return nil, fmt.Errorf("识别进程未生成结果文件：%w", err)
+	}
+	var parsed struct {
+		Segments []Segment `json:"segments"`
+	}
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		return nil, fmt.Errorf("识别结果无法解析：%w", err)
+	}
+	return parsed.Segments, nil
+}
+
+func lastLines(text string, n int) string {
+	if text == "" {
+		return ""
+	}
+	lines := strings.Split(text, "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, " | ")
+}
+
+// ---- LLM batch cache ----
+
+func loadLLMBatchCache(path string, expected int) ([]Line, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+	var lines []Line
+	if err := json.Unmarshal(data, &lines); err != nil {
+		return nil, false
+	}
+	if len(lines) > expected || (expected > 0 && len(lines) == 0) {
+		return nil, false
+	}
+	return lines, true
+}
+
+func saveLLMBatchCache(path string, lines []Line) error {
+	data, err := json.Marshal(lines)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(path, data)
+}
+
+// ---- output writing ----
+
+func (s *Service) writeOutputs(videoID int64, src *VideoSource, lines []Line, hasZh bool, cfg Config) (sidecars []string, warnings []string, err error) {
+	dir := s.subtitleDir(videoID)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, nil, err
+	}
+	jaSRT := RenderSRT(lines, "ja")
+	if err := writeAtomic(filepath.Join(dir, "ja.srt"), []byte(jaSRT)); err != nil {
+		return nil, nil, err
+	}
+	if err := writeAtomic(filepath.Join(dir, "ja.vtt"), []byte(RenderVTT(lines, "ja"))); err != nil {
+		return nil, nil, err
+	}
+	if hasZh {
+		zhSRT := RenderSRT(lines, "zh")
+		if err := writeAtomic(filepath.Join(dir, "zh.srt"), []byte(zhSRT)); err != nil {
+			return nil, nil, err
+		}
+		if err := writeAtomic(filepath.Join(dir, "zh.vtt"), []byte(RenderVTT(lines, "zh"))); err != nil {
+			return nil, nil, err
+		}
+	} else {
+		_ = os.Remove(filepath.Join(dir, "zh.srt"))
+		_ = os.Remove(filepath.Join(dir, "zh.vtt"))
+	}
+
+	if !cfg.WriteSidecar || strings.TrimSpace(src.Path) == "" {
+		return nil, warnings, nil
+	}
+	writeSidecar := func(lang string, body string) {
+		path := SidecarPath(src.Path, src.FileName, lang)
+		if err := writeAtomic(path, []byte(body)); err != nil {
+			warnings = append(warnings, fmt.Sprintf("写入影片目录字幕 %s 失败（%v）", filepath.Base(path), err))
+			return
+		}
+		sidecars = append(sidecars, path)
+	}
+	writeSidecar("ja", jaSRT)
+	if hasZh {
+		writeSidecar("zh", RenderSRT(lines, "zh"))
+	} else {
+		// Remove a stale Chinese sidecar from a previous complete run so the
+		// video directory never shows an out-of-date translation.
+		_ = os.Remove(SidecarPath(src.Path, src.FileName, "zh"))
+	}
+	meta, _ := json.MarshalIndent(map[string]any{
+		"videoId":       videoID,
+		"language":      cfg.Language,
+		"hasZh":         hasZh,
+		"segmentCount":  len(lines),
+		"asrModel":      cfg.ModelDir,
+		"promptVersion": PromptVersion,
+		"generatedAt":   s.nowMs(),
+	}, "", "  ")
+	if err := writeAtomic(filepath.Join(dir, "meta.json"), meta); err != nil {
+		warnings = append(warnings, "写入 meta.json 失败（"+err.Error()+"）")
+	}
+	return sidecars, warnings, nil
+}
+
+func sha1Hex(text string) string {
+	sum := sha1.Sum([]byte(text))
+	return hex.EncodeToString(sum[:])
+}

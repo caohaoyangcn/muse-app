@@ -1,0 +1,238 @@
+package subtitle
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"muse-app/backend/llm"
+)
+
+// llmBatchSize is how many display cues go into one proofreading + translation
+// request. Eighty lines stays comfortably inside the model's output budget
+// while amortizing the system prompt over a meaningful chunk of a film.
+const llmBatchSize = 80
+
+// LLMItem is one line returned by the model. Index is the 1-based position in
+// the batch sent to the model.
+type LLMItem struct {
+	I  int    `json:"i"`
+	JA string `json:"ja"`
+	ZH string `json:"zh"`
+}
+
+func llmSystemPrompt(cfg Config, src *VideoSource) string {
+	var b strings.Builder
+	b.WriteString("你是专业的日语字幕听写校对与翻译员。输入是日语成人影片语音识别（ASR）得到的按行编号的字幕草稿，")
+	b.WriteString("其中可能有同音字、漏字、错误助词、错误专有名词、标点缺失，以及把喘息、拟声或背景音乐误识别成文字的无意义行。\n")
+	b.WriteString("请完成：\n")
+	b.WriteString("1. 校对日语：只修正明显的同音字、假名、助词与标点，使其成为自然的日语口语字幕；保留原意、语气和省略，不扩写、不删减、不审查、不净化内容。无法确定时保留原文。")
+	b.WriteString("如果某行明显不是人声（纯喘息、拟声词、乱码重复），把该行 ja 输出为空字符串 \"\"。\n")
+	if cfg.TranslateZh {
+		b.WriteString("2. 翻译成简体中文：口语化、忠实、简洁，适合作为字幕；保留人名与称呼，不添加原文没有的信息。\n")
+	} else {
+		b.WriteString("2. zh 字段输出空字符串 \"\"。\n")
+	}
+	b.WriteString("3. 严格按输入行数返回 JSON 数组，每个元素为 {\"i\": 输入编号, \"ja\": \"校对后的日语\", \"zh\": \"简体中文译文\"}。")
+	b.WriteString("编号必须与输入完全一致，顺序一致；只输出 JSON 数组，不要输出解释或 Markdown 代码块。\n")
+	if src != nil {
+		var ctx []string
+		if src.Code != "" {
+			ctx = append(ctx, "番号："+src.Code)
+		}
+		if src.Title != "" {
+			ctx = append(ctx, "片名："+src.Title)
+		}
+		if len(src.Actors) > 0 {
+			ctx = append(ctx, "演员："+strings.Join(src.Actors, "、"))
+		}
+		if len(ctx) > 0 {
+			b.WriteString("影片上下文（仅用于判断人名与专有名词，不要据此补写台词）：" + strings.Join(ctx, "；") + "\n")
+		}
+	}
+	return b.String()
+}
+
+func llmUserPrompt(lines []Line) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "请处理以下 %d 行字幕草稿：\n", len(lines))
+	for i, line := range lines {
+		fmt.Fprintf(&b, "%d. %s\n", i+1, strings.TrimSpace(line.JA))
+	}
+	return b.String()
+}
+
+// parseLLMBatch extracts and validates the JSON array returned by the model.
+// A reply is accepted only when it covers every input index exactly once.
+func parseLLMBatch(raw string, n int) ([]LLMItem, error) {
+	text := strings.TrimSpace(raw)
+	text = strings.TrimPrefix(text, "\ufeff")
+	// Strip a Markdown code fence if the model ignored the "no fence" rule.
+	if start := strings.Index(text, "```"); start >= 0 {
+		if end := strings.Index(text[start+3:], "```"); end >= 0 {
+			inner := text[start+3 : start+3+end]
+			inner = strings.TrimPrefix(inner, "json")
+			inner = strings.TrimPrefix(inner, "JSON")
+			text = strings.TrimSpace(inner)
+		}
+	}
+	first := strings.Index(text, "[")
+	last := strings.LastIndex(text, "]")
+	if first < 0 || last < first {
+		if looksLikeRefusal(text) {
+			return nil, errors.New("LLM 拒绝了该批次")
+		}
+		return nil, errors.New("回复里没有 JSON 数组")
+	}
+	payload := text[first : last+1]
+	var items []LLMItem
+	if err := json.Unmarshal([]byte(payload), &items); err != nil {
+		return nil, fmt.Errorf("JSON 解析失败：%w", err)
+	}
+	if len(items) != n {
+		return nil, fmt.Errorf("返回 %d 行，期望 %d 行", len(items), n)
+	}
+	// Accept an unindexed array positionally; otherwise require 1..n.
+	allZero := true
+	for _, item := range items {
+		if item.I != 0 {
+			allZero = false
+			break
+		}
+	}
+	byIndex := make([]LLMItem, n)
+	seen := make([]bool, n)
+	for pos, item := range items {
+		idx := item.I
+		if allZero {
+			idx = pos + 1
+		}
+		if idx < 1 || idx > n {
+			return nil, fmt.Errorf("行号 %d 越界", idx)
+		}
+		if seen[idx-1] {
+			return nil, fmt.Errorf("行号 %d 重复", idx)
+		}
+		seen[idx-1] = true
+		byIndex[idx-1] = item
+	}
+	for i, ok := range seen {
+		if !ok {
+			return nil, fmt.Errorf("缺少行号 %d", i+1)
+		}
+	}
+	nonEmpty := 0
+	for _, item := range byIndex {
+		if cleanField(item.JA) != "" || cleanField(item.ZH) != "" {
+			nonEmpty++
+		}
+	}
+	if nonEmpty == 0 && looksLikeRefusal(text) {
+		return nil, errors.New("LLM 拒绝了该批次")
+	}
+	return byIndex, nil
+}
+
+func looksLikeRefusal(text string) bool {
+	lower := strings.ToLower(text)
+	for _, phrase := range []string{"抱歉", "无法", "不能提供", "sorry", "cannot", "can't assist", "i can't", "i cannot"} {
+		if strings.Contains(lower, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
+func cleanField(text string) string {
+	text = strings.ReplaceAll(text, "\u3000", " ")
+	text = strings.Join(strings.Fields(text), " ")
+	return strings.TrimSpace(text)
+}
+
+// applyLLMBatch merges one validated model reply back onto the timed lines.
+// Dropped lines are removed from the output; a cue with only a translation
+// keeps its original Japanese.
+func applyLLMBatch(lines []Line, items []LLMItem, translateZh bool) (out []Line, dropped, missingZh int) {
+	out = make([]Line, 0, len(lines))
+	for i, line := range lines {
+		item := items[i]
+		ja := cleanField(item.JA)
+		zh := cleanField(item.ZH)
+		if ja == "" && zh == "" {
+			dropped++
+			// A removed cue should not leave its translation behind.
+			continue
+		}
+		if ja == "" {
+			ja = line.JA
+		}
+		if !translateZh {
+			zh = ""
+		}
+		if zh == "" && translateZh {
+			missingZh++
+		}
+		out = append(out, Line{Start: line.Start, End: line.End, JA: ja, ZH: zh})
+	}
+	return out, dropped, missingZh
+}
+
+// polishBatch calls the model for one batch (or returns the dry result when no
+// LLM is configured). It returns the transformed lines for this batch.
+func (s *Service) polishBatch(ctx context.Context, cfg Config, src *VideoSource, lines []Line, translateZh bool) ([]Line, string, error) {
+	if s.chat == nil || !s.chat.Available() {
+		return lines, "", errors.New("LLM 未配置")
+	}
+	system := llmSystemPrompt(cfg, src)
+	user := llmUserPrompt(lines)
+	opts := llm.ChatOptions{
+		MaxTokens:       max(4096, len(lines)*120),
+		Temperature:     0.2,
+		Timeout:         DefaultBatchTimeout,
+		ReasoningEffort: "none",
+	}
+	raw, err := s.chat.Chat(ctx, system, user, opts)
+	if err != nil {
+		return nil, "", err
+	}
+	items, err := parseLLMBatch(raw, len(lines))
+	if err != nil {
+		// One retry with a short reminder about the required shape.
+		retryUser := user + "\n\n注意：上一次输出无法解析（" + err.Error() + "）。请只输出与输入行数完全相同的 JSON 数组，不要输出其它文字。"
+		raw, retryErr := s.chat.Chat(ctx, system, retryUser, opts)
+		if retryErr != nil {
+			return nil, "", retryErr
+		}
+		items, err = parseLLMBatch(raw, len(lines))
+		if err != nil {
+			return nil, "", err
+		}
+	}
+	out, dropped, missingZh := applyLLMBatch(lines, items, translateZh)
+	warning := ""
+	if dropped > 0 {
+		warning = fmt.Sprintf("LLM 丢弃了 %d 行非语音", dropped)
+	}
+	if missingZh > 0 {
+		if warning != "" {
+			warning += "；"
+		}
+		warning += fmt.Sprintf("%d 行缺少中文译文", missingZh)
+	}
+	return out, warning, nil
+}
+
+// batchCacheKey names the cached LLM result for one batch. It includes the
+// prompt version, configured model and translation switch so changing any of
+// them never reuses a stale reply.
+func batchCacheKey(batchIdx int, cfg Config, model string, translateZh bool) string {
+	seed := fmt.Sprintf("%s|%s|%t", PromptVersion, model, translateZh)
+	sum := sha1Hex(seed)
+	return fmt.Sprintf("batch-%03d-%s.json", batchIdx, sum[:8])
+}
+
+// HandleBatchTimeout returns the context timeout used for one batch request.
+const HandleBatchTimeout = 5 * time.Minute
