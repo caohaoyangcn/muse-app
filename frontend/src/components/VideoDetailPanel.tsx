@@ -1120,12 +1120,12 @@ export default function VideoDetailPanel({
                       disabled={translating || titleZhPending}
                       onClick={() => void translateTitle()}
                       size="sm"
-                      title="使用「设置 → 片名翻译」中配置的 LLM 翻译片名"
+                      title="使用「设置 → LLM 配置」中配置的 LLM 翻译片名"
                     >
                       {translating ? "提交中…" : titleZh ? "重新翻译" : "翻译片名"}
                     </Button>
                     <span className="text-[11px] text-[var(--faint)]">
-                      由 LLM 生成，需先在「设置 → 片名翻译」配置
+                      由 LLM 生成，需先在「设置 → LLM 配置」配置
                     </span>
                   </div>
                   {titleZhFailed && detail.titleZhError && (

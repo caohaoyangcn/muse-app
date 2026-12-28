@@ -559,15 +559,15 @@ export const setFC2Cookie = (cookie: string): Promise<void> => SetFC2Cookie(cook
 
 export const clearFC2Cookie = (): Promise<void> => ClearFC2Cookie();
 
-// ---- 片名翻译 (LLM) ----
+// ---- LLM 配置 ----
 
-/** 片名翻译配置；未保存过时返回默认接口地址与模型。 */
+/** 统一 LLM 配置；未保存过时返回 DeepSeek 默认提供方与模型。 */
 export const getLLMSettings = (): Promise<LLMSettings> => GetLLMSettings();
 
 export const setLLMSettings = (input: LLMSettingsInput): Promise<void> =>
   SetLLMSettings(input);
 
-/** 清除已保存的 API Key；之后的刮削不再自动翻译。 */
+/** 清除已保存的 API Key；片名翻译与字幕润色都会视为未配置。 */
 export const clearLLMAPIKey = (): Promise<void> => ClearLLMAPIKey();
 
 /**

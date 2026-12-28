@@ -1287,7 +1287,7 @@ func (l *Library) TranslateMissingJavTitles() (int, error) {
 		return 0, fmt.Errorf("jav service not configured")
 	}
 	if !l.jav.TitleTranslationAvailable() {
-		return 0, fmt.Errorf("尚未配置 LLM 片名翻译，请先在「设置 → 片名翻译」中填写接口地址、模型与 API Key")
+		return 0, fmt.Errorf("尚未配置 LLM 片名翻译，请先在「设置 → LLM 配置」中填写 API Key 并勾选「片名翻译」用途")
 	}
 	ids, err := l.jav.TitleTranslationCandidateIDs()
 	if err != nil {
@@ -1304,7 +1304,7 @@ func (l *Library) RetranslateAllJavTitles() (int, error) {
 		return 0, fmt.Errorf("jav service not configured")
 	}
 	if !l.jav.TitleTranslationAvailable() {
-		return 0, fmt.Errorf("尚未配置 LLM 片名翻译，请先在「设置 → 片名翻译」中填写接口地址、模型与 API Key")
+		return 0, fmt.Errorf("尚未配置 LLM 片名翻译，请先在「设置 → LLM 配置」中填写 API Key 并勾选「片名翻译」用途")
 	}
 	ids, err := l.jav.TitleTranslationRefreshCandidateIDs()
 	if err != nil {

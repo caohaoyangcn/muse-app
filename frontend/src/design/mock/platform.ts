@@ -159,6 +159,28 @@ const previewBatchRunning = (): MockPreviewBatchState => {
   return { ...previewBatchState, status: "running", auto: true };
 };
 
+type MockLLMSettings = {
+  provider: string;
+  baseUrl: string;
+  model: string;
+  hasApiKey: boolean;
+  resumeMissing: boolean;
+  titleTranslation: boolean;
+  subtitlePolish: boolean;
+};
+
+let mockLLMSettings: MockLLMSettings = {
+  provider: "deepseek",
+  baseUrl: "https://api.deepseek.com",
+  model: "deepseek-flash",
+  hasApiKey: true,
+  resumeMissing: true,
+  titleTranslation: true,
+  subtitlePolish: true,
+};
+
+type MockLLMSettingsInput = Partial<MockLLMSettings> & { apiKey?: string };
+
 const STUBS: Record<string, Stub> = {
   // ---- settings surface ----
   GetTourSeen: () => true, // the guided tour stays closed unless asked for
@@ -166,13 +188,30 @@ const STUBS: Record<string, Stub> = {
   SetHiddenTags: noop,
   GetJavBusCookieStatus: () => ({ configured: false }),
   GetFC2CookieStatus: () => ({ configured: false }),
-  GetLLMSettings: () => ({
-    enabled: true,
-    baseUrl: "https://api.example.com/v1",
-    model: "muse-translate",
-    hasApiKey: true,
-    resumeMissing: true,
-  }),
+  GetLLMSettings: () => ({ ...mockLLMSettings }),
+  SetLLMSettings: (value: unknown) => {
+    const input = value as MockLLMSettingsInput;
+    const provider = input.provider === "custom" ? "custom" : "deepseek";
+    mockLLMSettings = {
+      provider,
+      baseUrl:
+        provider === "deepseek"
+          ? "https://api.deepseek.com"
+          : (input.baseUrl ?? mockLLMSettings.baseUrl),
+      model:
+        provider === "deepseek" ? "deepseek-flash" : (input.model ?? mockLLMSettings.model),
+      hasApiKey: Boolean(input.apiKey?.trim()) || mockLLMSettings.hasApiKey,
+      resumeMissing: input.resumeMissing ?? mockLLMSettings.resumeMissing,
+      titleTranslation: input.titleTranslation ?? mockLLMSettings.titleTranslation,
+      subtitlePolish: input.subtitlePolish ?? mockLLMSettings.subtitlePolish,
+    };
+  },
+  TestLLMSettings: () => "邻家的人妻",
+  ClearLLMAPIKey: () => {
+    mockLLMSettings = { ...mockLLMSettings, hasApiKey: false };
+  },
+  TranslateMissingTitles: () => 0,
+  RetranslateAllTitles: () => 0,
   GetScrapeProxy: () => "",
   GetServerPort: () => 8899,
   GetLanAccessKey: () => "muse-design-preview",

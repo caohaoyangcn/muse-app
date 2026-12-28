@@ -28,29 +28,31 @@ import (
 const DefaultServerPort = 8899
 
 const (
-	keyServerPort       = "server_port"
-	keyScrapeProxy      = "scrape_proxy"
-	minPort             = 1
-	maxPort             = 65535
-	keyJavBusCookie     = "javbus_cookie_dpapi"
-	keyFC2Cookie        = "fc2cmadb_cookie_dpapi"
-	keyWindowPlacement  = "window_placement"
-	keyTourSeen         = "tour_seen"
-	keyHiddenTags       = "hidden_quick_tags"
-	keyTrashRetention   = "trash_retention_days"
-	keyLLMBaseURL       = "llm_base_url"
-	keyLLMModel         = "llm_model"
-	keyLLMEnabled       = "llm_enabled"
-	keyLLMResumeTitles  = "llm_resume_missing_titles"
-	keyPreviewBatchAuto = "preview_batch_auto"
-	keySubtitlePaused   = "subtitle_paused"
-	keyLLMAPIKey        = "llm_api_key_dpapi"
-	keyJavDBRatings     = "javdb_ratings_enabled"
-	keyJavDBComments    = "javdb_comments_enabled"
-	keyJavDBBackground  = "javdb_background_sync"
-	keyJavDBRuleFilter  = "javdb_rule_filter"
-	keyJavDBLLMReview   = "javdb_llm_review"
-	keyExtensionPair    = "extension_pairing_token"
+	keyServerPort        = "server_port"
+	keyScrapeProxy       = "scrape_proxy"
+	minPort              = 1
+	maxPort              = 65535
+	keyJavBusCookie      = "javbus_cookie_dpapi"
+	keyFC2Cookie         = "fc2cmadb_cookie_dpapi"
+	keyWindowPlacement   = "window_placement"
+	keyTourSeen          = "tour_seen"
+	keyHiddenTags        = "hidden_quick_tags"
+	keyTrashRetention    = "trash_retention_days"
+	keyLLMProvider       = "llm_provider"
+	keyLLMBaseURL        = "llm_base_url"
+	keyLLMModel          = "llm_model"
+	keyLLMTitleTranslate = "llm_enabled" // legacy key name, now the 片名翻译 purpose switch
+	keyLLMSubtitlePolish = "llm_subtitle_polish"
+	keyLLMResumeTitles   = "llm_resume_missing_titles"
+	keyPreviewBatchAuto  = "preview_batch_auto"
+	keySubtitlePaused    = "subtitle_paused"
+	keyLLMAPIKey         = "llm_api_key_dpapi"
+	keyJavDBRatings      = "javdb_ratings_enabled"
+	keyJavDBComments     = "javdb_comments_enabled"
+	keyJavDBBackground   = "javdb_background_sync"
+	keyJavDBRuleFilter   = "javdb_rule_filter"
+	keyJavDBLLMReview    = "javdb_llm_review"
+	keyExtensionPair     = "extension_pairing_token"
 	// Cookie headers are normally much smaller than this. The limit prevents
 	// accidentally persisting an unbounded paste while allowing complete
 	// browser Cookie headers with auxiliary session values.
@@ -118,6 +120,26 @@ func (s *Store) setBool(key string, value bool) error {
 		encoded = "1"
 	}
 	return s.set(key, encoded)
+}
+
+// boolSettingWithLegacy reads a newer boolean setting and falls back to a
+// legacy key when the new key has never been written. Used when a setting was
+// moved into another section so existing installs keep their previous choice.
+func (s *Store) boolSettingWithLegacy(key, legacyKey string, fallback bool) (bool, error) {
+	raw, err := s.get(key)
+	if err != nil {
+		return fallback, err
+	}
+	if raw == "" && legacyKey != "" {
+		raw, err = s.get(legacyKey)
+		if err != nil {
+			return fallback, err
+		}
+	}
+	if raw == "" {
+		return fallback, nil
+	}
+	return raw != "0", nil
 }
 
 // JavDBSyncSettings returns the effective switches. Missing values use the
@@ -286,12 +308,17 @@ func (s *Store) SetScrapeProxy(raw string) error {
 	return s.set(keyScrapeProxy, u.String())
 }
 
-// LLMConfig returns the title-translation provider configuration. The endpoint
-// and model fall back to the llm package defaults; an absent enabled flag
-// counts as enabled, so entering an API key is enough to turn translation on.
-// A platform without secure secret storage reports "no key" instead of an
-// error, which keeps the rest of the settings form usable.
+// LLMConfig returns the unified LLM provider configuration. DeepSeek is the
+// default provider (its endpoint and model are fixed); legacy rows without a
+// provider field that store a custom endpoint keep provider=custom. Both
+// purposes default to enabled, so entering an API key is enough to start using
+// the configured features. A platform without secure secret storage reports
+// "no key" instead of an error, which keeps the rest of the settings usable.
 func (s *Store) LLMConfig() (llm.Config, error) {
+	provider, err := s.get(keyLLMProvider)
+	if err != nil {
+		return llm.Config{}, err
+	}
 	baseURL, err := s.get(keyLLMBaseURL)
 	if err != nil {
 		return llm.Config{}, err
@@ -300,7 +327,11 @@ func (s *Store) LLMConfig() (llm.Config, error) {
 	if err != nil {
 		return llm.Config{}, err
 	}
-	enabledRaw, err := s.get(keyLLMEnabled)
+	titleTranslation, err := s.boolSetting(keyLLMTitleTranslate, true)
+	if err != nil {
+		return llm.Config{}, err
+	}
+	subtitlePolish, err := s.boolSettingWithLegacy(keyLLMSubtitlePolish, keySubtitleLLMEnabled, true)
 	if err != nil {
 		return llm.Config{}, err
 	}
@@ -309,10 +340,12 @@ func (s *Store) LLMConfig() (llm.Config, error) {
 		return llm.Config{}, err
 	}
 	return llm.Normalize(llm.Config{
-		Enabled: enabledRaw != "0",
-		BaseURL: baseURL,
-		Model:   model,
-		APIKey:  apiKey,
+		Provider:         provider,
+		BaseURL:          baseURL,
+		Model:            model,
+		APIKey:           apiKey,
+		TitleTranslation: titleTranslation,
+		SubtitlePolish:   subtitlePolish,
 	})
 }
 
@@ -331,17 +364,19 @@ func (s *Store) SetLLMConfig(cfg llm.Config) error {
 			return err
 		}
 	}
+	if err := s.set(keyLLMProvider, normalized.Provider); err != nil {
+		return err
+	}
 	if err := s.set(keyLLMBaseURL, normalized.BaseURL); err != nil {
 		return err
 	}
 	if err := s.set(keyLLMModel, normalized.Model); err != nil {
 		return err
 	}
-	enabled := "1"
-	if !normalized.Enabled {
-		enabled = "0"
+	if err := s.setBool(keyLLMTitleTranslate, normalized.TitleTranslation); err != nil {
+		return err
 	}
-	return s.set(keyLLMEnabled, enabled)
+	return s.setBool(keyLLMSubtitlePolish, normalized.SubtitlePolish)
 }
 
 // LLMResumeMissingTitles reports whether opening the app should re-queue every

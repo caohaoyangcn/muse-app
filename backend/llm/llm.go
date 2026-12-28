@@ -1,6 +1,7 @@
-// Package llm translates scraped titles into Simplified Chinese through an
-// OpenAI-compatible chat-completions endpoint (DeepSeek, OpenAI, Ollama, LM
-// Studio, OpenRouter, …).
+// Package llm is the shared LLM client for scraped-title translation and
+// subtitle proofreading/translation through an OpenAI-compatible
+// chat-completions endpoint (DeepSeek by default; OpenAI, Ollama, LM Studio,
+// OpenRouter, … via the custom provider).
 //
 // The request/response plumbing is delegated to
 // github.com/sashabaranov/go-openai so Muse only owns the settings shape, the
@@ -27,12 +28,19 @@ import (
 )
 
 const (
-	// DefaultBaseURL is the DeepSeek endpoint, the provider most Muse users in
-	// mainland China can reach directly. Any OpenAI-compatible base URL works.
-	DefaultBaseURL = "https://api.deepseek.com/v1"
-	// DefaultModel is DeepSeek's general chat model: cheap, fast enough for one
-	// short translation per scrape, and good at Japanese → Chinese titles.
-	DefaultModel = "deepseek-chat"
+	// DefaultBaseURL is the DeepSeek OpenAI-compatible endpoint listed in the
+	// official docs. Any OpenAI-compatible base URL works via ProviderCustom.
+	DefaultBaseURL = "https://api.deepseek.com"
+	// DefaultModel is DeepSeek's recommended flash model: cheap, fast enough
+	// for one short translation per scrape, and good at Japanese → Chinese
+	// titles. See https://api-docs.deepseek.com/zh-cn/.
+	DefaultModel = "deepseek-flash"
+
+	// ProviderDeepSeek uses DeepSeek's official endpoint and model; only an API
+	// key is required. ProviderCustom is any OpenAI-compatible endpoint and
+	// requires an explicit base URL and model.
+	ProviderDeepSeek = "deepseek"
+	ProviderCustom   = "custom"
 
 	// requestTimeout bounds one single-title translation. A scrape never waits
 	// on this: the translation runs on its own queue.
@@ -59,26 +67,32 @@ var ErrNotConfigured = errors.New("title translation is not configured")
 // Config is the persisted provider configuration. The API key is kept in
 // memory only while a request is built; it is stored encrypted by settings.
 type Config struct {
-	Enabled bool
-	BaseURL string
-	Model   string
-	APIKey  string
+	// Provider is ProviderDeepSeek or ProviderCustom.
+	Provider string
+	BaseURL  string
+	Model    string
+	APIKey   string
+	// TitleTranslation enables using the LLM for title translation (automatic
+	// after scrape, manual retranslation and batch translation).
+	TitleTranslation bool
+	// SubtitlePolish enables LLM proofreading and Chinese translation in the
+	// subtitle pipeline.
+	SubtitlePolish bool
 }
 
 // Usable reports whether the provider is complete enough to attempt a request.
-// It ignores Enabled: a paused auto-translate still serves the manual actions
-// (translate one title, or backfill missing ones).
+// It ignores the purpose switches so callers can test a provider even while a
+// purpose is turned off.
 func (c Config) Usable() bool {
 	return strings.TrimSpace(c.BaseURL) != "" &&
 		strings.TrimSpace(c.Model) != "" &&
 		strings.TrimSpace(c.APIKey) != ""
 }
 
-// AutoTranslate reports whether a newly scraped title should be translated
-// without being asked: the provider is usable and the user has not paused the
-// automatic path.
+// AutoTranslate reports whether a scraped title should be translated without
+// being asked: the provider is usable and the title-translation purpose is on.
 func (c Config) AutoTranslate() bool {
-	return c.Enabled && c.Usable()
+	return c.TitleTranslation && c.Usable()
 }
 
 // Normalize trims and validates a user-edited configuration, filling the
@@ -86,9 +100,35 @@ func (c Config) AutoTranslate() bool {
 // the settings form can save an endpoint before the key is entered, and the
 // store keeps the previously saved key.
 func Normalize(c Config) (Config, error) {
-	c.BaseURL = strings.TrimRight(strings.TrimSpace(c.BaseURL), "/")
-	if c.BaseURL == "" {
+	c.Provider = strings.ToLower(strings.TrimSpace(c.Provider))
+	if c.Provider == "" {
+		// Rows without a provider field infer custom only when they carry a
+		// non-default endpoint or model; empty/default rows are DeepSeek.
+		rawURL := strings.TrimRight(strings.TrimSpace(c.BaseURL), "/")
+		rawModel := strings.TrimSpace(c.Model)
+		if (rawURL == "" || rawURL == DefaultBaseURL) && (rawModel == "" || rawModel == DefaultModel) {
+			c.Provider = ProviderDeepSeek
+		} else {
+			c.Provider = ProviderCustom
+		}
+	}
+	switch c.Provider {
+	case ProviderDeepSeek:
+		// The whole point of the DeepSeek preset is that only the API key is
+		// needed; keep the official endpoint and model fixed.
 		c.BaseURL = DefaultBaseURL
+		c.Model = DefaultModel
+	case ProviderCustom:
+		c.BaseURL = strings.TrimRight(strings.TrimSpace(c.BaseURL), "/")
+		if c.BaseURL == "" {
+			c.BaseURL = DefaultBaseURL
+		}
+		c.Model = strings.TrimSpace(c.Model)
+		if c.Model == "" {
+			c.Model = DefaultModel
+		}
+	default:
+		return Config{}, fmt.Errorf("不支持的 LLM 提供方：%s", c.Provider)
 	}
 	u, err := url.Parse(c.BaseURL)
 	if err != nil {
@@ -106,10 +146,6 @@ func Normalize(c Config) (Config, error) {
 		return Config{}, errors.New("接口地址不能包含查询参数或片段")
 	}
 
-	c.Model = strings.TrimSpace(c.Model)
-	if c.Model == "" {
-		c.Model = DefaultModel
-	}
 	if len(c.Model) > 200 {
 		return Config{}, errors.New("模型名称过长（最多 200 个字符）")
 	}
@@ -150,12 +186,25 @@ func (c *Client) Configured() bool {
 	return err == nil && cfg.AutoTranslate()
 }
 
-// Available reports whether a translation request can run at all. Unlike
-// Configured it ignores the auto-translate pause, so the detail-panel button
-// and the bulk backfill keep working while background translation is off.
+// Available reports whether the provider is complete enough to attempt a
+// request. Purpose switches are exposed separately (TitleTranslationEnabled,
+// SubtitlePolishEnabled) so each feature can gate itself without affecting the
+// other.
 func (c *Client) Available() bool {
 	cfg, err := c.loadConfig()
 	return err == nil && cfg.Usable()
+}
+
+// TitleTranslationEnabled reports whether the title-translation purpose is on.
+func (c *Client) TitleTranslationEnabled() bool {
+	cfg, err := c.loadConfig()
+	return err == nil && cfg.TitleTranslation
+}
+
+// SubtitlePolishEnabled reports whether the subtitle-polish purpose is on.
+func (c *Client) SubtitlePolishEnabled() bool {
+	cfg, err := c.loadConfig()
+	return err == nil && cfg.SubtitlePolish
 }
 
 // TranslateTitle returns one Simplified-Chinese title. The model is asked for
@@ -165,7 +214,7 @@ func (c *Client) TranslateTitle(ctx context.Context, title string) (string, erro
 	if err != nil {
 		return "", fmt.Errorf("读取片名翻译设置失败：%w", err)
 	}
-	if !cfg.Usable() {
+	if !cfg.Usable() || !cfg.TitleTranslation {
 		return "", ErrNotConfigured
 	}
 	return c.translate(ctx, cfg, title)
@@ -181,7 +230,7 @@ func (c *Client) TitleVersions(titles []string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("读取片名翻译设置失败：%w", err)
 	}
-	if !cfg.Usable() {
+	if !cfg.Usable() || !cfg.TitleTranslation {
 		return nil, ErrNotConfigured
 	}
 	versions := make([]string, len(titles))
@@ -215,7 +264,7 @@ func (c *Client) TranslateTitles(ctx context.Context, titles []string) ([]string
 		}
 		return translations, errs
 	}
-	if !cfg.Usable() {
+	if !cfg.Usable() || !cfg.TitleTranslation {
 		for i := range errs {
 			errs[i] = ErrNotConfigured
 		}

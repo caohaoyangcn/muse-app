@@ -21,14 +21,24 @@ func TestNormalizeFillsDefaultsAndValidates(t *testing.T) {
 		wantErr bool
 	}{
 		{
-			name: "empty endpoint and model use defaults",
-			in:   Config{Enabled: true, APIKey: "key"},
-			want: Config{Enabled: true, BaseURL: DefaultBaseURL, Model: DefaultModel, APIKey: "key"},
+			name: "empty provider uses DeepSeek defaults",
+			in:   Config{TitleTranslation: true, SubtitlePolish: true, APIKey: "key"},
+			want: Config{Provider: ProviderDeepSeek, TitleTranslation: true, SubtitlePolish: true, BaseURL: DefaultBaseURL, Model: DefaultModel, APIKey: "key"},
 		},
 		{
-			name: "trailing slash and spaces are trimmed",
-			in:   Config{Enabled: true, BaseURL: " https://example.com/v1/ ", Model: " m ", APIKey: " key "},
-			want: Config{Enabled: true, BaseURL: "https://example.com/v1", Model: "m", APIKey: "key"},
+			name: "custom endpoint keeps trailing slash trimmed and spaces removed",
+			in:   Config{TitleTranslation: true, BaseURL: " https://example.com/v1/ ", Model: " m ", APIKey: " key "},
+			want: Config{Provider: ProviderCustom, TitleTranslation: true, BaseURL: "https://example.com/v1", Model: "m", APIKey: "key"},
+		},
+		{
+			name: "DeepSeek preset fixes endpoint and model",
+			in:   Config{Provider: ProviderDeepSeek, BaseURL: "https://proxy.example.com/v1", Model: "other", APIKey: "key"},
+			want: Config{Provider: ProviderDeepSeek, BaseURL: DefaultBaseURL, Model: DefaultModel, APIKey: "key"},
+		},
+		{
+			name:    "unknown provider is rejected",
+			in:      Config{Provider: "gemini"},
+			wantErr: true,
 		},
 		{
 			name:    "scheme is required",
@@ -71,18 +81,19 @@ func TestNormalizeFillsDefaultsAndValidates(t *testing.T) {
 }
 
 func TestUsableRequiresEveryProviderPart(t *testing.T) {
-	base := Config{Enabled: true, BaseURL: DefaultBaseURL, Model: DefaultModel, APIKey: "key"}
+	base := Config{Provider: ProviderDeepSeek, TitleTranslation: true, SubtitlePolish: true, BaseURL: DefaultBaseURL, Model: DefaultModel, APIKey: "key"}
 	if !base.Usable() || !base.AutoTranslate() {
 		t.Fatal("complete config should be usable and auto-translate")
 	}
-	// A paused auto-translate keeps the provider usable for manual actions.
-	paused := base
-	paused.Enabled = false
-	if !paused.Usable() {
-		t.Fatal("a paused provider should still serve manual requests")
+	// Turning the title-translation purpose off keeps the provider usable for
+	// the other purposes (for example subtitle polish) but stops auto-translate.
+	titleOff := base
+	titleOff.TitleTranslation = false
+	if !titleOff.Usable() {
+		t.Fatal("a disabled purpose must not make the provider unusable")
 	}
-	if paused.AutoTranslate() {
-		t.Fatal("a paused provider must not auto-translate")
+	if titleOff.AutoTranslate() {
+		t.Fatal("title purpose off must not auto-translate")
 	}
 	for name, mutate := range map[string]func(*Config){
 		"no url":   func(c *Config) { c.BaseURL = "" },
@@ -142,7 +153,7 @@ func TestTranslateTitleCleansModelOutput(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			server, _ := chatServer(t, http.StatusOK, tt.content)
 			client := NewClient(func() (Config, error) {
-				return Config{Enabled: true, BaseURL: server.URL + "/v1", Model: "m", APIKey: "test-key"}, nil
+				return Config{TitleTranslation: true, SubtitlePolish: true, BaseURL: server.URL + "/v1", Model: "m", APIKey: "test-key"}, nil
 			}, server.Client())
 			got, err := client.TranslateTitle(context.Background(), "となりの人妻")
 			if err != nil {
@@ -180,7 +191,7 @@ func TestTitleVersionsDependOnPromptTitleAndModel(t *testing.T) {
 func TestTitleVersionsUsesTheCurrentModel(t *testing.T) {
 	model := "model-a"
 	client := NewClient(func() (Config, error) {
-		return Config{Enabled: true, BaseURL: DefaultBaseURL, Model: model, APIKey: "key"}, nil
+		return Config{TitleTranslation: true, SubtitlePolish: true, BaseURL: DefaultBaseURL, Model: model, APIKey: "key"}, nil
 	}, nil)
 
 	first, err := client.TitleVersions([]string{"タイトル"})
@@ -207,7 +218,7 @@ func TestTitleVersionsRequiresAProvider(t *testing.T) {
 func TestTranslateTitlesPacksTitlesAndUnpacksNumbering(t *testing.T) {
 	server, body := chatServer(t, http.StatusOK, "1. 甲\n2. 乙\n3. 丙")
 	client := NewClient(func() (Config, error) {
-		return Config{Enabled: true, BaseURL: server.URL + "/v1", Model: "deepseek-chat", APIKey: "test-key"}, nil
+		return Config{TitleTranslation: true, SubtitlePolish: true, BaseURL: server.URL + "/v1", Model: "deepseek-flash", APIKey: "test-key"}, nil
 	}, server.Client())
 
 	translations, errs := client.TranslateTitles(context.Background(), []string{"一", "二", "三"})
@@ -252,7 +263,7 @@ func TestTranslateTitlesRetriesMissingRowsIndividually(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	client := NewClient(func() (Config, error) {
-		return Config{Enabled: true, BaseURL: server.URL + "/v1", Model: "m", APIKey: "test-key"}, nil
+		return Config{TitleTranslation: true, SubtitlePolish: true, BaseURL: server.URL + "/v1", Model: "m", APIKey: "test-key"}, nil
 	}, server.Client())
 	translations, errs := client.TranslateTitles(context.Background(), []string{"一", "二", "三"})
 	for i := range errs {
@@ -274,7 +285,7 @@ func TestTranslateTitlesRetriesMissingRowsIndividually(t *testing.T) {
 func TestTranslateTitlesReportsProviderFailureForEveryTitle(t *testing.T) {
 	server, _ := chatServer(t, http.StatusUnauthorized, "")
 	client := NewClient(func() (Config, error) {
-		return Config{Enabled: true, BaseURL: server.URL + "/v1", Model: "m", APIKey: "test-key"}, nil
+		return Config{TitleTranslation: true, SubtitlePolish: true, BaseURL: server.URL + "/v1", Model: "m", APIKey: "test-key"}, nil
 	}, server.Client())
 
 	translations, errs := client.TranslateTitles(context.Background(), []string{"一", "二"})
@@ -380,13 +391,13 @@ func TestParseBatchTranslations(t *testing.T) {
 func TestTranslateTitleSendsPromptAndModel(t *testing.T) {
 	server, body := chatServer(t, http.StatusOK, "邻家的人妻")
 	client := NewClient(func() (Config, error) {
-		return Config{Enabled: true, BaseURL: server.URL + "/v1", Model: "deepseek-chat", APIKey: "test-key"}, nil
+		return Config{TitleTranslation: true, SubtitlePolish: true, BaseURL: server.URL + "/v1", Model: "deepseek-flash", APIKey: "test-key"}, nil
 	}, server.Client())
 	if _, err := client.TranslateTitle(context.Background(), "となりの人妻"); err != nil {
 		t.Fatalf("TranslateTitle: %v", err)
 	}
 	request := body.Load().(string)
-	for _, want := range []string{`"model":"deepseek-chat"`, "となりの人妻", "只输出最终中文译文", "日文原文"} {
+	for _, want := range []string{`"model":"deepseek-flash"`, "となりの人妻", "只输出最终中文译文", "日文原文"} {
 		if !strings.Contains(request, want) {
 			t.Fatalf("request body missing %q: %s", want, request)
 		}
@@ -395,7 +406,7 @@ func TestTranslateTitleSendsPromptAndModel(t *testing.T) {
 
 func TestTranslateTitleRejectsEmptyTitle(t *testing.T) {
 	client := NewClient(func() (Config, error) {
-		return Config{Enabled: true, BaseURL: DefaultBaseURL, Model: DefaultModel, APIKey: "key"}, nil
+		return Config{TitleTranslation: true, SubtitlePolish: true, BaseURL: DefaultBaseURL, Model: DefaultModel, APIKey: "key"}, nil
 	}, nil)
 	if _, err := client.TranslateTitle(context.Background(), "   "); err == nil {
 		t.Fatal("empty title should fail without a request")
@@ -405,7 +416,7 @@ func TestTranslateTitleRejectsEmptyTitle(t *testing.T) {
 func TestTranslateTitleMapsProviderErrors(t *testing.T) {
 	server, _ := chatServer(t, http.StatusUnauthorized, "")
 	client := NewClient(func() (Config, error) {
-		return Config{Enabled: true, BaseURL: server.URL + "/v1", Model: "m", APIKey: "test-key"}, nil
+		return Config{TitleTranslation: true, SubtitlePolish: true, BaseURL: server.URL + "/v1", Model: "m", APIKey: "test-key"}, nil
 	}, server.Client())
 	_, err := client.TranslateTitle(context.Background(), "タイトル")
 	if err == nil {
@@ -418,24 +429,33 @@ func TestTranslateTitleMapsProviderErrors(t *testing.T) {
 
 func TestTranslateTitleUsesCurrentConfig(t *testing.T) {
 	server, _ := chatServer(t, http.StatusOK, "译名")
-	var enabled atomic.Bool
-	enabled.Store(false)
+	var titleEnabled atomic.Bool
+	titleEnabled.Store(false)
 	var apiKey atomic.Value
 	apiKey.Store("test-key")
 	client := NewClient(func() (Config, error) {
-		return Config{Enabled: enabled.Load(), BaseURL: server.URL + "/v1", Model: "m", APIKey: apiKey.Load().(string)}, nil
+		return Config{
+			Provider:         ProviderCustom,
+			BaseURL:          server.URL + "/v1",
+			Model:            "m",
+			APIKey:           apiKey.Load().(string),
+			TitleTranslation: titleEnabled.Load(),
+			SubtitlePolish:   true,
+		}, nil
 	}, server.Client())
 	if client.Configured() {
-		t.Fatal("paused config should not auto-translate")
+		t.Fatal("title purpose off should not auto-translate")
 	}
 	if !client.Available() {
-		t.Fatal("paused config should still serve manual requests")
+		t.Fatal("title purpose off should still report the provider as usable")
 	}
-	// Manual translation stays available while the automatic path is paused.
-	if got, err := client.TranslateTitle(context.Background(), "タイトル"); err != nil || got != "译名" {
-		t.Fatalf("TranslateTitle while paused = %q, %v", got, err)
+	if client.TitleTranslationEnabled() {
+		t.Fatal("TitleTranslationEnabled = true, want false")
 	}
-	enabled.Store(true)
+	if _, err := client.TranslateTitle(context.Background(), "タイトル"); !errors.Is(err, ErrNotConfigured) {
+		t.Fatalf("TranslateTitle with purpose off error = %v, want ErrNotConfigured", err)
+	}
+	titleEnabled.Store(true)
 	if !client.Configured() {
 		t.Fatal("enabled config should auto-translate")
 	}
@@ -471,10 +491,11 @@ func TestCheckUsesExplicitConfigWithoutSaving(t *testing.T) {
 		return Config{}, errors.New("stored settings must not be read")
 	}, server.Client())
 	got, err := client.Check(context.Background(), Config{
-		Enabled: false, // paused auto-translate must still be testable
-		BaseURL: server.URL + "/v1",
-		Model:   "deepseek-chat",
-		APIKey:  "test-key",
+		TitleTranslation: false, // purpose switches must still be testable
+		SubtitlePolish:   false,
+		BaseURL:          server.URL + "/v1",
+		Model:            DefaultModel,
+		APIKey:           "test-key",
 	})
 	if err != nil {
 		t.Fatalf("Check: %v", err)
@@ -483,7 +504,7 @@ func TestCheckUsesExplicitConfigWithoutSaving(t *testing.T) {
 		t.Fatalf("Check = %q, want the sample translation", got)
 	}
 	request := body.Load().(string)
-	for _, want := range []string{"となりの人妻", `"model":"deepseek-chat"`, "只输出最终中文译文"} {
+	for _, want := range []string{"となりの人妻", `"model":"deepseek-flash"`, "只输出最终中文译文"} {
 		if !strings.Contains(request, want) {
 			t.Fatalf("smoke-test request missing %q: %s", want, request)
 		}

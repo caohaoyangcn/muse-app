@@ -512,8 +512,11 @@ func TestLLMConfigDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("llm config: %v", err)
 	}
-	if !cfg.Enabled {
-		t.Error("translation should default to enabled")
+	if cfg.Provider != llm.ProviderDeepSeek {
+		t.Fatalf("provider = %q, want DeepSeek default", cfg.Provider)
+	}
+	if !cfg.TitleTranslation || !cfg.SubtitlePolish {
+		t.Fatalf("purposes should both default to enabled: %+v", cfg)
 	}
 	if cfg.BaseURL != llm.DefaultBaseURL || cfg.Model != llm.DefaultModel {
 		t.Fatalf("config = %+v, want default endpoint and model", cfg)
@@ -529,9 +532,11 @@ func TestLLMConfigDefaults(t *testing.T) {
 func TestLLMConfigRoundTrip(t *testing.T) {
 	s := newStore(t)
 	want := llm.Config{
-		Enabled: false,
-		BaseURL: "https://api.openai.com/v1",
-		Model:   "gpt-4o-mini",
+		Provider:         llm.ProviderCustom,
+		TitleTranslation: false,
+		SubtitlePolish:   true,
+		BaseURL:          "https://api.openai.com/v1",
+		Model:            "gpt-4o-mini",
 	}
 	if err := s.SetLLMConfig(want); err != nil {
 		t.Fatalf("set llm config: %v", err)
@@ -544,8 +549,8 @@ func TestLLMConfigRoundTrip(t *testing.T) {
 		t.Fatalf("config = %+v, want %+v", got, want)
 	}
 
-	// Re-enabling without touching the endpoint must keep both values.
-	want.Enabled = true
+	// Re-enabling title translation without touching the endpoint must keep both values.
+	want.TitleTranslation = true
 	if err := s.SetLLMConfig(want); err != nil {
 		t.Fatalf("re-enable llm config: %v", err)
 	}
@@ -555,6 +560,65 @@ func TestLLMConfigRoundTrip(t *testing.T) {
 	}
 	if got != want {
 		t.Fatalf("config after re-enable = %+v, want %+v", got, want)
+	}
+}
+
+// Selecting the DeepSeek preset must ignore any stale custom endpoint/model so
+// a user only needs to enter an API key.
+func TestLLMConfigDeepSeekPresetFixesEndpointAndModel(t *testing.T) {
+	s := newStore(t)
+	if err := s.SetLLMConfig(llm.Config{
+		Provider:         llm.ProviderCustom,
+		BaseURL:          "https://proxy.example.com/v1",
+		Model:            "custom-model",
+		TitleTranslation: true,
+		SubtitlePolish:   true,
+	}); err != nil {
+		t.Fatalf("set custom config: %v", err)
+	}
+	if err := s.SetLLMConfig(llm.Config{
+		Provider:         llm.ProviderDeepSeek,
+		BaseURL:          "https://proxy.example.com/v1",
+		Model:            "custom-model",
+		TitleTranslation: true,
+		SubtitlePolish:   true,
+	}); err != nil {
+		t.Fatalf("set deepseek config: %v", err)
+	}
+	got, err := s.LLMConfig()
+	if err != nil {
+		t.Fatalf("read config: %v", err)
+	}
+	if got.Provider != llm.ProviderDeepSeek || got.BaseURL != llm.DefaultBaseURL || got.Model != llm.DefaultModel {
+		t.Fatalf("config = %+v, want fixed DeepSeek endpoint and model", got)
+	}
+}
+
+// Legacy rows without llm_provider keep a custom endpoint as provider=custom,
+// while the old subtitle LLM switch seeds the subtitle-polish purpose.
+func TestLLMConfigLegacyMigration(t *testing.T) {
+	s := newStore(t)
+	if err := s.set(keyLLMBaseURL, "https://api.openai.com/v1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.set(keyLLMModel, "gpt-4o-mini"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.set(keyLLMTitleTranslate, "0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.set(keySubtitleLLMEnabled, "0"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.LLMConfig()
+	if err != nil {
+		t.Fatalf("read legacy config: %v", err)
+	}
+	if got.Provider != llm.ProviderCustom || got.BaseURL != "https://api.openai.com/v1" || got.Model != "gpt-4o-mini" {
+		t.Fatalf("legacy custom provider not preserved: %+v", got)
+	}
+	if got.TitleTranslation || got.SubtitlePolish {
+		t.Fatalf("legacy disabled purposes not preserved: %+v", got)
 	}
 }
 
@@ -598,8 +662,8 @@ func TestLLMResumeMissingRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read llm config: %v", err)
 	}
-	if !cfg.Enabled {
-		t.Error("toggling the startup backfill must not pause auto-translation")
+	if !cfg.TitleTranslation {
+		t.Error("toggling the startup backfill must not disable title translation")
 	}
 }
 
@@ -636,7 +700,7 @@ func TestLLMAPIKeyStorage(t *testing.T) {
 	}
 
 	// Saving an endpoint without a key must keep the key.
-	if err := s.SetLLMConfig(llm.Config{Enabled: true, BaseURL: "https://api.openai.com/v1", Model: "gpt-4o-mini"}); err != nil {
+	if err := s.SetLLMConfig(llm.Config{Provider: llm.ProviderCustom, TitleTranslation: true, SubtitlePolish: true, BaseURL: "https://api.openai.com/v1", Model: "gpt-4o-mini"}); err != nil {
 		t.Fatalf("set config without key: %v", err)
 	}
 	cfg, err = s.LLMConfig()

@@ -10,10 +10,10 @@ import (
 // TitleTranslator turns scraped titles into Simplified-Chinese titles.
 //
 // Configured reports whether a *newly scraped* title should be translated
-// automatically (provider complete, auto-translate not paused). Available
-// reports whether a manual request can run at all, which stays true while
-// automatic translation is paused; the scrape flow uses Configured, the detail
-// button and the bulk action use Available.
+// automatically (provider complete and the title-translation purpose on).
+// Available reports only whether the provider is complete; callers that expose
+// a manual action also require the purpose switch via titleTranslatorAvailable,
+// so a provider can still be smoke-tested through settings while disabled.
 //
 // TranslateTitles is the packed path: the worker amortizes the large system
 // prompt over several titles in one request. Both returned slices have the same
@@ -67,14 +67,30 @@ func (s *Service) SetTitleTranslator(translator TitleTranslator) {
 	s.translator = translator
 }
 
+// titlePurposeGate is implemented by backend/llm.Client; a translator that does
+// not expose a purpose switch stays available whenever the provider is usable.
+type titlePurposeGate interface {
+	TitleTranslationEnabled() bool
+}
+
+func titleTranslatorAvailable(translator TitleTranslator) bool {
+	if translator == nil || !translator.Available() {
+		return false
+	}
+	if gate, ok := translator.(titlePurposeGate); ok {
+		return gate.TitleTranslationEnabled()
+	}
+	return true
+}
+
 // TranslateTitle queues one favorite for translation. It is idempotent: a
 // video already queued or running is left alone. The work happens on the
 // translation worker, so the call returns before the provider answers; the
 // detail panel sees the resulting state through the normal scrape update
 // event.
 func (s *Service) TranslateTitle(videoID int64) error {
-	if s.translator == nil || !s.translator.Available() {
-		return fmt.Errorf("尚未配置 LLM 片名翻译，请先在「设置 → 片名翻译」中填写接口地址、模型与 API Key")
+	if !titleTranslatorAvailable(s.translator) {
+		return fmt.Errorf("尚未配置 LLM 片名翻译，请先在「设置 → LLM 配置」中填写 API Key 并勾选「片名翻译」用途")
 	}
 	d, err := s.repo.Get(videoID)
 	if err != nil {
@@ -91,8 +107,8 @@ func (s *Service) TranslateTitle(videoID int64) error {
 // Chinese title, including earlier failures so the action doubles as a retry
 // after a provider fix. It returns how many were newly queued.
 func (s *Service) TranslateMissingTitles() (int, error) {
-	if s.translator == nil || !s.translator.Available() {
-		return 0, fmt.Errorf("尚未配置 LLM 片名翻译，请先在「设置 → 片名翻译」中填写接口地址、模型与 API Key")
+	if !titleTranslatorAvailable(s.translator) {
+		return 0, fmt.Errorf("尚未配置 LLM 片名翻译，请先在「设置 → LLM 配置」中填写 API Key 并勾选「片名翻译」用途")
 	}
 	ids, err := s.repo.ListTitleTranslationCandidates()
 	if err != nil {
@@ -112,8 +128,8 @@ func (s *Service) TranslateMissingTitles() (int, error) {
 // failed refresh keeps it (see translateTitleBatch), so one bad batch never
 // wipes a readable library.
 func (s *Service) RetranslateAllTitles() (int, error) {
-	if s.translator == nil || !s.translator.Available() {
-		return 0, fmt.Errorf("尚未配置 LLM 片名翻译，请先在「设置 → 片名翻译」中填写接口地址、模型与 API Key")
+	if !titleTranslatorAvailable(s.translator) {
+		return 0, fmt.Errorf("尚未配置 LLM 片名翻译，请先在「设置 → LLM 配置」中填写 API Key 并勾选「片名翻译」用途")
 	}
 	candidates, err := s.repo.ListTitleRetranslationCandidates()
 	if err != nil {

@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LLM 配置 · 设置页 · 交互稿</title>
+<link rel="icon" href="data:," />
+<style>
+  @font-face { font-family:"Sarasa UI SC"; src:url("../../../../frontend/src/assets/fonts/SarasaUiSC-Regular.woff2") format("woff2"); font-weight:400; font-display:block; }
+  :root { --bg:#17171b; --panel:#1d1d23; --panel-2:#232329; --card:#26262d; --border:#32323a; --text:#e9e9ec; --muted:#9b9ba5; --faint:#75757f; --accent:#7c5cff; --accent-hover:#8f74ff; --accent-text:#b3a2ff; --accent-bg:#2a2642; --danger:#e5534b; --danger-bg:#3a2527; --success:#7ad9a2; --warning:#e0b64f; --warning-bg:#353020; --radius:10px; --review-bg:#0f0f13; --review-border:#292932; --font:"Sarasa UI SC","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; min-height:100%; background:var(--review-bg); color:var(--text); font-family:var(--font); font-size:13px; line-height:1.5; -webkit-font-smoothing:antialiased; }
+  button, select, input { font:inherit; color:inherit; }
+  .review { position:sticky; top:0; z-index:20; display:flex; flex-wrap:wrap; gap:14px; align-items:center; padding:10px 16px; background:#141419; border-bottom:1px solid var(--review-border); font-size:12px; }
+  .review strong { font-weight:600; }
+  .review label { display:flex; align-items:center; gap:6px; color:var(--muted); }
+  .review select { background:var(--panel-2); border:1px solid var(--border); border-radius:8px; padding:4px 8px; }
+  .review .hint { color:var(--faint); margin-left:auto; }
+  .stage { display:flex; justify-content:center; padding:20px; }
+  .frame { width:1440px; max-width:100%; height:900px; overflow:hidden; background:var(--bg); border:1px solid var(--review-border); border-radius:12px; display:flex; flex-direction:column; }
+  .frame.narrow { width:390px; height:844px; }
+  .app-head { display:flex; align-items:center; gap:12px; padding:12px 20px; border-bottom:1px solid var(--border); background:var(--panel); }
+  .app-head h1 { margin:0; font-size:17px; font-weight:600; }
+  .app-head .back { margin-left:auto; border:1px solid var(--border); background:var(--panel-2); border-radius:8px; padding:6px 12px; color:var(--text); }
+  .body { min-height:0; flex:1; display:flex; }
+  .frame.narrow .body { flex-direction:column; }
+  .nav { width:200px; flex:none; padding:10px; border-right:1px solid var(--border); background:var(--panel); display:flex; flex-direction:column; gap:2px; }
+  .frame.narrow .nav { width:auto; flex-direction:row; overflow-x:auto; border-right:0; border-bottom:1px solid var(--border); padding:8px; }
+  .nav button { display:flex; align-items:center; gap:8px; height:32px; padding:0 8px; border:0; border-radius:6px; background:transparent; color:var(--muted); text-align:left; white-space:nowrap; cursor:pointer; }
+  .nav button.active { background:var(--accent-bg); color:var(--text); font-weight:500; }
+  .main { min-width:0; flex:1; overflow-y:auto; padding:24px 28px 40px; }
+  .frame.narrow .main { padding:16px; }
+  h2 { margin:0; font-size:17px; font-weight:600; line-height:1.4; }
+  .lead { margin:4px 0 18px; max-width:680px; color:var(--muted); font-size:12px; line-height:1.7; }
+  .stack { display:flex; flex-direction:column; gap:14px; max-width:760px; }
+  .card { border:1px solid var(--border); border-radius:var(--radius); background:var(--panel); padding:18px; }
+  .card h3 { margin:0 0 4px; font-size:13px; font-weight:600; }
+  .card .desc { margin:0; color:var(--muted); font-size:12px; line-height:1.6; }
+  .banner { display:flex; gap:10px; padding:10px 12px; border:1px solid var(--border); border-radius:var(--radius); background:var(--panel); font-size:12px; line-height:1.6; }
+  .banner .dot { width:8px; height:8px; margin-top:5px; border-radius:50%; flex:none; background:var(--muted); }
+  .banner.ok { border-color:#2c4437; background:#1b2620; } .banner.ok .dot { background:var(--success); }
+  .banner.warn { border-color:#4a4026; background:var(--warning-bg); } .banner.warn .dot { background:var(--warning); }
+  .banner.err { border-color:#54302f; background:var(--danger-bg); } .banner.err .dot { background:var(--danger); }
+  .banner strong { display:block; font-weight:600; margin-bottom:1px; }
+  .banner .detail { color:var(--muted); overflow-wrap:anywhere; }
+  .field { display:flex; flex-direction:column; gap:6px; margin-top:14px; }
+  .field label, .field .label { font-weight:500; font-size:12px; }
+  .input, select.input { width:100%; height:34px; padding:0 10px; border:1px solid var(--border); border-radius:10px; background:var(--panel-2); color:var(--text); outline:none; }
+  .input:focus { border-color:var(--accent); }
+  .help { color:var(--muted); font-size:11px; line-height:1.6; }
+  .preset { margin-top:12px; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:var(--panel-2); font-size:11px; line-height:1.7; color:var(--muted); overflow-wrap:anywhere; }
+  .preset strong { color:var(--text); font-weight:500; }
+  .row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .grow { flex:1; min-width:0; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:32px; padding:0 12px; border:1px solid var(--border); border-radius:10px; background:var(--panel-2); color:var(--text); font-size:12px; cursor:pointer; white-space:nowrap; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .btn.primary:hover { background:var(--accent-hover); }
+  .btn.danger { color:var(--danger); }
+  .btn.sm { min-height:28px; padding:0 10px; }
+  .btn[disabled] { opacity:.45; cursor:default; }
+  .badge { display:inline-flex; align-items:center; height:22px; padding:0 9px; border-radius:999px; font-size:11px; white-space:nowrap; }
+  .badge.neutral { background:rgba(155,155,165,.14); color:var(--muted); }
+  .badge.accent { background:var(--accent-bg); color:var(--accent-text); }
+  .badge.ok { background:rgba(122,217,162,.12); color:var(--success); }
+  .badge.warn { background:rgba(224,182,79,.13); color:var(--warning); }
+  .badge.err { background:rgba(229,83,75,.13); color:var(--danger); }
+  .divider { height:1px; background:var(--border); margin:16px 0 2px; }
+  .check { display:flex; gap:9px; margin-top:12px; }
+  .check .box { width:16px; height:16px; margin-top:2px; border:1px solid #555563; border-radius:4px; background:var(--panel-2); flex:none; display:inline-flex; align-items:center; justify-content:center; font-size:11px; color:#fff; }
+  .check.on .box { background:var(--accent); border-color:var(--accent); }
+  .check strong { display:block; font-weight:500; font-size:12px; }
+  .check span { color:var(--muted); font-size:11px; line-height:1.6; }
+  .notice { margin:10px 0 0; font-size:12px; color:var(--success); }
+  .error { margin:10px 0 0; font-size:12px; color:var(--danger); overflow-wrap:anywhere; }
+  .loading-block { display:flex; align-items:center; justify-content:center; gap:10px; min-height:320px; color:var(--muted); }
+  .spinner { width:16px; height:16px; border:2px solid #393944; border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .subhead { margin:20px 0 0; font-size:13px; font-weight:600; }
+  .model-summary { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:12px; border:1px solid var(--border); border-radius:10px; background:var(--panel-2); }
+  .model-summary .grow strong { display:block; font-size:13px; font-weight:600; }
+  .model-summary .grow span { color:var(--muted); font-size:11px; }
+  @media (max-width: 900px) { .frame { height:auto; max-height:none; } .body { min-height:520px; } }
+</style>
+</head>
+<body>
+<div class="review">
+  <strong>LLM 配置 · 交互稿</strong>
+  <label>页面
+    <select id="screen">
+      <option value="llm">LLM 配置</option>
+      <option value="translate">片名翻译</option>
+      <option value="subtitle">字幕</option>
+    </select>
+  </label>
+  <label>状态
+    <select id="state">
+      <option value="default">默认（DeepSeek 已配置，用途全开）</option>
+      <option value="nokey">未填写 API Key</option>
+      <option value="custom">自定义 OpenAI 兼容接口</option>
+      <option value="titleoff">关闭片名翻译用途</option>
+      <option value="subtitleoff">关闭字幕润色用途</option>
+      <option value="error">测试连接失败</option>
+      <option value="loading">加载中</option>
+    </select>
+  </label>
+  <label>视口
+    <select id="viewport">
+      <option value="wide">桌面 1440×900</option>
+      <option value="narrow">窄屏 390×844</option>
+    </select>
+  </label>
+  <span class="hint">数据由 <code>GetLLMSettings</code> 驱动：<code>provider</code>（默认 <code>deepseek</code>）、<code>titleTranslation</code>、<code>subtitlePolish</code> 默认均启用。</span>
+</div>
+
+<div class="stage">
+  <div class="frame" id="frame">
+    <div class="app-head">
+      <h1>设置</h1>
+      <button class="back">← 返回</button>
+    </div>
+    <div class="body">
+      <nav class="nav" aria-label="设置分类">
+        <button>新手引导</button>
+        <button>界面</button>
+        <button>局域网访问</button>
+        <button>目录监控</button>
+        <button>回收站</button>
+        <button>网盘（可选）</button>
+        <button>网络代理</button>
+        <button>JavBus</button>
+        <button>FC2CMADB</button>
+        <button data-screen="llm">LLM 配置</button>
+        <button data-screen="translate">片名翻译</button>
+        <button data-screen="subtitle">字幕</button>
+        <button>JavDB 与评论</button>
+      </nav>
+      <main class="main" id="main"></main>
+    </div>
+  </div>
+</div>
+
+<script>
+const frame = document.getElementById("frame");
+const screenEl = document.getElementById("screen");
+const stateEl = document.getElementById("state");
+const viewportEl = document.getElementById("viewport");
+const main = document.getElementById("main");
+
+const mock = { showKey: false, saved: true };
+
+function badge(kind, text) { return `<span class="badge ${kind}">${text}</span>`; }
+
+function llmMarkup(state) {
+  if (state === "loading") {
+    return `<h2>LLM 配置</h2><div class="loading-block"><span class="spinner"></span>正在读取 LLM 配置…</div>`;
+  }
+  const custom = state === "custom";
+  const noKey = state === "nokey";
+  const titleOff = state === "titleoff";
+  const subtitleOff = state === "subtitleoff";
+  const error = state === "error";
+  const provider = custom ? "custom" : "deepseek";
+  const baseUrl = custom ? "https://api.example.com/v1" : "https://api.deepseek.com";
+  const model = custom ? "qwen-plus" : "deepseek-flash";
+  const purposes = [];
+  if (!titleOff) purposes.push("片名翻译");
+  if (!subtitleOff) purposes.push("字幕润色");
+
+  let banner;
+  if (error) {
+    banner = `<div class="banner err"><span class="dot"></span><div><strong>连接测试失败</strong><span class="detail">LLM 鉴权失败（401）：请检查 API Key 是否正确或已过期。</span></div></div>`;
+  } else if (noKey) {
+    banner = `<div class="banner warn"><span class="dot"></span><div><strong>尚未配置 LLM</strong><span class="detail">填写 DeepSeek API Key 后保存，即可用于片名翻译与字幕润色。</span></div></div>`;
+  } else if (!purposes.length) {
+    banner = `<div class="banner warn"><span class="dot"></span><div><strong>LLM 已配置，但尚未启用任何用途</strong><span class="detail">在下方「用途」中勾选需要使用的功能。</span></div></div>`;
+  } else {
+    const providerText = custom ? "自定义接口" : "DeepSeek";
+    banner = `<div class="banner ok"><span class="dot"></span><div><strong>LLM 已就绪</strong><span class="detail">${providerText} · ${model} · 已用于${purposes.join("、")}。</span></div></div>`;
+  }
+
+  const keyField = `
+    <div class="field">
+      <label for="api-key">${custom ? "API Key" : "DeepSeek API Key"}</label>
+      <div class="row" style="flex-wrap:nowrap">
+        <input class="input grow" id="api-key" type="password" value="${noKey ? "" : "sk-••••••••••••••••"}" placeholder="${noKey ? "粘贴 API Key" : "已保存，留空则不修改"}" spellcheck="false" />
+        <button class="btn sm">显示</button>
+      </div>
+      <span class="help">${noKey ? "" : "已保存 API Key（出于安全考虑不会回显）；留空保存会保留它，可点「测试连接」验证。"}Key 只用于 LLM 请求，保存后以系统安全存储（Windows DPAPI / macOS 钥匙串）加密存放，不会写入日志。</span>
+    </div>`;
+
+  const endpointFields = custom ? `
+    <div class="field">
+      <label for="base-url">接口地址</label>
+      <input class="input" id="base-url" value="${baseUrl}" spellcheck="false" />
+      <span class="help">OpenAI 兼容接口的根地址。OpenAI 用 <code>https://api.openai.com/v1</code>；本机 Ollama 用 <code>http://127.0.0.1:11434/v1</code>。</span>
+    </div>
+    <div class="field">
+      <label for="model">模型</label>
+      <input class="input" id="model" value="${model}" spellcheck="false" />
+      <span class="help">填写该接口支持的模型名称，例如 <code>deepseek-flash</code>、<code>gpt-4o-mini</code> 或本地模型名。</span>
+    </div>` : `
+    <div class="preset">
+      <strong>已自动配置</strong> · 接口地址 <code>${baseUrl}</code> · 模型 <code>${model}</code><br />
+      默认使用 DeepSeek 官方服务，只需要填写 API Key 即可使用；如需其他兼容接口，请在上方把提供方切换为「自定义」。
+    </div>`;
+
+  return `<h2>LLM 配置</h2>
+    <p class="lead">统一配置 AI 服务，供片名翻译与字幕润色使用。默认使用 DeepSeek，只需填写 API Key 即可开始；也支持自定义 OpenAI 兼容接口。</p>
+    <div class="stack">
+      ${banner}
+      <section class="card">
+        <h3>服务提供方</h3>
+        <p class="desc">所有用途共用这一份 LLM 配置。</p>
+        <div class="field">
+          <label for="provider">提供方</label>
+          <select class="input" id="provider">
+            <option value="deepseek" ${provider === "deepseek" ? "selected" : ""}>DeepSeek（默认推荐）</option>
+            <option value="custom" ${provider === "custom" ? "selected" : ""}>自定义（OpenAI 兼容接口）</option>
+          </select>
+        </div>
+        ${endpointFields}
+        ${keyField}
+        <div class="row" style="margin-top:16px">
+          <button class="btn primary">保存设置</button>
+          <button class="btn">测试连接</button>
+          <button class="btn" ${noKey ? "disabled" : ""}>清除 API Key</button>
+        </div>
+        <p class="help" style="margin:8px 0 0">测试会发送一条示例片名并返回真实译名，用来验证接口地址、模型与 Key；测试不会保存设置，Key 留空时使用已保存的 Key。</p>
+        ${error ? `<p class="error">LLM 鉴权失败（401）：请检查 API Key 是否正确或已过期。</p>` : ""}
+        ${mock.saved ? `<p class="notice">设置已保存 ✓</p>` : ""}
+      </section>
+      <section class="card">
+        <h3>用途</h3>
+        <p class="desc">选择哪些功能可以调用 LLM；未勾选的用途不会消耗 API 额度。</p>
+        <div class="check ${titleOff ? "" : "on"}"><span class="box">${titleOff ? "" : "✓"}</span><div><strong>片名翻译</strong><span>刮削成功后自动翻译片名，也用于详情页「翻译片名」与批量翻译。</span></div></div>
+        <div class="check ${subtitleOff ? "" : "on"}"><span class="box">${subtitleOff ? "" : "✓"}</span><div><strong>字幕润色</strong><span>生成字幕时由 LLM 校对日语并翻译为简体中文；关闭后只输出原始日语字幕。</span></div></div>
+      </section>
+    </div>`;
+}
+
+function translateMarkup(state) {
+  if (state === "loading") return `<h2>片名翻译</h2><div class="loading-block"><span class="spinner"></span>正在读取翻译状态…</div>`;
+  const titleOff = state === "titleoff";
+  const noKey = state === "nokey";
+  const unavailable = titleOff || noKey;
+  const statusLine = unavailable
+    ? `<div class="banner warn"><span class="dot"></span><div><strong>${titleOff ? "片名翻译用途未启用" : "尚未配置 LLM"}</strong><span class="detail">请先在「LLM 配置」中${titleOff ? "勾选「片名翻译」用途" : "填写 DeepSeek API Key"}；批量翻译按钮暂时不可用。</span><div style="margin-top:8px"><button class="btn sm">前往 LLM 配置</button></div></div></div>`
+    : `<div class="banner ok"><span class="dot"></span><div><strong>当前 LLM：DeepSeek · 已配置</strong><span class="detail">刮削成功后会自动翻译片名；也可以在下方批量翻译或为单部影片重新翻译。</span><div style="margin-top:8px"><button class="btn sm">前往 LLM 配置</button></div></div></div>`;
+  return `<h2>片名翻译</h2>
+    <p class="lead">使用「LLM 配置」中设置的模型把原标题翻译成简体中文，详情页会多显示一栏「中文译名」。翻译在后台排队执行，失败只影响译名，不会改变刮削结果。</p>
+    <div class="stack">
+      ${statusLine}
+      <section class="card">
+        <div class="check on" style="margin-top:0"><span class="box">✓</span><div><strong>启动时自动补齐缺失的译名</strong><span>打开 App 时把仍未翻译的片名重新排队，之前失败的也会重试；关闭后需要手动点下方按钮。</span></div></div>
+      </section>
+      <section class="card">
+        <h3>批量翻译</h3>
+        <p class="desc">为所有已成功刮削、但还没有中文译名的影片排队翻译；之前翻译失败的也会重试。任务在后台分批打包执行，最多 5 个请求并发，不会影响正在进行的刮削。</p>
+        <p class="desc" style="margin-top:6px">调整提供方、模型或接口后，用「重新翻译全部译名」刷新：只会重译译名缺失、上次失败、或模型版本已变化的影片。</p>
+        <div class="row" style="margin-top:12px">
+          <button class="btn" ${unavailable ? "disabled" : ""}>翻译缺少译名的片名</button>
+          <button class="btn" ${unavailable ? "disabled" : ""}>重新翻译全部译名</button>
+        </div>
+      </section>
+    </div>`;
+}
+
+function subtitleMarkup(state) {
+  if (state === "loading") return `<h2>字幕</h2><div class="loading-block"><span class="spinner"></span>正在读取字幕配置与模型状态…</div>`;
+  const subtitleOff = state === "subtitleoff";
+  const noKey = state === "nokey";
+  const llmNote = subtitleOff
+    ? `<span class="help">LLM 校对与翻译已关闭（「LLM 配置 → 用途 → 字幕润色」未勾选），当前只会生成日语字幕。</span>`
+    : noKey
+      ? `<span class="help">尚未配置 LLM；生成字幕时只会输出日语字幕，配置后可获得简体中文翻译。</span>`
+      : `<span class="help">LLM 校对与翻译复用「LLM 配置」中的 DeepSeek 模型。</span>`;
+  return `<h2>字幕</h2>
+    <p class="lead">本地 faster-whisper 语音识别 + LLM 校对与简体中文翻译。安装包已内置运行环境；模型按需从 ModelScope 下载，不随安装包分发。</p>
+    <div class="stack">
+      <div class="banner ok"><span class="dot"></span><div><strong>字幕环境已就绪</strong><span class="detail">内置运行环境与 Large v3 Turbo 模型均已就绪，可以直接在影片详情页生成字幕。</span></div></div>
+      <section class="card">
+        <h3>模型</h3>
+        <p class="desc">下载到 Muse 数据目录（<code>subtitles/models/</code>），校验 SHA-256 后启用；可随时删除释放空间。</p>
+        <div class="model-summary" style="margin-top:12px">
+          <div class="grow"><strong>Large v3 Turbo ${badge("accent", "推荐")} ${badge("ok", "已下载")}</strong><span>1.6 GB · 速度与识别质量平衡，推荐大多数机器使用。</span></div>
+          <button class="btn sm danger">删除</button>
+        </div>
+      </section>
+      <section class="card">
+        <h3>运行环境与输出</h3>
+        <p class="desc">识别在本机进行；语言模型校对与翻译由「LLM 配置」统一管理。</p>
+        <div class="row" style="margin-top:12px">${badge("ok", "内置运行环境可用")}<span class="help">faster-whisper 1.2.1 · 随 Muse 安装包提供，无需单独安装 Python。</span></div>
+        <div class="preset" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <div class="grow">${llmNote}</div>
+          <button class="btn sm">前往 LLM 配置</button>
+        </div>
+        <div class="field">
+          <label for="device">推理设备</label>
+          <select class="input" id="device"><option>自动（有 NVIDIA GPU 时尝试 GPU，否则 CPU）</option><option>NVIDIA GPU（需要额外加速组件）</option><option>CPU</option></select>
+          <span class="help">内置运行环境默认使用 CPU 识别；检测到 NVIDIA 显卡时会优先尝试 GPU，失败自动回退 CPU。Large 模型在 CPU 上较慢，可改选 Medium 或 Small。</span>
+        </div>
+        <div class="divider"></div>
+        <div class="check on"><span class="box">✓</span><div><strong>生成简体中文翻译</strong><span>识别后由 LLM 翻译为简体中文；关闭时只生成本地日语字幕，不调用 LLM。</span></div></div>
+        <div class="check on"><span class="box">✓</span><div><strong>把字幕写入影片同目录</strong><span>在源视频旁生成 .ja.srt / .zh.srt，供外部播放器自动加载；删除字幕时会一并清理。</span></div></div>
+      </section>
+    </div>`;
+}
+
+function render() {
+  const screen = screenEl.value;
+  const state = stateEl.value;
+  frame.classList.toggle("narrow", viewportEl.value === "narrow");
+  document.querySelectorAll(".nav button[data-screen]").forEach((b) => b.classList.toggle("active", b.dataset.screen === screen));
+  main.innerHTML = screen === "translate" ? translateMarkup(state) : screen === "subtitle" ? subtitleMarkup(state) : llmMarkup(state);
+}
+screenEl.addEventListener("change", render);
+stateEl.addEventListener("change", render);
+viewportEl.addEventListener("change", render);
+document.querySelectorAll(".nav button[data-screen]").forEach((b) => b.addEventListener("click", () => { screenEl.value = b.dataset.screen; render(); }));
+render();
+</script>
+</body>
+</html>

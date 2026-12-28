@@ -1006,11 +1006,13 @@ export namespace main {
 	    }
 	}
 	export class LLMSettings {
-	    enabled: boolean;
+	    provider: string;
 	    baseUrl: string;
 	    model: string;
 	    hasApiKey: boolean;
 	    resumeMissing: boolean;
+	    titleTranslation: boolean;
+	    subtitlePolish: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new LLMSettings(source);
@@ -1018,19 +1020,23 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.enabled = source["enabled"];
+	        this.provider = source["provider"];
 	        this.baseUrl = source["baseUrl"];
 	        this.model = source["model"];
 	        this.hasApiKey = source["hasApiKey"];
 	        this.resumeMissing = source["resumeMissing"];
+	        this.titleTranslation = source["titleTranslation"];
+	        this.subtitlePolish = source["subtitlePolish"];
 	    }
 	}
 	export class LLMSettingsInput {
-	    enabled: boolean;
+	    provider: string;
 	    baseUrl: string;
 	    model: string;
 	    apiKey: string;
 	    resumeMissing: boolean;
+	    titleTranslation: boolean;
+	    subtitlePolish: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new LLMSettingsInput(source);
@@ -1038,11 +1044,13 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.enabled = source["enabled"];
+	        this.provider = source["provider"];
 	        this.baseUrl = source["baseUrl"];
 	        this.model = source["model"];
 	        this.apiKey = source["apiKey"];
 	        this.resumeMissing = source["resumeMissing"];
+	        this.titleTranslation = source["titleTranslation"];
+	        this.subtitlePolish = source["subtitlePolish"];
 	    }
 	}
 

@@ -34,7 +34,7 @@ type ActorFillRunResult struct {
 // run. The executor uses it to fail early with the same actionable message the
 // single-video button shows.
 func (s *Service) TitleTranslationAvailable() bool {
-	return s.translator != nil && s.translator.Available()
+	return titleTranslatorAvailable(s.translator)
 }
 
 // ValidateTitleTranslationTask checks the preconditions the detail-panel
@@ -42,7 +42,7 @@ func (s *Service) TitleTranslationAvailable() bool {
 // them so a task cannot bypass the domain rules.
 func (s *Service) ValidateTitleTranslationTask(videoID int64) error {
 	if !s.TitleTranslationAvailable() {
-		return fmt.Errorf("尚未配置 LLM 片名翻译，请先在「设置 → 片名翻译」中填写接口地址、模型与 API Key")
+		return fmt.Errorf("尚未配置 LLM 片名翻译，请先在「设置 → LLM 配置」中填写 API Key 并勾选「片名翻译」用途")
 	}
 	d, err := s.repo.Get(videoID)
 	if err != nil {
@@ -106,10 +106,10 @@ func (s *Service) TitleTranslationRefreshCandidateIDs() ([]int64, error) {
 // the legacy in-memory queue: the unified kernel owns retry/backoff and history,
 // while the domain columns still remain the source of truth for the result.
 func (s *Service) RunTitleTranslationTask(ctx context.Context, videoID int64) TitleTranslationRunResult {
-	if s.translator == nil || !s.translator.Available() {
+	if !titleTranslatorAvailable(s.translator) {
 		return TitleTranslationRunResult{
 			ErrorCode: ErrorTitleTranslation,
-			Error:     "尚未配置 LLM 片名翻译，请先在「设置 → 片名翻译」中填写接口地址、模型与 API Key",
+			Error:     "尚未配置 LLM 片名翻译，请先在「设置 → LLM 配置」中填写 API Key 并勾选「片名翻译」用途",
 			Message:   "片名翻译未配置",
 		}
 	}

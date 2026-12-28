@@ -5,6 +5,8 @@ import type {
   CloudConnectionInput,
   CloudTestResult,
   JavDBExtensionInfo,
+  LLMSettings,
+  LLMSettingsInput,
   SubtitleConfig,
   SubtitleEnvironmentStatus,
   SubtitleModelStatus,
@@ -24,12 +26,12 @@ import { Disclosure } from "../ui/disclosure";
 import { useHoverPreviewPref } from "../hooks/useHoverPreviewPref";
 import { writeHoverPreviewEnabled } from "../utils/hoverPreviewPref";
 import { cn } from "../lib/utils";
-import { ArrowRight, Captions, Check, Cloud, Compass, Cookie, FolderSearch, Globe, Keyboard, Languages, LayoutPanelLeft, Puzzle, Server, Trash2 } from "lucide-react";
+import { ArrowRight, Captions, Check, Cloud, Compass, Cookie, FolderSearch, Globe, Keyboard, Languages, LayoutPanelLeft, Puzzle, Server, Sparkles, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { WORKSPACE_RAIL_WIDTH } from "../utils/workspacePrefs";
 import { formatSubtitleBytes, subtitleDownloadPercent } from "../utils/subtitle";
 
-type SectionKey = "guide" | "appearance" | "server" | "watch" | "trash" | "cloud" | "proxy" | "javbus" | "fc2" | "llm" | "subtitle" | "extension";
+type SectionKey = "guide" | "appearance" | "server" | "watch" | "trash" | "cloud" | "proxy" | "javbus" | "fc2" | "llm" | "translation" | "subtitle" | "extension";
 
 const DEFAULT_PORT = 8899;
 const DEFAULT_TRASH_RETENTION_DAYS = 14;
@@ -47,7 +49,8 @@ const NAV: { key: SectionKey; label: string; icon: LucideIcon }[] = [
   { key: "proxy", label: "网络代理", icon: Globe },
   { key: "javbus", label: "JavBus", icon: Cookie },
   { key: "fc2", label: "FC2CMADB", icon: Cookie },
-  { key: "llm", label: "片名翻译", icon: Languages },
+  { key: "llm", label: "LLM 配置", icon: Sparkles },
+  { key: "translation", label: "片名翻译", icon: Languages },
   { key: "subtitle", label: "字幕", icon: Captions },
   { key: "extension", label: "JavDB 与评论", icon: Puzzle },
 ];
@@ -133,8 +136,13 @@ export default function Settings({
           {active === "proxy" && <ProxySection />}
           {active === "javbus" && <JavBusSection />}
           {active === "fc2" && <FC2Section />}
-          {active === "llm" && <LLMSection />}
-          {active === "subtitle" && <SubtitleSettingsSection />}
+          {active === "llm" && <LLMConfigSection />}
+          {active === "translation" && (
+            <TitleTranslationSection onOpenLLMConfig={() => onSectionChange("llm")} />
+          )}
+          {active === "subtitle" && (
+            <SubtitleSettingsSection onOpenLLMConfig={() => onSectionChange("llm")} />
+          )}
           {active === "extension" && <ExtensionSection />}
         </main>
       </div>
@@ -1243,7 +1251,7 @@ function ExtensionSection() {
                 />
               </div>
               <p className="mb-0 mt-3 text-[11px] leading-4 text-[var(--faint)]">
-                LLM 复用「片名翻译」中的 OpenAI 兼容配置；未配置或请求失败时，规则过滤仍会继续工作。
+                LLM 复用「LLM 配置」中的服务；未配置或请求失败时，规则过滤仍会继续工作。
               </p>
             </div>
           </>
@@ -1421,18 +1429,364 @@ function FC2Section() {
   );
 }
 
-function LLMSection() {
-  const [enabled, setEnabled] = useState(true);
-  const [resumeMissing, setResumeMissing] = useState(false);
-  const [baseURL, setBaseURL] = useState("");
-  const [model, setModel] = useState("");
+const LLM_DEEPSEEK_BASE_URL = "https://api.deepseek.com";
+const LLM_DEEPSEEK_MODEL = "deepseek-flash";
+
+/**
+ * LLM 配置: one provider configuration shared by title translation and subtitle
+ * polish. DeepSeek is the default preset (only an API key is required); custom
+ * OpenAI-compatible endpoints expose the same endpoint/model/key fields as the
+ * old 片名翻译 form. The key uses the platform secret store and is never echoed.
+ */
+function LLMConfigSection() {
+  const [provider, setProvider] = useState("deepseek");
+  const [baseURL, setBaseURL] = useState(LLM_DEEPSEEK_BASE_URL);
+  const [model, setModel] = useState(LLM_DEEPSEEK_MODEL);
   const [apiKey, setApiKey] = useState("");
   const [hasKey, setHasKey] = useState(false);
+  const [titleTranslation, setTitleTranslation] = useState(true);
+  const [subtitlePolish, setSubtitlePolish] = useState(true);
+  const [resumeMissing, setResumeMissing] = useState(false);
   const [showKey, setShowKey] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [errorTitle, setErrorTitle] = useState("操作失败");
+
+  const clearFeedback = () => {
+    setNotice(null);
+    setError(null);
+  };
+
+  const load = useCallback(async () => {
+    try {
+      const settings = await getLLMSettings();
+      setProvider(settings.provider || "deepseek");
+      setBaseURL(settings.baseUrl || LLM_DEEPSEEK_BASE_URL);
+      setModel(settings.model || LLM_DEEPSEEK_MODEL);
+      setHasKey(settings.hasApiKey);
+      setTitleTranslation(settings.titleTranslation);
+      setSubtitlePolish(settings.subtitlePolish);
+      setResumeMissing(settings.resumeMissing);
+      setError(null);
+    } catch (e) {
+      setError(String(e));
+      setErrorTitle("读取 LLM 配置失败");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const custom = provider === "custom";
+  const effectiveBaseURL = custom ? baseURL.trim() : LLM_DEEPSEEK_BASE_URL;
+  const effectiveModel = custom ? model.trim() : LLM_DEEPSEEK_MODEL;
+
+  const formInput = (): LLMSettingsInput => ({
+    provider,
+    baseUrl: effectiveBaseURL,
+    model: effectiveModel,
+    apiKey: apiKey.trim(),
+    resumeMissing,
+    titleTranslation,
+    subtitlePolish,
+  });
+
+  const save = async () => {
+    clearFeedback();
+    setSaving(true);
+    try {
+      await setLLMSettings(formInput());
+      setApiKey("");
+      setShowKey(false);
+      await load();
+      invalidate();
+      setNotice("设置已保存 ✓");
+    } catch (e) {
+      setError(String(e));
+      setErrorTitle("设置保存失败");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const test = async () => {
+    clearFeedback();
+    setTesting(true);
+    try {
+      const sample = await testLLMSettings(formInput());
+      setNotice(`连接成功，示例译名：${sample}`);
+    } catch (e) {
+      setError(String(e));
+      setErrorTitle("连接测试失败");
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const clearKey = async () => {
+    clearFeedback();
+    setClearing(true);
+    try {
+      await clearLLMAPIKey();
+      setApiKey("");
+      setShowKey(false);
+      await load();
+      invalidate();
+      setNotice("API Key 已清除");
+    } catch (e) {
+      setError(String(e));
+      setErrorTitle("清除 API Key 失败");
+    } finally {
+      setClearing(false);
+    }
+  };
+
+  const busy = saving || clearing || testing;
+  const canTest = Boolean(apiKey.trim() || hasKey) && (!custom || Boolean(baseURL.trim() && model.trim()));
+  const purposes = [
+    titleTranslation ? "片名翻译" : null,
+    subtitlePolish ? "字幕润色" : null,
+  ].filter((purpose): purpose is string => purpose !== null);
+
+  const banner = error ? (
+    <Banner description={error} status="error" title={errorTitle} />
+  ) : !hasKey ? (
+    <Banner
+      description={
+        custom
+          ? "填写接口地址、模型与 API Key 后保存，即可用于片名翻译与字幕润色。"
+          : "填写 DeepSeek API Key 后保存，即可用于片名翻译与字幕润色。"
+      }
+      status="warning"
+      title="尚未配置 LLM"
+    />
+  ) : purposes.length === 0 ? (
+    <Banner
+      description="在下方「用途」中勾选需要使用的功能。"
+      status="warning"
+      title="LLM 已配置，但尚未启用任何用途"
+    />
+  ) : (
+    <Banner
+      description={`${custom ? "自定义接口" : "DeepSeek"} · ${effectiveModel} · 已用于${purposes.join("、")}。`}
+      status="success"
+      title="LLM 已就绪"
+    />
+  );
+
+  return (
+    <section className="max-w-[760px]">
+      <h2 className="m-0 text-[17px] font-semibold leading-6">LLM 配置</h2>
+      <p className="mb-5 mt-1 max-w-[680px] text-[12px] leading-5 text-[var(--muted)]">
+        统一配置 AI 服务，供片名翻译与字幕润色使用。默认使用 DeepSeek，只需填写 API Key
+        即可开始；也支持自定义 OpenAI 兼容接口。
+      </p>
+
+      {loading ? (
+        <div className="flex min-h-[320px] items-center justify-center gap-2.5 text-[var(--muted)]">
+          <Spinner label="读取 LLM 配置中…" size="sm" />
+          正在读取 LLM 配置…
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3.5">
+          {banner}
+
+          <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
+            <h3 className="m-0 text-[13px] font-semibold">服务提供方</h3>
+            <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">
+              所有用途共用这一份 LLM 配置。
+            </p>
+
+            <div className="mt-3.5">
+              <label className="mb-1.5 block text-[12px] font-medium" htmlFor="llm-provider">
+                提供方
+              </label>
+              <Selector
+                isDisabled={busy}
+                isLabelHidden
+                label="提供方"
+                onChange={(value) => {
+                  setProvider(String(value));
+                  clearFeedback();
+                }}
+                options={[
+                  { label: "DeepSeek（默认推荐）", value: "deepseek" },
+                  { label: "自定义（OpenAI 兼容接口）", value: "custom" },
+                ]}
+                value={provider}
+                width={380}
+              />
+            </div>
+
+            {custom ? (
+              <>
+                <div className="mt-3.5">
+                  <label className="mb-1.5 block text-[12px] font-medium" htmlFor="llm-base-url">
+                    接口地址
+                  </label>
+                  <Input
+                    id="llm-base-url"
+                    className="w-full"
+                    value={baseURL}
+                    onChange={(e) => {
+                      setBaseURL(e.target.value);
+                      clearFeedback();
+                    }}
+                    placeholder="https://api.openai.com/v1"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-describedby="llm-base-url-help"
+                  />
+                  <p id="llm-base-url-help" className="mb-0 mt-1.5 text-[11px] leading-[1.6] text-[var(--muted)]">
+                    OpenAI 兼容接口的根地址。OpenAI 用{" "}
+                    <code className="rounded bg-[var(--panel-2)] px-1 py-0.5 font-mono text-[10.5px]">https://api.openai.com/v1</code>
+                    ；本机 Ollama 用{" "}
+                    <code className="rounded bg-[var(--panel-2)] px-1 py-0.5 font-mono text-[10.5px]">http://127.0.0.1:11434/v1</code>。
+                  </p>
+                </div>
+                <div className="mt-3.5">
+                  <label className="mb-1.5 block text-[12px] font-medium" htmlFor="llm-model">
+                    模型
+                  </label>
+                  <Input
+                    id="llm-model"
+                    className="w-full"
+                    value={model}
+                    onChange={(e) => {
+                      setModel(e.target.value);
+                      clearFeedback();
+                    }}
+                    placeholder="gpt-4o-mini"
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                  <p className="mb-0 mt-1.5 text-[11px] leading-[1.6] text-[var(--muted)]">
+                    填写该接口支持的模型名称，例如{" "}
+                    <code className="rounded bg-[var(--panel-2)] px-1 py-0.5 font-mono text-[10.5px]">deepseek-flash</code>、
+                    <code className="rounded bg-[var(--panel-2)] px-1 py-0.5 font-mono text-[10.5px]">gpt-4o-mini</code> 或本地模型名。
+                  </p>
+                </div>
+              </>
+            ) : (
+              <div className="mt-3.5 rounded-[10px] border border-[var(--border)] bg-[var(--panel-2)] px-3 py-2.5 text-[11px] leading-[1.7] text-[var(--muted)]">
+                <span className="font-medium text-[var(--text)]">已自动配置</span> · 接口地址{" "}
+                <code className="rounded bg-[var(--panel)] px-1 py-0.5 font-mono text-[10.5px]">{LLM_DEEPSEEK_BASE_URL}</code>
+                {" "}· 模型{" "}
+                <code className="rounded bg-[var(--panel)] px-1 py-0.5 font-mono text-[10.5px]">{LLM_DEEPSEEK_MODEL}</code>
+                <br />
+                默认使用 DeepSeek 官方服务，只需要填写 API Key 即可使用；如需其他兼容接口，请在上方把提供方切换为「自定义」。
+              </div>
+            )}
+
+            <div className="mt-3.5">
+              <label className="mb-1.5 block text-[12px] font-medium" htmlFor="llm-api-key">
+                {custom ? "API Key" : "DeepSeek API Key"}
+              </label>
+              <div className="flex items-center gap-2.5">
+                <Input
+                  id="llm-api-key"
+                  className="min-w-0 flex-1"
+                  type={showKey ? "text" : "password"}
+                  value={apiKey}
+                  onChange={(e) => {
+                    setApiKey(e.target.value);
+                    clearFeedback();
+                  }}
+                  placeholder={
+                    hasKey
+                      ? "已保存，留空则不修改"
+                      : custom
+                        ? "粘贴 API Key"
+                        : "粘贴 DeepSeek API Key"
+                  }
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-describedby="llm-api-key-help"
+                />
+                <Button
+                  className="shrink-0 whitespace-nowrap"
+                  onClick={() => setShowKey((visible) => !visible)}
+                  disabled={!apiKey}
+                  aria-label={showKey ? "隐藏 API Key" : "显示 API Key"}
+                  tooltip={showKey ? "隐藏 API Key" : "显示 API Key"}
+                >
+                  {showKey ? "隐藏" : "显示"}
+                </Button>
+              </div>
+              <p id="llm-api-key-help" className="mb-0 mt-1.5 text-[11px] leading-[1.6] text-[var(--muted)]">
+                {hasKey && "已保存 API Key（出于安全考虑不会回显）；留空保存会保留它，可点「测试连接」验证。"}
+                Key 只用于 LLM 请求，保存后以系统安全存储（Windows DPAPI / macOS 钥匙串）加密存放，也不会写入日志。
+              </p>
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-2.5">
+              <Button disabled={busy} onClick={() => void save()} variant="primary">
+                {saving ? "保存中…" : "保存设置"}
+              </Button>
+              <Button disabled={busy || !canTest} onClick={() => void test()}>
+                {testing ? "测试中…" : "测试连接"}
+              </Button>
+              <Button disabled={busy || !hasKey} onClick={() => void clearKey()}>
+                {clearing ? "清除中…" : "清除 API Key"}
+              </Button>
+            </div>
+            <p className="mb-0 mt-2 text-[11px] leading-[1.6] text-[var(--muted)]">
+              测试会发送一条示例片名并返回真实译名，用来验证接口地址、模型与 Key；测试不会保存设置，Key
+              留空时使用已保存的 Key。
+            </p>
+            {notice ? <p className="mb-0 mt-2.5 text-[12px] text-[var(--success)]">{notice}</p> : null}
+          </section>
+
+          <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
+            <h3 className="m-0 text-[13px] font-semibold">用途</h3>
+            <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">
+              选择哪些功能可以调用 LLM；未勾选的用途不会消耗 API 额度。
+            </p>
+            <div className="mt-3">
+              <CheckboxInput
+                description="刮削成功后自动翻译片名，也用于详情页「翻译片名」与批量翻译。"
+                label="片名翻译"
+                onChange={(checked) => {
+                  setTitleTranslation(checked);
+                  clearFeedback();
+                }}
+                value={titleTranslation}
+              />
+              <div className="mt-2.5">
+                <CheckboxInput
+                  description="生成字幕时由 LLM 校对日语并翻译为简体中文；关闭后只输出原始日语字幕。"
+                  label="字幕润色"
+                  onChange={(checked) => {
+                    setSubtitlePolish(checked);
+                    clearFeedback();
+                  }}
+                  value={subtitlePolish}
+                />
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * 片名翻译: batch actions and the startup backfill switch. The provider itself
+ * lives under 设置 → LLM 配置; this page only reads the current status so the
+ * batch actions can point users there when the provider or purpose is off.
+ */
+function TitleTranslationSection({ onOpenLLMConfig }: { onOpenLLMConfig: () => void }) {
+  const [settings, setSettings] = useState<LLMSettings | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [resumeSaving, setResumeSaving] = useState(false);
   const [batching, setBatching] = useState(false);
   const [retranslating, setRetranslating] = useState(false);
   const [confirmRetranslate, setConfirmRetranslate] = useState(false);
@@ -1446,12 +1800,8 @@ function LLMSection() {
 
   const load = useCallback(async () => {
     try {
-      const settings = await getLLMSettings();
-      setEnabled(settings.enabled);
-      setResumeMissing(settings.resumeMissing);
-      setBaseURL(settings.baseUrl);
-      setModel(settings.model);
-      setHasKey(settings.hasApiKey);
+      const next = await getLLMSettings();
+      setSettings(next);
       setError(null);
     } catch (e) {
       setError(String(e));
@@ -1464,63 +1814,26 @@ function LLMSection() {
     void load();
   }, [load]);
 
-  const save = async () => {
+  const toggleResume = async (checked: boolean) => {
+    if (!settings) return;
     clearFeedback();
-    setSaving(true);
+    setResumeSaving(true);
     try {
       await setLLMSettings({
-        enabled,
-        resumeMissing,
-        baseUrl: baseURL.trim(),
-        model: model.trim(),
-        apiKey: apiKey.trim(),
+        provider: settings.provider,
+        baseUrl: settings.baseUrl,
+        model: settings.model,
+        apiKey: "",
+        resumeMissing: checked,
+        titleTranslation: settings.titleTranslation,
+        subtitlePolish: settings.subtitlePolish,
       });
-      setApiKey("");
-      setShowKey(false);
-      setNotice("设置已保存 ✓");
-      // Re-read so the defaults the backend filled in are what the form shows.
       await load();
+      invalidate();
     } catch (e) {
       setError(String(e));
     } finally {
-      setSaving(false);
-    }
-  };
-
-  const test = async () => {
-    clearFeedback();
-    setTesting(true);
-    try {
-      // Tests the values on screen, before they are saved. A blank key uses
-      // the stored one, so retesting an endpoint does not require the secret.
-      const sample = await testLLMSettings({
-        enabled,
-        resumeMissing,
-        baseUrl: baseURL.trim(),
-        model: model.trim(),
-        apiKey: apiKey.trim(),
-      });
-      setNotice(`连接成功，示例译名：${sample}`);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setTesting(false);
-    }
-  };
-
-  const clearKey = async () => {
-    clearFeedback();
-    setClearing(true);
-    try {
-      await clearLLMAPIKey();
-      setApiKey("");
-      setShowKey(false);
-      setNotice("API Key 已清除");
-      await load();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setClearing(false);
+      setResumeSaving(false);
     }
   };
 
@@ -1559,154 +1872,90 @@ function LLMSection() {
     }
   };
 
-  const busy = saving || clearing || testing || batching || retranslating;
-  const canTest = Boolean(apiKey.trim() || hasKey);
+  const busy = resumeSaving || batching || retranslating;
+  const providerLabel = settings?.provider === "custom" ? "自定义接口" : "DeepSeek";
+  const configured = Boolean(settings?.hasApiKey);
+  const purposeOn = settings?.titleTranslation ?? true;
+  const unavailable = !configured || !purposeOn;
 
   return (
-    <section className="max-w-[640px]">
+    <section className="max-w-[760px]">
       <h2 className="m-0 text-[17px] font-semibold leading-6">片名翻译</h2>
-      <p className="mb-5 mt-1 max-w-[560px] text-[12px] leading-5 text-[var(--muted)]">
-        刮削成功后，使用 OpenAI 兼容接口把原标题翻译成简体中文，详情页会多显示一栏「中文译名」。
-        支持 DeepSeek、OpenAI、Ollama、LM Studio 等；翻译在后台排队执行，失败只影响译名，不会改变刮削结果。
-        批量任务会把多条标题打包进同一次请求，避免重复发送整段提示词。
+      <p className="mb-5 mt-1 max-w-[680px] text-[12px] leading-5 text-[var(--muted)]">
+        使用「LLM 配置」中设置的模型把原标题翻译成简体中文，详情页会多显示一栏「中文译名」。
+        翻译在后台排队执行，失败只影响译名，不会改变刮削结果。
       </p>
 
       {loading ? (
-        <div className="flex h-full min-h-[320px] items-center justify-center text-[var(--muted)]">加载中…</div>
+        <div className="flex min-h-[320px] items-center justify-center gap-2.5 text-[var(--muted)]">
+          <Spinner label="读取翻译状态中…" size="sm" />
+          正在读取翻译状态…
+        </div>
       ) : (
-        <div className="flex max-w-[560px] flex-col gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-5">
-          <div className="flex items-center gap-2 text-[12px]">
-            <span className="text-[var(--muted)]">当前状态：</span>
-            <span className={hasKey && enabled ? "text-[#7ad9a2]" : "text-[var(--muted)]"}>
-              {hasKey ? (enabled ? "已配置" : "已暂停") : "未配置"}
-            </span>
-          </div>
-
-          <label className="mb-2 block font-medium" htmlFor="llm-base-url">接口地址</label>
-          <Input
-            id="llm-base-url"
-            value={baseURL}
-            onChange={(e) => {
-              setBaseURL(e.target.value);
-              clearFeedback();
-            }}
-            placeholder="https://api.deepseek.com/v1"
-            autoComplete="off"
-            spellCheck={false}
-            aria-describedby="llm-base-url-help"
-          />
-          <p id="llm-base-url-help" className="mt-1.5 text-[13px] leading-relaxed text-[var(--muted)]">
-            OpenAI 兼容接口的根地址。DeepSeek 用 <code>https://api.deepseek.com/v1</code>；OpenAI 用
-            <code>https://api.openai.com/v1</code>；本机 Ollama 用 <code>http://127.0.0.1:11434/v1</code>。
-          </p>
-
-          <label className="mb-2 mt-4 block font-medium" htmlFor="llm-model">模型</label>
-          <Input
-            id="llm-model"
-            value={model}
-            onChange={(e) => {
-              setModel(e.target.value);
-              clearFeedback();
-            }}
-            placeholder="deepseek-chat"
-            autoComplete="off"
-            spellCheck={false}
-          />
-
-          <label className="mb-2 mt-4 block font-medium" htmlFor="llm-api-key">API Key</label>
-          <div className="flex items-center gap-2.5">
-            <Input
-              id="llm-api-key"
-              className="min-w-0 flex-1"
-              type={showKey ? "text" : "password"}
-              value={apiKey}
-              onChange={(e) => {
-                setApiKey(e.target.value);
-                clearFeedback();
-              }}
-              placeholder={hasKey ? "已保存，留空则不修改" : "粘贴 API Key"}
-              autoComplete="off"
-              spellCheck={false}
-              aria-describedby="llm-api-key-help"
+        <div className="flex flex-col gap-3.5">
+          {error && !settings ? (
+            <Banner description={error} status="error" title="读取翻译状态失败" />
+          ) : unavailable ? (
+            <Banner
+              description={
+                purposeOn
+                  ? `当前还没有可用的 LLM。请先在「LLM 配置」中填写 ${providerLabel === "DeepSeek" ? "DeepSeek API Key" : "接口地址、模型与 API Key"}；批量翻译按钮暂时不可用。`
+                  : "请先在「LLM 配置」中勾选「片名翻译」用途；批量翻译按钮暂时不可用。"
+              }
+              endContent={
+                <Button onClick={onOpenLLMConfig} size="sm">
+                  前往 LLM 配置
+                </Button>
+              }
+              status="warning"
+              title={purposeOn ? "尚未配置 LLM" : "片名翻译用途未启用"}
             />
-            <Button
-              className="shrink-0 whitespace-nowrap"
-              onClick={() => setShowKey((visible) => !visible)}
-              disabled={!apiKey}
-              aria-label={showKey ? "隐藏 API Key" : "显示 API Key"}
-              tooltip={showKey ? "隐藏 API Key" : "显示 API Key"}
-            >
-              {showKey ? "隐藏" : "显示"}
-            </Button>
-          </div>
-          <p id="llm-api-key-help" className="m-0 text-[12px] leading-5 text-[var(--muted)]">
-            {hasKey && "已保存 API Key（出于安全考虑不会回显）；留空保存会保留它，可点「测试连接」验证。"}
-            Key 只用于翻译请求，保存后以系统安全存储（Windows DPAPI / macOS 钥匙串）加密存放，也不会写入日志。
-            Ollama 等本地服务可以随意填一个占位值。
-          </p>
-
-          <div className="mt-3">
-            <CheckboxInput
-              label="刮削成功后自动翻译片名"
-              description="关闭后保留已保存的 Key，但不再自动翻译；手动「翻译片名」仍可使用。"
-              onChange={(checked) => {
-                setEnabled(checked);
-                clearFeedback();
-              }}
-              value={enabled}
+          ) : (
+            <Banner
+              description="刮削成功后会自动翻译片名；也可以在下方批量翻译或为单部影片重新翻译。"
+              endContent={
+                <Button onClick={onOpenLLMConfig} size="sm">
+                  前往 LLM 配置
+                </Button>
+              }
+              status="success"
+              title={`当前 LLM：${providerLabel} · 已配置`}
             />
-          </div>
+          )}
 
-          <div className="mt-2">
+          <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
             <CheckboxInput
+              description="打开 App 时把仍未翻译的片名重新排队，之前失败的也会重试；关闭后需要手动点下方按钮。"
               label="启动时自动补齐缺失的译名"
-              description="打开 App 时把仍未翻译的片名重新排队，之前失败的也会重试；关闭后需要手动点「翻译缺少译名的片名」。"
               onChange={(checked) => {
-                setResumeMissing(checked);
-                clearFeedback();
+                void toggleResume(checked);
               }}
-              value={resumeMissing}
+              value={settings?.resumeMissing ?? false}
             />
-          </div>
+          </section>
 
-          <div className="mt-4 flex flex-wrap gap-2.5">
-            <Button variant="primary" onClick={() => void save()} disabled={busy}>
-              {saving ? "保存中…" : "保存设置"}
-            </Button>
-            <Button onClick={() => void test()} disabled={busy || !canTest}>
-              {testing ? "测试中…" : "测试连接"}
-            </Button>
-            <Button onClick={() => void clearKey()} disabled={busy || !hasKey}>
-              {clearing ? "清除中…" : "清除 API Key"}
-            </Button>
-          </div>
-          <p className="mt-2 text-xs leading-relaxed text-[var(--muted)]">
-            测试会发送一条示例片名并返回真实译名，用来验证接口地址、模型与 Key；测试不会保存设置，
-            Key 留空时使用已保存的 Key。
-          </p>
-
-          <div className="mt-6 border-t border-[var(--border)] pt-5">
-            <h3 className="text-sm font-semibold">批量翻译</h3>
-            <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--muted)]">
+          <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
+            <h3 className="m-0 text-[13px] font-semibold">批量翻译</h3>
+            <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">
               为所有已成功刮削、但还没有中文译名的影片排队翻译；之前翻译失败的也会重试。
               任务在后台分批打包执行，最多 5 个请求并发，不会影响正在进行的刮削。
             </p>
-            <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--muted)]">
-              调整提示词或更换模型后，用「重新翻译全部译名」刷新：只会重译译名缺失、上次失败、
-              或提示词/模型版本已变化的影片，相同版本会跳过。需要强制刷新单条时，用详情页的「重新翻译」。
+            <p className="mb-0 mt-1.5 text-[12px] leading-5 text-[var(--muted)]">
+              调整提供方、模型或接口后，用「重新翻译全部译名」刷新：只会重译译名缺失、上次失败、
+              或模型版本已变化的影片，相同版本会跳过。
             </p>
             <div className="mt-3 flex flex-wrap gap-2.5">
-              <Button onClick={() => void translateAll()} disabled={busy || !hasKey}>
+              <Button onClick={() => void translateAll()} disabled={busy || unavailable}>
                 {batching ? "入队中…" : "翻译缺少译名的片名"}
               </Button>
-              <Button onClick={() => setConfirmRetranslate(true)} disabled={busy || !hasKey}>
+              <Button onClick={() => setConfirmRetranslate(true)} disabled={busy || unavailable}>
                 {retranslating ? "入队中…" : "重新翻译全部译名"}
               </Button>
             </div>
-          </div>
+          </section>
 
-          {notice && <p className="mt-2.5 text-[13px] text-[#7ad9a2]">{notice}</p>}
-          {error && <p className="mt-2.5 text-[13px] text-[var(--danger)]">{error}</p>}
+          {notice ? <p className="m-0 text-[12px] text-[var(--success)]">{notice}</p> : null}
+          {error && settings ? <p className="m-0 break-words text-[12px] text-[var(--danger)]">{error}</p> : null}
         </div>
       )}
 
@@ -1724,9 +1973,17 @@ function LLMSection() {
   );
 }
 
-function SubtitleSettingsSection() {
+
+/**
+ * 字幕：lazy-download faster-whisper models into the Muse data directory and
+ * configure the Python runtime / inference / output switches. The draft lives
+ * in local state until 保存设置 so model progress events never clobber edits.
+ */
+function SubtitleSettingsSection({ onOpenLLMConfig }: { onOpenLLMConfig: () => void }) {
   const query = useLiveQuery(() => getSubtitleSetup(), "subtitle-setup");
   const setup = query.data;
+  const llmQuery = useLiveQuery(() => getLLMSettings(), "llm-settings");
+  const llm = llmQuery.data;
   const [draft, setDraft] = useState<SubtitleConfig | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -2101,7 +2358,7 @@ function SubtitleSettingsSection() {
         <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
           <h3 className="m-0 text-[13px] font-semibold">运行环境与输出</h3>
           <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">
-            识别在本机进行；语言模型校对与翻译使用「设置 → 片名翻译」中配置的 LLM。
+            识别在本机进行；语言模型校对与翻译由「LLM 配置」统一管理。
           </p>
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -2128,6 +2385,23 @@ function SubtitleSettingsSection() {
                     ? "可展开下方高级设置手动指定 Python。"
                     : env.error || "请到下方「高级设置」检查 Python 解释器路径。"}
             </span>
+          </div>
+
+          <div className="mt-3.5 rounded-[10px] border border-[var(--border)] bg-[var(--panel-2)] p-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="min-w-0 flex-1 text-[11px] leading-[1.6] text-[var(--muted)]">
+                {llm
+                  ? !llm.subtitlePolish
+                    ? "LLM 校对与翻译已关闭（「LLM 配置 → 用途 → 字幕润色」未勾选），当前只会生成日语字幕。"
+                    : !llm.hasApiKey
+                      ? "尚未配置 LLM；生成字幕时只会输出日语字幕，配置后可获得简体中文翻译。"
+                      : `LLM 校对与翻译复用「LLM 配置」中的${llm.provider === "custom" ? "自定义接口" : " DeepSeek"} · ${llm.model}。`
+                  : "LLM 校对与翻译复用「LLM 配置」中的 OpenAI 兼容模型。"}
+              </span>
+              <Button onClick={onOpenLLMConfig} size="sm">
+                前往 LLM 配置
+              </Button>
+            </div>
           </div>
 
           <div className="mt-3.5">

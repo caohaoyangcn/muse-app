@@ -34,27 +34,34 @@ type FC2CookieStatus struct {
 	Configured bool `json:"configured"`
 }
 
-// LLMSettings is the 片名翻译 configuration the settings page edits. The API
-// key is never returned to the client; HasAPIKey only reports whether one is
-// stored (and therefore whether translation can run). ResumeMissing is the
-// startup backfill switch: re-queue untranslated titles whenever the app opens.
+// LLMSettings is the unified LLM configuration edited under 设置 → LLM 配置.
+// The API key is never returned to the client; HasAPIKey only reports whether
+// one is stored (and therefore whether the configured purposes can run).
+// TitleTranslation and SubtitlePolish are the purpose switches (both default
+// on). ResumeMissing is the startup title-backfill switch: re-queue
+// untranslated titles whenever the app opens.
 type LLMSettings struct {
-	Enabled       bool   `json:"enabled"`
-	BaseURL       string `json:"baseUrl"`
-	Model         string `json:"model"`
-	HasAPIKey     bool   `json:"hasApiKey"`
-	ResumeMissing bool   `json:"resumeMissing"`
+	Provider         string `json:"provider"`
+	BaseURL          string `json:"baseUrl"`
+	Model            string `json:"model"`
+	HasAPIKey        bool   `json:"hasApiKey"`
+	ResumeMissing    bool   `json:"resumeMissing"`
+	TitleTranslation bool   `json:"titleTranslation"`
+	SubtitlePolish   bool   `json:"subtitlePolish"`
 }
 
 // LLMSettingsInput is the form payload. An empty APIKey keeps the previously
-// saved key, so the endpoint and model can be edited without re-entering the
-// secret.
+// saved key, so the provider, endpoint and model can be edited without
+// re-entering the secret. For provider=deepseek the backend fixes the official
+// endpoint and model; provider=custom uses BaseURL and Model from the form.
 type LLMSettingsInput struct {
-	Enabled       bool   `json:"enabled"`
-	BaseURL       string `json:"baseUrl"`
-	Model         string `json:"model"`
-	APIKey        string `json:"apiKey"`
-	ResumeMissing bool   `json:"resumeMissing"`
+	Provider         string `json:"provider"`
+	BaseURL          string `json:"baseUrl"`
+	Model            string `json:"model"`
+	APIKey           string `json:"apiKey"`
+	ResumeMissing    bool   `json:"resumeMissing"`
+	TitleTranslation bool   `json:"titleTranslation"`
+	SubtitlePolish   bool   `json:"subtitlePolish"`
 }
 
 type javCookieProvider interface {
@@ -331,11 +338,13 @@ func (a *App) GetLLMSettings() (LLMSettings, error) {
 		return LLMSettings{}, err
 	}
 	return LLMSettings{
-		Enabled:       cfg.Enabled,
-		BaseURL:       cfg.BaseURL,
-		Model:         cfg.Model,
-		HasAPIKey:     cfg.APIKey != "",
-		ResumeMissing: resume,
+		Provider:         cfg.Provider,
+		BaseURL:          cfg.BaseURL,
+		Model:            cfg.Model,
+		HasAPIKey:        cfg.APIKey != "",
+		ResumeMissing:    resume,
+		TitleTranslation: cfg.TitleTranslation,
+		SubtitlePolish:   cfg.SubtitlePolish,
 	}, nil
 }
 
@@ -348,10 +357,12 @@ func (a *App) SetLLMSettings(input LLMSettingsInput) error {
 		return fmt.Errorf("设置存储未初始化")
 	}
 	if err := a.settings.SetLLMConfig(llm.Config{
-		Enabled: input.Enabled,
-		BaseURL: input.BaseURL,
-		Model:   input.Model,
-		APIKey:  input.APIKey,
+		Provider:         input.Provider,
+		BaseURL:          input.BaseURL,
+		Model:            input.Model,
+		APIKey:           input.APIKey,
+		TitleTranslation: input.TitleTranslation,
+		SubtitlePolish:   input.SubtitlePolish,
 	}); err != nil {
 		return err
 	}
@@ -384,12 +395,14 @@ func (a *App) TestLLMSettings(input LLMSettingsInput) (string, error) {
 		apiKey = stored.APIKey
 	}
 	return a.llmClient.Check(context.Background(), llm.Config{
-		// Testing a paused provider must still work: the smoke test ignores the
-		// auto-translate switch on purpose.
-		Enabled: true,
-		BaseURL: input.BaseURL,
-		Model:   input.Model,
-		APIKey:  apiKey,
+		// Testing a provider must still work while a purpose is turned off: the
+		// smoke test ignores the purpose switches on purpose.
+		Provider:         input.Provider,
+		BaseURL:          input.BaseURL,
+		Model:            input.Model,
+		APIKey:           apiKey,
+		TitleTranslation: true,
+		SubtitlePolish:   true,
 	})
 }
 

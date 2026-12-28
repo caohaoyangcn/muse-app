@@ -102,10 +102,10 @@ export type JavBusCookieStatus = {
   configured: boolean;
 };
 
-/** 片名翻译（LLM）配置；API Key 只以 hasApiKey 表示是否已保存，不回传明文。 */
+/** 统一 LLM 配置与用途；API Key 只以 hasApiKey 表示是否已保存，不回传明文。 */
 export type LLMSettings = main.LLMSettings;
 
-/** 片名翻译配置表单；apiKey 留空表示保留已保存的 Key。 */
+/** LLM 配置表单；apiKey 留空表示保留已保存的 Key。 */
 export type LLMSettingsInput = main.LLMSettingsInput;
 export type JavDBSettings = main.JavDBSettings;
 export type JavDBExtensionInfo = Omit<main.JavDBExtensionInfo, "convertValues">;

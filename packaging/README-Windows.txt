@@ -75,8 +75,8 @@ browser-extension 文件夹里是一个 Chrome / Edge 扩展：在 JavDB 的影�
 五、字幕生成（可选，首次使用需联网下载模型）
 --------------------------------------------------
 字幕流水线使用本地 faster-whisper 识别日语语音，可选由 LLM 校对并翻译为
-简体中文。LLM 校对与翻译使用「设置 → 片名翻译」中配置的 OpenAI 兼容接口，
-填写接口地址、模型与 API Key 即可。运行环境
+简体中文。LLM 默认使用 DeepSeek，在「设置 → LLM 配置」填写 API Key 并保持
+勾选「字幕润色」用途即可；也可切换为自定义 OpenAI 兼容接口。运行环境
 （Python + faster-whisper）已经随安装包内置在 runtime 文件夹里，不需要
 另外安装 Python；语音识别模型不随安装包分发，按需下载：
 

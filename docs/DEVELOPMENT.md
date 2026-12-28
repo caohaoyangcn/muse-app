@@ -106,7 +106,7 @@ backend/
 ├── cloud/      # 只读 WebDAV 网盘来源（连接、浏览、媒体代理）
 ├── similar/    # 详情页「类似影片」打分
 ├── tasks/      # 后台任务看板的统一投影
-├── llm/        # 片名翻译的 OpenAI 兼容客户端
+├── llm/        # 统一 LLM 客户端：DeepSeek 预设 / 自定义 OpenAI 兼容接口，片名翻译与字幕润色
 ├── watch/      # 目录监控：递归导入 + fsnotify 事件
 ├── thumbnail/  # ffmpeg 帧提取与精彩时刻片段
 ├── server/     # 局域网 Web 服务：移动端 SPA + JSON API + Range 串流（webui/ 内嵌）
@@ -114,7 +114,7 @@ backend/
 
 frontend/src/
 ├── pages/Library.tsx        # 桌面端主页面（列表/搜索/事件/拖拽）
-├── pages/Settings.tsx       # 设置：服务器、目录监控、网盘、代理、刮削站点、片名翻译
+├── pages/Settings.tsx       # 设置：服务器、目录监控、网盘、代理、刮削站点、LLM 配置、片名翻译、字幕
 ├── ui/                      # 跨平台基元：Button / Input / Dialog / CoverImage / TabList…；Astryx 只经这里暴露
 ├── components/              # 桌面专属业务组件：VideoCard / Grid / ContextMenu / 弹窗
 ├── views/                   # 两端共享的取数与状态（use* + manifest.json）
