@@ -40,7 +40,7 @@ WebView2Loader 是纯 Go 实现，不需要 mingw-w64，也不需要 Windows 机
 ## 交付物长这样
 
 ```
-Muse-1.0.0-win64/
+Muse-2.0.0-win64/
 ├── Muse.exe               # 17 MB，应用本体
 ├── muse-cli.exe           # 只读命令行查询（list/show/playlists/tasks/previews…，JSON 输出）
 ├── ffmpeg.exe             # 缩略图 / 封面选帧
@@ -51,7 +51,7 @@ Muse-1.0.0-win64/
 ├── Python-LICENSE.txt     # CPython 许可证（内置字幕运行时）
 ├── THIRD-PARTY-NOTICES.txt
 ├── runtime/python/        # 内置 CPU Python + faster-whisper（字幕识别，无需用户装 Python）
-└── browser-extension/     # JavDB 浏览器扩展（可选，Chrome「加载已解压的扩展程序」）
+└── browser-extension/     # JavDB 浏览器扩展（可选，Chrome「加载已解压的扩展程序」，含用户版 README）
 ```
 
 ## 字幕运行环境内置，模型按需下载
@@ -76,8 +76,8 @@ Muse-1.0.0-win64/
 
 | `MUSE_FFMPEG_FLAVOR` | 文件数 | 解压后 | zip | 适合 |
 | --- | --- | --- | --- | --- |
-| `shared`（默认） | 14 | 170 MB | **约 70 MB** | 微信 / 网盘发给朋友 |
-| `static` | 6 | 290 MB | 约 130 MB | 追求「只有两个 exe」的极简文件夹 |
+| `shared`（默认） | 14 | 170 MB | 约 70 MB（+ 字幕运行时约 100 MB） | 微信 / 网盘发给朋友 |
+| `static` | 6 | 290 MB | 约 130 MB（+ 字幕运行时约 100 MB） | 追求「只有两个 exe」的极简文件夹 |
 
 ```bash
 MUSE_FFMPEG_FLAVOR=static scripts/package-windows.sh
@@ -101,7 +101,7 @@ MUSE_FFMPEG_ZIP=/path/to/ffmpeg-...-lgpl-shared.zip scripts/package-windows.sh  
 "info": {
   "companyName": "Muse",
   "productName": "Muse",
-  "productVersion": "1.1.0",
+  "productVersion": "2.0.0",
   "copyright": "Copyright © 2026 caohaoyangcn",
   "comments": "Local video library manager"
 }
@@ -124,9 +124,9 @@ Release**。CI 不重复实现打包逻辑，调的还是 `scripts/package-windo
 # 按 wails.json 的 info.productVersion 创建/更新 v<版本> Release；
 # tag 不存在时自动创建在当前提交上。
 
-# 方式二：先改 wails.json 的 info.productVersion（例如 1.0.1）并提交，再打 tag
-git tag v1.0.1
-git push origin v1.0.1
+# 方式二：先改 wails.json 的 info.productVersion（例如 2.0.1）并提交，再打 tag
+git tag v2.0.1
+git push origin v2.0.1
 ```
 
 流水线（`windows-latest` + Git Bash，和本机同一套工具链）依次做：
@@ -152,10 +152,10 @@ git push origin v1.0.1
 ## 怎么把包发出去
 
 - **微信 / QQ 直接传 zip**：别传 exe。聊天工具对 `.exe` 会拦截或自动改名，zip 不会。
-  70 MB 仍在微信单文件的上限内。
+  2.0 含字幕运行时后 zip 约 180 MB，若聊天工具限制大小可改用网盘。
 - **网盘 / 蓝奏云 / 阿里云盘**：链接更稳定，适合发多人。
 - **GitHub Release**：仓库是 public 时最省事——推一个 `v*` tag 或在 Actions 手动触发，流水线会把 zip 挂上去（见上一节）；也可以手动 Releases → Draft a new release → 上传 zip。`dist/` 已在 `.gitignore` 里，不要提交进仓库。
-- 顺手把 sha256 一起发出去，对方可以用 `certutil -hashfile Muse-1.0.0-win64.zip SHA256`
+- 顺手把 sha256 一起发出去，对方可以用 `certutil -hashfile Muse-2.0.0-win64.zip SHA256`
   核对（也能证明「不是被人替换过的包」）。
 
 ## 朋友那边会遇到的三件事

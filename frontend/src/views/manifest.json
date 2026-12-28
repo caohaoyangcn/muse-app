@@ -176,7 +176,7 @@
       "view": "settings",
       "platform": "mobile",
       "capability": "整个设置页",
-      "reason": "服务器控制、监控目录、网络代理、Cookie 与回收站保留期都需要桌面端权限"
+      "reason": "局域网访问、监控目录、刮削与连通、扩展配对、LLM 配置与回收站保留期都需要桌面端权限"
     }
   ]
 }

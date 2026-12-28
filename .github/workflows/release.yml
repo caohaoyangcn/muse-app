@@ -7,7 +7,7 @@ name: Release (Windows x64)
 #   # 若该 tag 尚不存在，自动创建在当前提交上
 #
 #   # 打 tag：先改 wails.json 的 info.productVersion 并提交，再推 tag
-#   # git tag v1.0.1 && git push origin v1.0.1
+#   # git tag v2.0.1 && git push origin v2.0.1
 #
 # 打包逻辑仍然是 scripts/package-windows.sh 一份，CI 不重复实现。
 
@@ -160,8 +160,18 @@ jobs:
           cat > release-notes.md <<'EOF'
           ## Muse __VERSION__ — Windows x64 便携版
 
-          - `Muse-__VERSION__-win64.zip`：解压后双击 `Muse.exe`，无需安装；FFmpeg 已随包。
+          ### 2.0 主要变化
+          - 字幕生成：内置 CPU Python / faster-whisper 运行环境；首次使用时在「设置 → 字幕」按需下载模型，支持日语识别、LLM 校对与简体中文翻译。
+          - 统一 LLM 配置：默认 DeepSeek，只需填写 API Key；支持自定义 OpenAI 兼容接口，并按片名翻译 / 字幕润色选择用途。
+          - JavDB 浏览器扩展：设置页提供安装指引与配对状态，扩展在列表显示收藏角标并同步详情页评分与热门评论。
+          - 刮削与连通：移除 Cookie 与代理设置，自动跟随 Windows / macOS 系统代理；模型下载与网盘请求同样跟随，「设置 → 刮削与连通」可测试站点连通性。
+          - 局域网访问：新增手机扫码二维码与「手机打不开时的 3 个检查项」，保留复制链接、固定端口与访问口令。
+
+          ### 安装与升级
+          - `Muse-__VERSION__-win64.zip`：解压后双击 `Muse.exe`，无需安装；FFmpeg 与字幕 CPU 运行时已随包。
           - 数据目录是 `%LOCALAPPDATA%\Muse\`，升级时用新文件夹覆盖旧的即可，收藏库会自动迁移。
+          - 从旧版升级时，旧版单独填写的网络代理与站点 Cookie 会在首次启动时自动清理，不再使用。
+          - 字幕模型不随包分发，首次使用时需联网下载（在「设置 → 字幕」选择模型与下载源）。
           - 首次运行会被 SmartScreen 拦一次（未签名）：更多信息 → 仍要运行。
           - 局域网手机访问需要以管理员身份运行一次放行防火墙；细节见包内 `README.txt`。
 

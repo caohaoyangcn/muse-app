@@ -318,7 +318,7 @@ function extensionMarkup(state) {
   let tone = "neutral";
   let dot = "";
   let title = "尚未配对浏览器扩展";
-  let text = "还没有收到扩展的配对请求。按下方「安装与配对」步骤加载扩展，并填入 Muse 地址与配对令牌。";
+  let text = "还没有收到扩展的配对请求。按下方「安装与配对」步骤加载扩展，并在扩展选项里填写主机、端口与配对令牌。";
   if (connected) {
     tone = "ok"; dot = "ok"; title = "已配对 · 扩展在线";
     text = "浏览器扩展已连接，且已登录 JavDB。打开 JavDB 详情页时会自动采集评分与热评；扩展不会在后台搜索或请求 JavDB。";
@@ -372,7 +372,7 @@ function extensionMarkup(state) {
         <div class="row" style="align-items:flex-start">
           <div class="grow">
             <h3>配对信息</h3>
-            <p class="desc">把下面两项填入浏览器扩展的「选项」页，保存后状态会变成已配对。</p>
+            <p class="desc">把 ① 地址里的主机（通常为 127.0.0.1）和端口填到扩展「选项」页，再粘贴 ② 配对令牌，点「保存并连接」；保存后状态会变成已配对。</p>
           </div>
         </div>
         <div class="pair-grid">

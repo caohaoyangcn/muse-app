@@ -114,7 +114,7 @@ backend/
 
 frontend/src/
 ├── pages/Library.tsx        # 桌面端主页面（列表/搜索/事件/拖拽）
-├── pages/Settings.tsx       # 设置：服务器、目录监控、网盘、代理、刮削站点、LLM 配置、片名翻译、字幕
+├── pages/Settings.tsx       # 设置：局域网访问、目录监控、网盘、刮削与连通、LLM 配置、扩展、片名翻译、字幕
 ├── ui/                      # 跨平台基元：Button / Input / Dialog / CoverImage / TabList…；Astryx 只经这里暴露
 ├── components/              # 桌面专属业务组件：VideoCard / Grid / ContextMenu / 弹窗
 ├── views/                   # 两端共享的取数与状态（use* + manifest.json）
@@ -211,7 +211,7 @@ open build/bin/Muse.app
 发给 Windows 用户的应该是**一个文件夹**（`Muse.exe` + `ffmpeg.exe` / `ffprobe.exe` + 说明），而不是单个 exe——应用只按 **exe 同目录 → PATH** 找 FFmpeg。
 
 ```bash
-scripts/package-windows.sh        # → dist/Muse-<版本>-win64.zip（约 70 MB，含 FFmpeg）
+scripts/package-windows.sh        # → dist/Muse-<版本>-win64.zip（含 FFmpeg 与字幕 CPU 运行时，约 180 MB）
 ```
 
 脚本会交叉编译 Windows x64、下载并缓存 LGPL 版 FFmpeg、写入首次运行说明、打包并打印 sha256。版本号只改 `wails.json` 的 `info.productVersion` 一处。

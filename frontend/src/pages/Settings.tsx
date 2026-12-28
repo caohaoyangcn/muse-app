@@ -1193,7 +1193,7 @@ function ExtensionSection() {
           ? `上次收到扩展心跳：${info?.lastSeenAt ? formatDateTime(info.lastSeenAt) : "未知时间"}。请确认 Muse 正在运行、浏览器已打开，且端口与配对令牌没有变化。`
           : extensionState === "error"
             ? `无法读取扩展配对状态：${infoQuery.error}。请稍后刷新重试；如果问题持续，请重启 Muse。`
-            : "还没有收到扩展的配对请求。按下方「安装与配对」步骤加载扩展，并填入 Muse 地址与配对令牌。";
+            : "还没有收到扩展的配对请求。按下方「安装与配对」步骤加载扩展，并在扩展选项里填写主机、端口与配对令牌。";
   const badgeLabel =
     extensionState === "connected" || extensionState === "nologin"
       ? "在线"
@@ -1374,7 +1374,7 @@ function ExtensionSection() {
         <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
           <h3 className="m-0 text-[13px] font-semibold">配对信息</h3>
           <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">
-            把下面两项填入浏览器扩展的「选项」页，保存后状态会变成已配对。
+            把 ① 地址里的主机（通常为 127.0.0.1）和端口填到扩展「选项」页，再粘贴 ② 配对令牌，点「保存并连接」；保存后状态会变成已配对。
           </p>
           <div className="mt-3 grid gap-2">
             <div className="grid items-center gap-1.5 sm:grid-cols-[86px_minmax(0,1fr)_auto]">
