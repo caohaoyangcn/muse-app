@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -15,7 +16,6 @@ import (
 	"muse-app/backend/jav"
 	"muse-app/backend/javdb"
 	"muse-app/backend/llm"
-	"muse-app/backend/netproxy"
 	"muse-app/backend/platform"
 	"muse-app/backend/playlist"
 	"muse-app/backend/server"
@@ -25,14 +25,6 @@ import (
 	"muse-app/backend/video"
 	"muse-app/backend/watch"
 )
-
-type JavBusCookieStatus struct {
-	Configured bool `json:"configured"`
-}
-
-type FC2CookieStatus struct {
-	Configured bool `json:"configured"`
-}
 
 // LLMSettings is the unified LLM configuration edited under 设置 → LLM 配置.
 // The API key is never returned to the client; HasAPIKey only reports whether
@@ -64,11 +56,6 @@ type LLMSettingsInput struct {
 	SubtitlePolish   bool   `json:"subtitlePolish"`
 }
 
-type javCookieProvider interface {
-	SetCookie(string)
-	CookieConfigured() bool
-}
-
 // App binds the Wails-facing API. All business logic (reads + writes) is
 // delegated to the api.Library façade, which the LAN HTTP server shares, so the
 // two transports can never drift. Platform-only concerns (open in the system file manager,
@@ -79,15 +66,12 @@ type App struct {
 	// videos is retained only for Wails-platform operations that are not part of
 	// the shared business façade (open in system player, reveal in the file manager,
 	// status refresh, metadata backfill). Shared reads/writes go through lib.
-	videos            *video.Service
-	server            *server.Server
-	settings          *settings.Store
-	javCookieProvider javCookieProvider
-	fc2CookieProvider javCookieProvider
-	llmClient         *llm.Client
-	proxy             *netproxy.Config
-	dataDir           string
-	log               *slog.Logger
+	videos    *video.Service
+	server    *server.Server
+	settings  *settings.Store
+	llmClient *llm.Client
+	dataDir   string
+	log       *slog.Logger
 }
 
 // JavDBSettings is the flat desktop binding shape for the JavDB switches.
@@ -104,6 +88,7 @@ type JavDBSettings struct {
 type JavDBExtensionInfo struct {
 	Endpoint     string `json:"endpoint"`
 	PairingToken string `json:"pairingToken"`
+	Paired       bool   `json:"paired"`
 	Connected    bool   `json:"connected"`
 	LoggedIn     bool   `json:"loggedIn"`
 	LastSeenAt   int64  `json:"lastSeenAt"`
@@ -111,6 +96,29 @@ type JavDBExtensionInfo struct {
 	RatedCount   int    `json:"ratedCount"`
 	TotalCount   int    `json:"totalCount"`
 	WaitingCount int    `json:"waitingCount"`
+}
+
+// ScrapeProxyRoute mirrors netproxy.Route for the settings connectivity card.
+type ScrapeProxyRoute struct {
+	Kind    string `json:"kind"`
+	Address string `json:"address"`
+}
+
+// ScrapeSiteStatus is one probe result shown on 设置 → 刮削与连通.
+type ScrapeSiteStatus struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Host       string `json:"host"`
+	Reachable  bool   `json:"reachable"`
+	StatusCode int    `json:"statusCode"`
+	LatencyMs  int64  `json:"latencyMs"`
+	Error      string `json:"error"`
+}
+
+// ScrapeConnectivity is the payload behind the connectivity test button.
+type ScrapeConnectivity struct {
+	Proxy ScrapeProxyRoute   `json:"proxy"`
+	Sites []ScrapeSiteStatus `json:"sites"`
 }
 
 func (a *App) GetJavDBSettings() (JavDBSettings, error) {
@@ -150,7 +158,7 @@ func (a *App) GetJavDBExtensionInfo() (JavDBExtensionInfo, error) {
 	status := a.lib.JavDBExtensionStatus()
 	info := JavDBExtensionInfo{
 		Endpoint:     "http://127.0.0.1:" + strconv.Itoa(settings.DefaultServerPort),
-		PairingToken: token, Connected: status.Connected, LoggedIn: status.LoggedIn,
+		PairingToken: token, Paired: status.Paired, Connected: status.Connected, LoggedIn: status.LoggedIn,
 		LastSeenAt: status.LastSeenAt, Version: status.Version,
 	}
 	if a.server != nil {
@@ -211,117 +219,6 @@ func (a *App) SetServer(srv *server.Server) { a.server = srv }
 // SetSettings wires the persisted-preference store (LAN server port, …).
 func (a *App) SetSettings(s *settings.Store) { a.settings = s }
 
-// setJavBusCookieProvider wires the runtime provider so settings changes take
-// effect immediately without restarting the scrape worker.
-func (a *App) setJavBusCookieProvider(provider javCookieProvider) { a.javCookieProvider = provider }
-
-func (a *App) setFC2CookieProvider(provider javCookieProvider) { a.fc2CookieProvider = provider }
-
-// GetJavBusCookieConfigured reports only whether the active provider has a
-// Cookie. It never returns the Cookie value to the frontend.
-func (a *App) GetJavBusCookieStatus() (JavBusCookieStatus, error) {
-	configured := false
-	if a.javCookieProvider != nil {
-		configured = a.javCookieProvider.CookieConfigured()
-	} else {
-		if a.settings == nil {
-			return JavBusCookieStatus{}, fmt.Errorf("设置存储未初始化")
-		}
-		var err error
-		configured, err = a.settings.HasJavBusCookie()
-		if err != nil {
-			return JavBusCookieStatus{}, err
-		}
-	}
-	return JavBusCookieStatus{Configured: configured}, nil
-}
-
-// SetJavBusCookie validates, securely persists, and activates a JavBus Cookie.
-func (a *App) SetJavBusCookie(cookie string) error {
-	if a.settings == nil {
-		return fmt.Errorf("设置存储未初始化")
-	}
-	if err := a.settings.SetJavBusCookie(cookie); err != nil {
-		return err
-	}
-	if a.javCookieProvider != nil {
-		stored, err := a.settings.GetJavBusCookie()
-		if err != nil {
-			return err
-		}
-		a.javCookieProvider.SetCookie(stored)
-	}
-	return nil
-}
-
-// ClearJavBusCookie removes the persisted Cookie and clears the active provider.
-func (a *App) ClearJavBusCookie() error {
-	if a.settings == nil {
-		return fmt.Errorf("设置存储未初始化")
-	}
-	if err := a.settings.ClearJavBusCookie(); err != nil {
-		return err
-	}
-	if a.javCookieProvider != nil {
-		a.javCookieProvider.SetCookie("")
-	}
-	return nil
-}
-
-// GetFC2CookieStatus reports only whether an FC2CMADB Cookie is configured.
-func (a *App) GetFC2CookieStatus() (FC2CookieStatus, error) {
-	configured := false
-	if a.fc2CookieProvider != nil {
-		configured = a.fc2CookieProvider.CookieConfigured()
-	} else {
-		if a.settings == nil {
-			return FC2CookieStatus{}, fmt.Errorf("设置存储未初始化")
-		}
-		var err error
-		configured, err = a.settings.HasFC2Cookie()
-		if err != nil {
-			return FC2CookieStatus{}, err
-		}
-	}
-	return FC2CookieStatus{Configured: configured}, nil
-}
-
-// SetFC2Cookie validates, securely persists, and activates an FC2CMADB Cookie.
-func (a *App) SetFC2Cookie(cookie string) error {
-	if a.settings == nil {
-		return fmt.Errorf("设置存储未初始化")
-	}
-	if err := a.settings.SetFC2Cookie(cookie); err != nil {
-		return err
-	}
-	if a.fc2CookieProvider != nil {
-		stored, err := a.settings.GetFC2Cookie()
-		if err != nil {
-			return err
-		}
-		a.fc2CookieProvider.SetCookie(stored)
-	}
-	return nil
-}
-
-// ClearFC2Cookie removes the persisted Cookie and clears the active provider.
-func (a *App) ClearFC2Cookie() error {
-	if a.settings == nil {
-		return fmt.Errorf("设置存储未初始化")
-	}
-	if err := a.settings.ClearFC2Cookie(); err != nil {
-		return err
-	}
-	if a.fc2CookieProvider != nil {
-		a.fc2CookieProvider.SetCookie("")
-	}
-	return nil
-}
-
-// setScrapeProxyConfig wires the runtime proxy resolver. Scraping transports
-// read it on every request, so a settings change needs no provider restart.
-func (a *App) setScrapeProxyConfig(proxy *netproxy.Config) { a.proxy = proxy }
-
 // GetLLMSettings returns the title-translation configuration without the API
 // key. The endpoint/model fall back to the llm package defaults, so a fresh
 // install shows a usable form instead of empty fields.
@@ -349,9 +246,8 @@ func (a *App) GetLLMSettings() (LLMSettings, error) {
 }
 
 // SetLLMSettings validates and persists the provider configuration. The key is
-// stored with the same platform secret storage as the scraping cookies (DPAPI
-// on Windows, Keychain on macOS); a blank key leaves the existing one
-// untouched.
+// stored with the platform secret storage (DPAPI on Windows, Keychain on
+// macOS); a blank key leaves the existing one untouched.
 func (a *App) SetLLMSettings(input LLMSettingsInput) error {
 	if a.settings == nil {
 		return fmt.Errorf("设置存储未初始化")
@@ -594,33 +490,29 @@ func (a *App) RetranslateAllTitles() (int, error) {
 	return a.lib.RetranslateAllJavTitles()
 }
 
-// GetScrapeProxy returns the stored scraping proxy address, or an empty string
-// when scraping dials directly (HTTP_PROXY/HTTPS_PROXY still apply then).
-func (a *App) GetScrapeProxy() (string, error) {
-	if a.settings == nil {
-		return "", fmt.Errorf("设置存储未初始化")
+// CheckScrapeConnectivity probes JavBus, Avmoo and FC2CMADB through the same
+// system proxy route the scraper uses, and reports which route was active.
+func (a *App) CheckScrapeConnectivity() (ScrapeConnectivity, error) {
+	if a.lib == nil {
+		return ScrapeConnectivity{}, fmt.Errorf("library not initialized")
 	}
-	return a.settings.ScrapeProxy()
-}
-
-// SetScrapeProxy validates, persists, and applies the scraping proxy address.
-// An empty address clears the setting. The backend rejects malformed addresses
-// with a user-facing Chinese message.
-func (a *App) SetScrapeProxy(raw string) error {
-	if a.settings == nil {
-		return fmt.Errorf("设置存储未初始化")
-	}
-	parsed, err := netproxy.Parse(raw)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	report, err := a.lib.CheckScrapeConnectivity(ctx)
 	if err != nil {
-		return err
+		return ScrapeConnectivity{}, err
 	}
-	if err := a.settings.SetScrapeProxy(raw); err != nil {
-		return err
+	out := ScrapeConnectivity{
+		Proxy: ScrapeProxyRoute{Kind: report.Proxy.Kind, Address: report.Proxy.Address},
+		Sites: make([]ScrapeSiteStatus, 0, len(report.Sites)),
 	}
-	if a.proxy != nil {
-		a.proxy.Set(parsed)
+	for _, site := range report.Sites {
+		out.Sites = append(out.Sites, ScrapeSiteStatus{
+			ID: site.ID, Name: site.Name, Host: site.Host, Reachable: site.Reachable,
+			StatusCode: site.StatusCode, LatencyMs: site.LatencyMs, Error: site.Error,
+		})
 	}
-	return nil
+	return out, nil
 }
 
 func NewApp(dataDir string, log *slog.Logger) *App {
@@ -1127,7 +1019,7 @@ func (a *App) StartServer(port int) (server.StartInfo, error) {
 }
 
 // GetLanAccessKey returns the secret a phone enters once to use the LAN web UI.
-// It is displayed in Settings > 服务器 and embedded in the URL the header copies.
+// It is displayed in Settings > 局域网访问 and embedded in the URL the header copies.
 func (a *App) GetLanAccessKey() (string, error) {
 	if a.settings == nil {
 		return "", fmt.Errorf("设置存储未初始化")

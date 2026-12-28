@@ -230,7 +230,7 @@ func describeBindError(port int, err error) error {
 		return fmt.Errorf("无法监听端口 %d: %w", port, err)
 	}
 	return fmt.Errorf(
-		"无法监听端口 %d：该端口被系统保留或已被其他程序占用。请在「设置 → 服务器」换一个端口（如 8090）后重试（%v）",
+		"无法监听端口 %d：该端口被系统保留或已被其他程序占用。请在「设置 → 局域网访问」换一个端口（如 8090）后重试（%v）",
 		port,
 		err,
 	)

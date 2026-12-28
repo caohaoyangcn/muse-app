@@ -138,13 +138,6 @@ func TestJavBusLookupClassifiesAgeVerificationAndHTTPFailures(t *testing.T) {
 			assertLookupKind(t, err, tc.kind)
 		})
 	}
-
-	secret := "PHPSESSID=secret-value; existmag=secret-exist"
-	_, err := newTestJavBusWithConfig(srv.Client(), srv.URL, JavBusConfig{Cookie: secret}).Lookup(context.Background(), "age-body")
-	assertLookupKind(t, err, "blocked")
-	if strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), "secret-value") {
-		t.Fatalf("age error exposed Cookie: %v", err)
-	}
 }
 
 func TestJavBusLookupReturnsNetworkError(t *testing.T) {
@@ -153,9 +146,6 @@ func TestJavBusLookupReturnsNetworkError(t *testing.T) {
 	})}
 	_, err := newTestJavBus(client, "http://javbus.invalid").Lookup(context.Background(), "SMD-133")
 	assertLookupKind(t, err, "network")
-	if strings.Contains(err.Error(), "Cookie") {
-		t.Fatalf("network error unexpectedly mentions Cookie: %v", err)
-	}
 }
 
 func TestJavBusFetchUsesConfiguredRequestHeaders(t *testing.T) {
@@ -167,7 +157,6 @@ func TestJavBusFetchUsesConfiguredRequestHeaders(t *testing.T) {
 	defer srv.Close()
 
 	provider := newTestJavBusWithConfig(nil, srv.URL, JavBusConfig{
-		Cookie:  "PHPSESSID=session; existmag=adult",
 		Referer: srv.URL + "/SMD-133",
 		HTTP: scrape.Config{
 			Profile: scrape.Profile{UserAgent: "Muse Test UA"},
@@ -183,7 +172,6 @@ func TestJavBusFetchUsesConfiguredRequestHeaders(t *testing.T) {
 		t.Fatal(err)
 	}
 	for key, want := range map[string]string{
-		"Cookie":         "PHPSESSID=session; existmag=adult",
 		"User-Agent":     "Muse Test UA",
 		"Accept":         "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
 		"Referer":        srv.URL + "/SMD-133",

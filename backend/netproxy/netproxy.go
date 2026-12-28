@@ -1,123 +1,329 @@
-// Package netproxy resolves the outbound HTTP proxy used by metadata scraping.
+// Package netproxy resolves the outbound HTTP proxy the app should use.
 //
-// Go's net/http deliberately ignores the Windows system proxy (WinINET), so a
-// desktop build that only sets the system proxy still dials the public sites
-// directly. Muse therefore stores its own proxy address in settings and applies
-// it to the provider transports here. When no address is configured the
-// transports fall back to http.ProxyFromEnvironment, which keeps the existing
-// HTTP_PROXY/HTTPS_PROXY/NO_PROXY behavior.
+// Muse deliberately has no proxy setting of its own. It follows the operating
+// system: the Windows WinINET settings (HKCU\...\Internet Settings) and the
+// macOS system proxy (scutil --proxy). When neither defines a manual proxy it
+// falls back to HTTP_PROXY / HTTPS_PROXY / NO_PROXY, the convention proxy
+// clients and CI use. PAC scripts are not evaluated; the settings page tells
+// the user to switch to a manual system proxy or the environment variables.
 package netproxy
 
 import (
-	"errors"
-	"fmt"
+	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
+
+	"golang.org/x/net/http/httpproxy"
 )
 
-// maxURLLength bounds a pasted proxy address. Real addresses are far shorter;
-// the limit keeps a broken paste from reaching the settings table.
-const maxURLLength = 2048
+// refreshInterval controls how often the system proxy is re-read. Proxy apps
+// change the system setting at runtime, so caching forever would require an app
+// restart; re-reading every request would hit the registry / spawn scutil on
+// every scrape request.
+const refreshInterval = 15 * time.Second
 
-// Config holds the proxy address currently in effect and owns every transport
-// created from this config, so a change can drop pooled connections that were
-// opened through the previous route. It is safe for concurrent use.
-type Config struct {
-	mu         sync.RWMutex
-	url        *url.URL
-	transports []*http.Transport
+// SystemConfig is the manual proxy read from the operating system. Empty
+// fields mean the system has no manual proxy configured.
+type SystemConfig struct {
+	HTTPProxy  string
+	HTTPSProxy string
+	NoProxy    string
 }
 
-// New creates an empty config (direct connections, environment proxy honored).
-func New() *Config { return &Config{} }
+// Route describes where outbound requests currently go, for the connectivity
+// page. Kind is "system", "environment" or "direct". Address is a redacted
+// proxy address (credentials are never exposed to the UI).
+type Route struct {
+	Kind    string `json:"kind"`
+	Address string `json:"address"`
+}
 
-// Parse validates a user-entered proxy address and returns its canonical form.
-// An empty string clears the setting and returns (nil, nil). A bare host:port
-// is accepted and treated as an HTTP proxy.
-func Parse(raw string) (*url.URL, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
+type snapshot struct {
+	proxyFunc func(*url.URL) (*url.URL, error)
+	route     Route
+}
+
+// Resolver reads the effective system proxy and hands out transports that
+// follow it. It is safe for concurrent use.
+type Resolver struct {
+	mu       sync.Mutex
+	now      func() time.Time
+	system   func() SystemConfig
+	getenv   func(string) string
+	cached   *snapshot
+	cachedAt time.Time
+}
+
+// New creates a resolver backed by the real operating system settings.
+func New() *Resolver {
+	return newResolver(loadSystemProxy, os.Getenv)
+}
+
+func newResolver(system func() SystemConfig, getenv func(string) string) *Resolver {
+	if system == nil {
+		system = func() SystemConfig { return SystemConfig{} }
+	}
+	if getenv == nil {
+		getenv = func(string) string { return "" }
+	}
+	return &Resolver{
+		now:    time.Now,
+		system: system,
+		getenv: getenv,
+	}
+}
+
+// ProxyFunc is the http.Transport.Proxy hook.
+func (r *Resolver) ProxyFunc(req *http.Request) (*url.URL, error) {
+	if req == nil || req.URL == nil {
 		return nil, nil
 	}
-	if len(raw) > maxURLLength {
-		return nil, fmt.Errorf("代理地址过长（最多 %d 个字符）", maxURLLength)
+	return r.snapshot().proxyFunc(req.URL)
+}
+
+// Route reports the active system proxy route, for display on the settings
+// connectivity card.
+func (r *Resolver) Route() Route {
+	return r.snapshot().route
+}
+
+// Transport returns a clone of http.DefaultTransport whose Proxy hook follows
+// the resolver. Re-reading the system proxy happens inside the hook, so a
+// changed system setting applies without rebuilding the app's providers.
+func (r *Resolver) Transport() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = r.ProxyFunc
+	return transport
+}
+
+func (r *Resolver) snapshot() *snapshot {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.now()
+	if r.cached != nil && now.Sub(r.cachedAt) < refreshInterval {
+		return r.cached
 	}
-	if strings.ContainsAny(raw, "\r\n") {
-		return nil, errors.New("代理地址不能包含换行")
+	r.cached = buildSnapshot(r.system(), r.getenv)
+	r.cachedAt = now
+	return r.cached
+}
+
+func buildSnapshot(system SystemConfig, getenv func(string) string) *snapshot {
+	if strings.TrimSpace(system.HTTPProxy) != "" || strings.TrimSpace(system.HTTPSProxy) != "" {
+		return newSnapshot(system, "system")
+	}
+	env := SystemConfig{
+		HTTPProxy:  envValue(getenv, "HTTP_PROXY", "http_proxy"),
+		HTTPSProxy: envValue(getenv, "HTTPS_PROXY", "https_proxy"),
+		NoProxy:    envValue(getenv, "NO_PROXY", "no_proxy"),
+	}
+	if strings.TrimSpace(env.HTTPProxy) != "" || strings.TrimSpace(env.HTTPSProxy) != "" {
+		return newSnapshot(env, "environment")
+	}
+	return &snapshot{
+		proxyFunc: func(*url.URL) (*url.URL, error) { return nil, nil },
+		route:     Route{Kind: "direct"},
+	}
+}
+
+func newSnapshot(cfg SystemConfig, kind string) *snapshot {
+	proxy := &httpproxy.Config{
+		HTTPProxy:  cfg.HTTPProxy,
+		HTTPSProxy: cfg.HTTPSProxy,
+		NoProxy:    cfg.NoProxy,
+	}
+	address := strings.TrimSpace(cfg.HTTPSProxy)
+	if address == "" {
+		address = strings.TrimSpace(cfg.HTTPProxy)
+	}
+	return &snapshot{
+		proxyFunc: proxy.ProxyFunc(),
+		route:     Route{Kind: kind, Address: redactProxy(address)},
+	}
+}
+
+func envValue(getenv func(string) string, names ...string) string {
+	for _, name := range names {
+		if value := strings.TrimSpace(getenv(name)); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+// redactProxy shows a proxy address without any embedded credentials. The UI
+// only needs to tell the user which proxy route is active.
+func redactProxy(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
 	}
 	candidate := raw
-	// url.Parse reads "127.0.0.1:7890" as scheme "127.0.0.1", so a scheme-less
-	// value is always completed with http:// instead of being parsed as-is.
 	if !strings.Contains(candidate, "://") {
 		candidate = "http://" + candidate
 	}
-	u, err := url.Parse(candidate)
-	if err != nil {
-		return nil, fmt.Errorf("代理地址格式无效：%w", err)
+	parsed, err := url.Parse(candidate)
+	if err != nil || parsed.Host == "" {
+		return ""
 	}
-	switch strings.ToLower(u.Scheme) {
-	case "http", "https", "socks5":
+	parsed.User = nil
+	parsed.Path = ""
+	return parsed.String()
+}
+
+// normalizeProxyURL completes a host:port value with scheme and rejects values
+// that cannot be used as an HTTP proxy. NoProxy entries and malformed system
+// values are ignored rather than breaking all scraping.
+func normalizeProxyURL(raw, defaultScheme string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	candidate := raw
+	if !strings.Contains(candidate, "://") {
+		candidate = defaultScheme + "://" + candidate
+	}
+	parsed, err := url.Parse(candidate)
+	if err != nil || parsed.Host == "" {
+		return ""
+	}
+	switch strings.ToLower(parsed.Scheme) {
+	case "http", "https", "socks5", "socks5h":
 	default:
-		return nil, errors.New("代理协议仅支持 http、https 或 socks5")
+		return ""
 	}
-	if u.Hostname() == "" {
-		return nil, errors.New("代理地址缺少主机名")
+	if parsed.Hostname() == "" {
+		return ""
 	}
-	if u.Port() == "" {
-		return nil, errors.New("代理地址需要包含端口，例如 127.0.0.1:7890")
-	}
-	port, err := strconv.Atoi(u.Port())
-	if err != nil || port < 1 || port > 65535 {
-		return nil, errors.New("代理端口必须在 1-65535 之间")
-	}
-	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
-		return nil, errors.New("代理地址只接受 协议://主机:端口，不能包含路径、查询或片段")
-	}
-	u.Path, u.RawQuery, u.Fragment = "", "", ""
-	return u, nil
+	parsed.Path = ""
+	parsed.RawQuery = ""
+	parsed.Fragment = ""
+	return parsed.String()
 }
 
-// Set replaces the proxy address. A nil URL restores direct connections (with
-// the environment proxy still honored). Idle connections opened through the
-// previous route are closed so no request reuses them by accident.
-func (c *Config) Set(u *url.URL) {
-	c.mu.Lock()
-	if u == nil {
-		c.url = nil
-	} else {
-		clone := *u
-		c.url = &clone
+// parseWindowsProxy interprets the WinINET ProxyServer setting. It accepts
+// both a bare "host:port" (applies to HTTP and HTTPS) and the per-protocol
+// form "http=host:port;https=host:port;socks=host:port".
+func parseWindowsProxy(proxyServer, proxyOverride string) SystemConfig {
+	server := strings.TrimSpace(proxyServer)
+	if server == "" {
+		return SystemConfig{}
 	}
-	transports := append([]*http.Transport(nil), c.transports...)
-	c.mu.Unlock()
-
-	for _, t := range transports {
-		t.CloseIdleConnections()
+	cfg := SystemConfig{NoProxy: windowsNoProxy(proxyOverride)}
+	perScheme := map[string]string{}
+	bare := ""
+	for _, part := range strings.Split(server, ";") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if key, value, ok := strings.Cut(part, "="); ok {
+			perScheme[strings.ToLower(strings.TrimSpace(key))] = strings.TrimSpace(value)
+		} else if bare == "" {
+			bare = part
+		}
 	}
+	if bare != "" {
+		cfg.HTTPProxy = normalizeProxyURL(bare, "http")
+		cfg.HTTPSProxy = normalizeProxyURL(bare, "http")
+	}
+	if value := perScheme["http"]; value != "" {
+		cfg.HTTPProxy = normalizeProxyURL(value, "http")
+	}
+	if value := perScheme["https"]; value != "" {
+		cfg.HTTPSProxy = normalizeProxyURL(value, "http")
+	}
+	socks := perScheme["socks"]
+	if socks == "" {
+		socks = perScheme["socks5"]
+	}
+	if socks != "" {
+		socksURL := normalizeProxyURL(socks, "socks5")
+		if cfg.HTTPProxy == "" {
+			cfg.HTTPProxy = socksURL
+		}
+		if cfg.HTTPSProxy == "" {
+			cfg.HTTPSProxy = socksURL
+		}
+	}
+	return cfg
 }
 
-// ProxyFunc is the http.Transport.Proxy hook: the configured address wins, and
-// an unset address delegates to the environment (HTTP_PROXY/HTTPS_PROXY).
-func (c *Config) ProxyFunc(req *http.Request) (*url.URL, error) {
-	c.mu.RLock()
-	u := c.url
-	c.mu.RUnlock()
-	if u != nil {
-		return u, nil
+// windowsNoProxy converts WinINET's semicolon-separated ProxyOverride list to
+// the comma-separated form httpproxy expects. "<local>" (bypass hostnames
+// without a dot) has no httpproxy equivalent and is dropped.
+func windowsNoProxy(override string) string {
+	var entries []string
+	for _, part := range strings.Split(override, ";") {
+		part = strings.TrimSpace(part)
+		if part == "" || strings.EqualFold(part, "<local>") {
+			continue
+		}
+		entries = append(entries, part)
 	}
-	return http.ProxyFromEnvironment(req)
+	return strings.Join(entries, ",")
 }
 
-// Transport returns a clone of http.DefaultTransport whose Proxy hook reads
-// this Config, so later Set calls take effect without rebuilding providers.
-func (c *Config) Transport() *http.Transport {
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.Proxy = c.ProxyFunc
-	c.mu.Lock()
-	c.transports = append(c.transports, t)
-	c.mu.Unlock()
-	return t
+// parseScutilProxy interprets `scutil --proxy` output from macOS.
+func parseScutilProxy(output string) SystemConfig {
+	values := map[string]string{}
+	var exceptions []string
+	inExceptions := false
+	for _, raw := range strings.Split(output, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		if inExceptions {
+			if line == "}" {
+				inExceptions = false
+				continue
+			}
+			if key, value, ok := strings.Cut(line, ":"); ok {
+				key = strings.TrimSpace(key)
+				if _, err := strconv.Atoi(key); err == nil {
+					if value = strings.TrimSpace(value); value != "" {
+						exceptions = append(exceptions, value)
+					}
+				}
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "ExceptionsList") {
+			inExceptions = true
+			continue
+		}
+		if key, value, ok := strings.Cut(line, ":"); ok {
+			values[strings.TrimSpace(key)] = strings.TrimSpace(value)
+		}
+	}
+	cfg := SystemConfig{NoProxy: strings.Join(exceptions, ",")}
+	hostPort := func(proxyKey, portKey string) string {
+		host := values[proxyKey]
+		if host == "" {
+			return ""
+		}
+		port := values[portKey]
+		if port == "" {
+			return host
+		}
+		return net.JoinHostPort(host, port)
+	}
+	if values["HTTPEnable"] == "1" {
+		cfg.HTTPProxy = normalizeProxyURL(hostPort("HTTPProxy", "HTTPPort"), "http")
+	}
+	if values["HTTPSEnable"] == "1" {
+		cfg.HTTPSProxy = normalizeProxyURL(hostPort("HTTPSProxy", "HTTPSPort"), "http")
+	}
+	if cfg.HTTPProxy == "" && cfg.HTTPSProxy == "" && values["SOCKSEnable"] == "1" {
+		socksURL := normalizeProxyURL(hostPort("SOCKSProxy", "SOCKSPort"), "socks5")
+		cfg.HTTPProxy = socksURL
+		cfg.HTTPSProxy = socksURL
+	}
+	return cfg
 }

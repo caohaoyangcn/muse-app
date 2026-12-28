@@ -6,131 +6,173 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
-func TestParseAcceptsUserAddresses(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		in   string
-		want string
-	}{
-		{name: "bare host and port", in: "127.0.0.1:7890", want: "http://127.0.0.1:7890"},
-		{name: "http with trailing slash", in: " http://127.0.0.1:7890/ ", want: "http://127.0.0.1:7890"},
-		{name: "https", in: "https://proxy.example.com:8443", want: "https://proxy.example.com:8443"},
-		{name: "socks5 with credentials", in: "socks5://user:pass@10.0.0.2:1080", want: "socks5://user:pass@10.0.0.2:1080"},
-		{name: "ipv6", in: "[::1]:7890", want: "http://[::1]:7890"},
-		{name: "uppercase scheme", in: "HTTP://127.0.0.1:7890", want: "http://127.0.0.1:7890"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			u, err := Parse(tc.in)
-			if err != nil {
-				t.Fatalf("Parse(%q): %v", tc.in, err)
-			}
-			if u == nil || u.String() != tc.want {
-				t.Fatalf("Parse(%q) = %v, want %s", tc.in, u, tc.want)
-			}
-		})
+func TestParseWindowsProxyBareHost(t *testing.T) {
+	cfg := parseWindowsProxy(" 127.0.0.1:7890 ", "")
+	if cfg.HTTPProxy != "http://127.0.0.1:7890" || cfg.HTTPSProxy != "http://127.0.0.1:7890" {
+		t.Fatalf("bare proxy = %+v", cfg)
 	}
 }
 
-func TestParseEmptyClears(t *testing.T) {
-	for _, in := range []string{"", "   ", "\t"} {
-		u, err := Parse(in)
-		if err != nil || u != nil {
-			t.Fatalf("Parse(%q) = (%v, %v), want (nil, nil)", in, u, err)
+func TestParseWindowsProxyPerScheme(t *testing.T) {
+	cfg := parseWindowsProxy(
+		"http=127.0.0.1:7890;https=proxy.example.com:8443;socks=127.0.0.1:1080",
+		"localhost;*.internal.example;<local>;;",
+	)
+	if cfg.HTTPProxy != "http://127.0.0.1:7890" {
+		t.Fatalf("HTTPProxy = %q", cfg.HTTPProxy)
+	}
+	if cfg.HTTPSProxy != "http://proxy.example.com:8443" {
+		t.Fatalf("HTTPSProxy = %q", cfg.HTTPSProxy)
+	}
+	if cfg.NoProxy != "localhost,*.internal.example" {
+		t.Fatalf("NoProxy = %q", cfg.NoProxy)
+	}
+}
+
+func TestParseWindowsProxySocksFallback(t *testing.T) {
+	cfg := parseWindowsProxy("socks=127.0.0.1:1080", "")
+	if cfg.HTTPProxy != "socks5://127.0.0.1:1080" || cfg.HTTPSProxy != "socks5://127.0.0.1:1080" {
+		t.Fatalf("socks proxy = %+v", cfg)
+	}
+}
+
+func TestParseWindowsProxyRejectsUnusableValues(t *testing.T) {
+	for _, value := range []string{"", "   ", "ftp=127.0.0.1:21", "http=:7890", "http=127.0.0.1:7890" + string(rune(0))} {
+		cfg := parseWindowsProxy(value, "")
+		if cfg.HTTPProxy != "" || cfg.HTTPSProxy != "" {
+			t.Fatalf("parseWindowsProxy(%q) = %+v, want empty", value, cfg)
 		}
 	}
 }
 
-func TestParseRejectsBadAddresses(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		in   string
-		want string
-	}{
-		{name: "unsupported scheme", in: "ftp://127.0.0.1:21", want: "协议"},
-		{name: "missing host", in: "http://:7890", want: "主机名"},
-		{name: "missing port", in: "http://127.0.0.1", want: "端口"},
-		{name: "port zero", in: "http://127.0.0.1:0", want: "端口"},
-		{name: "port too large", in: "http://127.0.0.1:70000", want: "端口"},
-		{name: "path", in: "http://127.0.0.1:7890/proxy", want: "路径"},
-		{name: "query", in: "http://127.0.0.1:7890?x=1", want: "路径"},
-		{name: "fragment", in: "http://127.0.0.1:7890#frag", want: "路径"},
-		{name: "newline", in: "http://127.0.0.1:7890\r\nX: y", want: "换行"},
-		{name: "too long", in: "http://127.0.0.1:7890/" + strings.Repeat("a", maxURLLength), want: "过长"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := Parse(tc.in)
-			if err == nil {
-				t.Fatalf("Parse(%q) should fail", tc.in)
-			}
-			if !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("Parse(%q) error = %q, want it to mention %q", tc.in, err, tc.want)
-			}
-		})
+func TestParseScutilProxy(t *testing.T) {
+	output := `<dictionary> {
+  ExceptionsList : <array> {
+    0 : *.local
+    1 : 169.254/16
+  }
+  FTPPassive : 1
+  HTTPEnable : 1
+  HTTPPort : 7890
+  HTTPProxy : 127.0.0.1
+  HTTPSEnable : 1
+  HTTPSPort : 7890
+  HTTPSProxy : 127.0.0.1
+  ProxyAutoConfigEnable : 0
+  SOCKSEnable : 0
+}`
+	cfg := parseScutilProxy(output)
+	if cfg.HTTPProxy != "http://127.0.0.1:7890" || cfg.HTTPSProxy != "http://127.0.0.1:7890" {
+		t.Fatalf("proxy = %+v", cfg)
+	}
+	if cfg.NoProxy != "*.local,169.254/16" {
+		t.Fatalf("NoProxy = %q", cfg.NoProxy)
 	}
 }
 
-func TestConfigSwitchesProxy(t *testing.T) {
-	t.Setenv("HTTP_PROXY", "")
-	t.Setenv("HTTPS_PROXY", "")
-	t.Setenv("NO_PROXY", "")
-	cfg := New()
-	req, err := http.NewRequest(http.MethodGet, "https://javbus.com/ABP-576", nil)
-	if err != nil {
-		t.Fatalf("new request: %v", err)
+func TestParseScutilProxyFallsBackToSocks(t *testing.T) {
+	cfg := parseScutilProxy(`<dictionary> {
+  HTTPEnable : 0
+  HTTPSEnable : 0
+  SOCKSEnable : 1
+  SOCKSPort : 1080
+  SOCKSProxy : ::1
+}`)
+	if cfg.HTTPProxy != "socks5://[::1]:1080" || cfg.HTTPSProxy != "socks5://[::1]:1080" {
+		t.Fatalf("socks proxy = %+v", cfg)
 	}
+}
 
-	if got, err := cfg.ProxyFunc(req); err != nil || got != nil {
-		t.Fatalf("unset proxy = (%v, %v), want (nil, nil)", got, err)
-	}
+func envFrom(values map[string]string) func(string) string {
+	return func(key string) string { return values[key] }
+}
 
-	u, err := Parse("127.0.0.1:7890")
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	cfg.Set(u)
-	got, err := cfg.ProxyFunc(req)
+func TestResolverSystemProxyWinsOverEnvironment(t *testing.T) {
+	now := time.Unix(0, 0)
+	resolver := newResolver(
+		func() SystemConfig {
+			return SystemConfig{HTTPProxy: "http://127.0.0.1:7890", HTTPSProxy: "http://127.0.0.1:7890"}
+		},
+		envFrom(map[string]string{"HTTPS_PROXY": "http://127.0.0.1:9999"}),
+	)
+	resolver.now = func() time.Time { return now }
+
+	req, _ := http.NewRequest(http.MethodGet, "https://javbus.com/", nil)
+	got, err := resolver.ProxyFunc(req)
 	if err != nil || got == nil || got.String() != "http://127.0.0.1:7890" {
-		t.Fatalf("configured proxy = (%v, %v), want http://127.0.0.1:7890", got, err)
+		t.Fatalf("proxy = (%v, %v), want system 127.0.0.1:7890", got, err)
 	}
-
-	// The config owns its URL: mutating the caller's value must not leak in.
-	u.Host = "evil.example:1"
-	got, _ = cfg.ProxyFunc(req)
-	if got.String() != "http://127.0.0.1:7890" {
-		t.Fatalf("config kept external mutation: %v", got)
-	}
-
-	cfg.Set(nil)
-	if got, err := cfg.ProxyFunc(req); err != nil || got != nil {
-		t.Fatalf("cleared proxy = (%v, %v), want (nil, nil)", got, err)
+	if route := resolver.Route(); route.Kind != "system" || route.Address != "http://127.0.0.1:7890" {
+		t.Fatalf("route = %+v", route)
 	}
 }
 
-func TestTransportUsesConfig(t *testing.T) {
-	cfg := New()
-	transport := cfg.Transport()
-	if transport == http.DefaultTransport {
-		t.Fatal("Transport must return a clone, not http.DefaultTransport")
+func TestResolverFallsBackToEnvironmentThenDirect(t *testing.T) {
+	values := map[string]string{}
+	resolver := newResolver(
+		func() SystemConfig { return SystemConfig{} },
+		envFrom(values),
+	)
+	req, _ := http.NewRequest(http.MethodGet, "https://javbus.com/", nil)
+	if got, err := resolver.ProxyFunc(req); err != nil || got != nil {
+		t.Fatalf("direct proxy = (%v, %v), want nil", got, err)
+	}
+	if route := resolver.Route(); route.Kind != "direct" || route.Address != "" {
+		t.Fatalf("direct route = %+v", route)
 	}
 
-	u, err := Parse("http://127.0.0.1:7890")
-	if err != nil {
-		t.Fatalf("parse: %v", err)
+	values["HTTPS_PROXY"] = "http://127.0.0.1:8888"
+	values["NO_PROXY"] = "javbus.com"
+	resolver.cached = nil
+	if got, err := resolver.ProxyFunc(req); err != nil || got != nil {
+		t.Fatalf("bypassed proxy = (%v, %v), want nil", got, err)
 	}
-	cfg.Set(u)
-	req, err := http.NewRequest(http.MethodGet, "https://fc2cmadb.com/articles/1", nil)
-	if err != nil {
-		t.Fatalf("new request: %v", err)
+	if route := resolver.Route(); route.Kind != "environment" || route.Address != "http://127.0.0.1:8888" {
+		t.Fatalf("env route = %+v", route)
 	}
-	got, err := transport.Proxy(req)
-	if err != nil || got == nil || got.Host != "127.0.0.1:7890" {
-		t.Fatalf("transport proxy = (%v, %v), want 127.0.0.1:7890", got, err)
+
+	other, _ := http.NewRequest(http.MethodGet, "https://fc2cmadb.com/", nil)
+	got, err := resolver.ProxyFunc(other)
+	if err != nil || got == nil || got.String() != "http://127.0.0.1:8888" {
+		t.Fatalf("env proxy = (%v, %v), want 127.0.0.1:8888", got, err)
 	}
 }
 
-func TestTransportRoutesThroughConfiguredProxy(t *testing.T) {
+func TestResolverRefreshesSystemProxyAfterTTL(t *testing.T) {
+	now := time.Unix(0, 0)
+	current := SystemConfig{HTTPProxy: "http://127.0.0.1:7890", HTTPSProxy: "http://127.0.0.1:7890"}
+	resolver := newResolver(func() SystemConfig { return current }, envFrom(nil))
+	resolver.now = func() time.Time { return now }
+	req, _ := http.NewRequest(http.MethodGet, "https://javbus.com/", nil)
+	if got, _ := resolver.ProxyFunc(req); got == nil || got.Host != "127.0.0.1:7890" {
+		t.Fatalf("initial proxy = %v", got)
+	}
+
+	current = SystemConfig{HTTPProxy: "http://127.0.0.1:7891", HTTPSProxy: "http://127.0.0.1:7891"}
+	now = now.Add(refreshInterval + time.Second)
+	if got, _ := resolver.ProxyFunc(req); got == nil || got.Host != "127.0.0.1:7891" {
+		t.Fatalf("refreshed proxy = %v, want 127.0.0.1:7891", got)
+	}
+}
+
+func TestRouteRedactsCredentials(t *testing.T) {
+	resolver := newResolver(
+		func() SystemConfig { return SystemConfig{}},
+		envFrom(map[string]string{"HTTPS_PROXY": "http://user:secret@127.0.0.1:7890"}),
+	)
+	route := resolver.Route()
+	if strings.Contains(route.Address, "secret") || strings.Contains(route.Address, "user") {
+		t.Fatalf("route exposed proxy credentials: %+v", route)
+	}
+	if route.Address != "http://127.0.0.1:7890" {
+		t.Fatalf("route address = %q", route.Address)
+	}
+}
+
+func TestTransportRoutesThroughSystemProxy(t *testing.T) {
 	requests := make(chan string, 1)
 	proxyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests <- r.Host
@@ -142,12 +184,14 @@ func TestTransportRoutesThroughConfiguredProxy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse test proxy: %v", err)
 	}
-	cfg := New()
-	cfg.Set(proxyURL)
+	system := SystemConfig{HTTPProxy: proxyURL.String(), HTTPSProxy: proxyURL.String()}
+	resolver := newResolver(func() SystemConfig { return system }, envFrom(nil))
+	transport := resolver.Transport()
+	if transport == http.DefaultTransport {
+		t.Fatal("Transport must return a clone, not http.DefaultTransport")
+	}
 
-	// A plain-HTTP target keeps the test free of CONNECT/TLS handling: the
-	// transport must hand the absolute request to the configured proxy.
-	client := &http.Client{Transport: cfg.Transport()}
+	client := &http.Client{Transport: transport}
 	res, err := client.Get("http://scrape.invalid/ABP-576")
 	if err != nil {
 		t.Fatalf("request through proxy: %v", err)

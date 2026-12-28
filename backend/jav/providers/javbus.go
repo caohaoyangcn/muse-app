@@ -26,7 +26,6 @@ const (
 )
 
 type RequestConfig struct {
-	Cookie  string
 	Referer string
 	HTTP    scrape.Config
 }
@@ -72,36 +71,17 @@ func NewJavBusWithConfig(baseURL string, config RequestConfig) *JavBus {
 
 func (p *JavBus) Name() string { return "javbus" }
 
-// SetCookie replaces the in-memory Cookie used by detail and cover requests.
-// It intentionally does not persist or log the value.
-func (p *JavBus) SetCookie(cookie string) {
-	p.mu.Lock()
-	p.config.Cookie = strings.TrimSpace(cookie)
-	p.mu.Unlock()
-}
-
-// CookieConfigured reports only whether a Cookie is present; it never returns the value.
-func (p *JavBus) CookieConfigured() bool {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	return strings.TrimSpace(p.config.Cookie) != ""
-}
-
-// Fetch performs a request with the same headers, cookie, proxy and timeout
+// Fetch performs a request with the same headers, proxy and timeout
 // configuration used by Lookup. The caller owns and must close the body.
 func (p *JavBus) Fetch(ctx context.Context, rawURL string) (*http.Response, error) {
 	return p.fetch(ctx, rawURL, scrape.KindImage)
 }
 
 func (p *JavBus) fetch(ctx context.Context, rawURL string, kind scrape.Kind) (*http.Response, error) {
-	p.mu.RLock()
-	cookie := strings.TrimSpace(p.config.Cookie)
-	p.mu.RUnlock()
 	res, err := p.http.Do(ctx, scrape.Request{
 		Method:  http.MethodGet,
 		URL:     rawURL,
 		Kind:    kind,
-		Cookie:  cookie,
 		Referer: p.referer(),
 	})
 	if kind == scrape.KindDocument && err == nil {
@@ -129,14 +109,14 @@ func (p *JavBus) Lookup(ctx context.Context, code string) (*jav.Metadata, error)
 		return nil, jav.NewLookupError("parse", res.StatusCode, fmt.Errorf("response too large"))
 	}
 	if isAgeVerification(res, body) {
-		return nil, jav.NewLookupError("blocked", res.StatusCode, ageVerificationError(p.CookieConfigured()))
+		return nil, jav.NewLookupError("blocked", res.StatusCode, ageVerificationError())
 	}
 
 	switch {
 	case res.StatusCode == http.StatusNotFound:
 		return nil, jav.NewLookupError("not_found", res.StatusCode, nil)
 	case res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusUnauthorized:
-		return nil, jav.NewLookupError("blocked", res.StatusCode, fmt.Errorf("JavBus rejected the request; a valid session Cookie may be required"))
+		return nil, jav.NewLookupError("blocked", res.StatusCode, fmt.Errorf("JavBus rejected the request"))
 	case res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500:
 		return nil, jav.NewLookupError("retryable", res.StatusCode, nil)
 	case res.StatusCode < 200 || res.StatusCode >= 300:
@@ -195,11 +175,8 @@ func (p *JavBus) setLastPageURL(res *http.Response) {
 	p.mu.Unlock()
 }
 
-func ageVerificationError(cookieConfigured bool) error {
-	if !cookieConfigured {
-		return fmt.Errorf("JavBus age verification required; no session Cookie configured")
-	}
-	return fmt.Errorf("JavBus age verification required; the session Cookie may be expired")
+func ageVerificationError() error {
+	return fmt.Errorf("JavBus age verification required; open JavBus in a browser to complete verification and retry")
 }
 
 func isAgeVerification(res *http.Response, body []byte) bool {

@@ -129,10 +129,12 @@ type Rating struct {
 	Count int
 }
 
-// ExtensionStatus describes the most recent paired extension heartbeat. It is
-// intentionally in-memory: presence is a live connection fact, not durable app
-// state.
+// ExtensionStatus describes the most recent extension heartbeat. Paired stays
+// true after the live 90-second presence window ends (and across restarts,
+// via settings.ExtensionPresence) so the UI can say "已配对但当前离线" rather
+// than "从未配对".
 type ExtensionStatus struct {
+	Paired     bool   `json:"paired"`
 	Connected  bool   `json:"connected"`
 	LoggedIn   bool   `json:"loggedIn"`
 	LastSeenAt int64  `json:"lastSeenAt"`

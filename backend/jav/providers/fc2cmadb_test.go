@@ -15,7 +15,7 @@ import (
 	"muse-app/backend/scrape"
 )
 
-func TestFC2CMADBLookupParsesArticleAndSendsCookie(t *testing.T) {
+func TestFC2CMADBLookupParsesArticle(t *testing.T) {
 	const fixture = `<!doctype html><html><head>
 <meta property="og:title" content="FC2-PPV-4970405 作品标题">
 <meta property="og:image" content="/storage/cover.jpg">
@@ -26,9 +26,8 @@ func TestFC2CMADBLookupParsesArticleAndSendsCookie(t *testing.T) {
 <script type="application/ld+json">{"name":"JSON 标题","duration":"95 min","tags":["剧情","剧情"]}</script>
 </main></body></html>`
 
-	var gotCookie, gotPath, gotReferer string
+	var gotPath, gotReferer string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotCookie = r.Header.Get("Cookie")
 		gotPath = r.URL.Path
 		gotReferer = r.Header.Get("Referer")
 		if r.URL.Path == "/articles/4970405" {
@@ -39,7 +38,7 @@ func TestFC2CMADBLookupParsesArticleAndSendsCookie(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	provider := newTestFC2CMADB(srv.Client(), srv.URL, FC2CMADBConfig{Cookie: "ageVerified=true; fc2cmadb-session=secret"})
+	provider := newTestFC2CMADB(srv.Client(), srv.URL, FC2CMADBConfig{})
 	metadata, err := provider.Lookup(context.Background(), "fc2-ppv-004970405")
 	if err != nil {
 		t.Fatal(err)
@@ -62,8 +61,8 @@ func TestFC2CMADBLookupParsesArticleAndSendsCookie(t *testing.T) {
 	if !containsFC2(metadata.Tags, "剧情") || !containsFC2(metadata.Actors, "Alice") {
 		t.Fatalf("lists = tags=%#v actors=%#v", metadata.Tags, metadata.Actors)
 	}
-	if gotPath != "/articles/4970405" || gotCookie != "ageVerified=true; fc2cmadb-session=secret" || gotReferer != srv.URL+"/" {
-		t.Fatalf("request path=%q cookieKeys=%q referer=%q", gotPath, cookieKeysFC2(gotCookie), gotReferer)
+	if gotPath != "/articles/4970405" || gotReferer != srv.URL+"/" {
+		t.Fatalf("request path=%q referer=%q", gotPath, gotReferer)
 	}
 }
 
@@ -127,7 +126,7 @@ func TestFC2CMADBRejectsInvalidCodeAndOversizedResponse(t *testing.T) {
 func TestFC2CMADBCoverDoesNotAcceptForeignHost(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	defer srv.Close()
-	provider := newTestFC2CMADB(srv.Client(), srv.URL, FC2CMADBConfig{Cookie: "secret"})
+	provider := newTestFC2CMADB(srv.Client(), srv.URL, FC2CMADBConfig{})
 	if _, err := provider.Fetch(context.Background(), "https://cdn.example.invalid/cover.jpg"); err == nil {
 		t.Fatal("foreign cover host should be rejected")
 	}

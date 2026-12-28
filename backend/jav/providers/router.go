@@ -68,7 +68,6 @@ func (p *RoutedProvider) LookupCoverFallback(ctx context.Context, code, failedPr
 }
 
 // FetchFor routes cover requests using the provider recorded in metadata.
-// FC2CMADB remains the only client that can attach the FC2 session cookie.
 func (p *RoutedProvider) FetchFor(ctx context.Context, providerName, rawURL string) (*http.Response, error) {
 	providerName = strings.ToLower(strings.TrimSpace(providerName))
 	if providerName == "fc2cmadb" {

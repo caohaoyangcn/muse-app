@@ -1,8 +1,8 @@
 // Package settings persists small key/value user preferences in the app
 // database (the "settings" table, added in schema v5): the LAN server port,
-// encrypted provider cookies, the scraping proxy address, the LLM
-// title-translation provider, and one-off first-run flags. The store is generic
-// so new preferences can reuse it without another migration.
+// the LLM provider configuration, extension pairing material, and one-off
+// first-run flags. The store is generic so new preferences can reuse it
+// without another migration.
 package settings
 
 import (
@@ -16,7 +16,6 @@ import (
 	"strings"
 
 	"muse-app/backend/llm"
-	"muse-app/backend/netproxy"
 	"muse-app/backend/secret"
 	"muse-app/backend/windowstate"
 )
@@ -29,11 +28,8 @@ const DefaultServerPort = 8899
 
 const (
 	keyServerPort        = "server_port"
-	keyScrapeProxy       = "scrape_proxy"
 	minPort              = 1
 	maxPort              = 65535
-	keyJavBusCookie      = "javbus_cookie_dpapi"
-	keyFC2Cookie         = "fc2cmadb_cookie_dpapi"
 	keyWindowPlacement   = "window_placement"
 	keyTourSeen          = "tour_seen"
 	keyHiddenTags        = "hidden_quick_tags"
@@ -53,11 +49,7 @@ const (
 	keyJavDBRuleFilter   = "javdb_rule_filter"
 	keyJavDBLLMReview    = "javdb_llm_review"
 	keyExtensionPair     = "extension_pairing_token"
-	// Cookie headers are normally much smaller than this. The limit prevents
-	// accidentally persisting an unbounded paste while allowing complete
-	// browser Cookie headers with auxiliary session values.
-	maxJavBusCookieLength = 16 * 1024
-	maxFC2CookieLength    = maxJavBusCookieLength
+	keyExtensionPresence = "extension_presence"
 	// An API key is a short bearer token; the limit only exists to stop a
 	// broken paste from reaching the encrypted settings blob.
 	maxLLMAPIKeyLength = 16 * 1024
@@ -66,6 +58,15 @@ const (
 	maxHiddenTags      = 5000
 	maxHiddenTagLength = 256
 )
+
+// ExtensionPresence records that the browser extension paired successfully
+// with the current token. It answers "已配对但当前离线" after an app restart;
+// the live 90-second presence window stays in the JavDB service.
+type ExtensionPresence struct {
+	PairedAt   int64  `json:"pairedAt"`
+	LastSeenAt int64  `json:"lastSeenAt"`
+	Version    string `json:"version"`
+}
 
 // ErrSecretStorageUnsupported indicates that this build cannot persist
 // secrets securely. There is intentionally no plaintext fallback.
@@ -199,7 +200,9 @@ func (s *Store) ExtensionPairingToken() (string, error) {
 	return s.RotateExtensionPairingToken()
 }
 
-// RotateExtensionPairingToken invalidates the previous extension pairing.
+// RotateExtensionPairingToken invalidates the previous extension pairing and
+// forgets the recorded pairing status, so the settings page returns to
+// "尚未配对" until the extension connects with the new token.
 func (s *Store) RotateExtensionPairingToken() (string, error) {
 	var key [32]byte
 	if _, err := rand.Read(key[:]); err != nil {
@@ -209,7 +212,36 @@ func (s *Store) RotateExtensionPairingToken() (string, error) {
 	if err := s.set(keyExtensionPair, token); err != nil {
 		return "", err
 	}
+	if _, err := s.db.Exec(`DELETE FROM settings WHERE key = ?`, keyExtensionPresence); err != nil {
+		return "", fmt.Errorf("clear extension presence: %w", err)
+	}
 	return token, nil
+}
+
+// ExtensionPresence returns the last recorded pairing/heartbeat state. A
+// corrupt value reads as unpaired rather than breaking the settings page.
+func (s *Store) ExtensionPresence() (ExtensionPresence, error) {
+	raw, err := s.get(keyExtensionPresence)
+	if err != nil {
+		return ExtensionPresence{}, err
+	}
+	var presence ExtensionPresence
+	if strings.TrimSpace(raw) == "" {
+		return presence, nil
+	}
+	if err := json.Unmarshal([]byte(raw), &presence); err != nil {
+		return ExtensionPresence{}, nil
+	}
+	return presence, nil
+}
+
+// SaveExtensionPresence persists when the paired extension was last seen.
+func (s *Store) SaveExtensionPresence(presence ExtensionPresence) error {
+	encoded, err := json.Marshal(presence)
+	if err != nil {
+		return fmt.Errorf("encode extension presence: %w", err)
+	}
+	return s.set(keyExtensionPresence, string(encoded))
 }
 
 // New creates a Store backed by the app database.
@@ -278,34 +310,6 @@ func (s *Store) SetServerPort(port int) error {
 // 0 is excluded because it means "let the OS pick a free port").
 func ValidPort(port int) bool {
 	return port >= minPort && port <= maxPort
-}
-
-// ScrapeProxy returns the configured scraping proxy address in canonical form,
-// or an empty string when scraping should dial directly (still honoring the
-// HTTP_PROXY/HTTPS_PROXY environment variables).
-func (s *Store) ScrapeProxy() (string, error) {
-	raw, err := s.get(keyScrapeProxy)
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(raw), nil
-}
-
-// SetScrapeProxy validates and persists the scraping proxy address. An empty
-// value removes the setting; the backend then falls back to the environment.
-// Invalid addresses are rejected so a typo never silently disables scraping.
-func (s *Store) SetScrapeProxy(raw string) error {
-	u, err := netproxy.Parse(raw)
-	if err != nil {
-		return err
-	}
-	if u == nil {
-		if _, err := s.db.Exec(`DELETE FROM settings WHERE key = ?`, keyScrapeProxy); err != nil {
-			return fmt.Errorf("clear scraping proxy: %w", err)
-		}
-		return nil
-	}
-	return s.set(keyScrapeProxy, u.String())
 }
 
 // LLMConfig returns the unified LLM provider configuration. DeepSeek is the
@@ -659,142 +663,4 @@ func normalizeHiddenTags(tags []string) []string {
 		out = append(out, tag)
 	}
 	return out
-}
-
-// GetJavBusCookie returns the decrypted JavBus Cookie, or an empty string when
-// no Cookie has been configured. The database contains only a platform secret
-// reference (a DPAPI blob on Windows, a Keychain item reference on macOS).
-func (s *Store) GetJavBusCookie() (string, error) {
-	return s.getSecretCookie(keyJavBusCookie, "JavBus")
-}
-
-// SetJavBusCookie validates and securely persists a JavBus Cookie. Leading
-// and trailing whitespace is removed; CR/LF and oversized values are rejected
-// to prevent malformed or header-injection input.
-func (s *Store) SetJavBusCookie(cookie string) error {
-	return s.setSecretCookie(keyJavBusCookie, "JavBus", cookie, maxJavBusCookieLength)
-}
-
-// HasJavBusCookie reports whether encrypted JavBus Cookie data is stored.
-func (s *Store) HasJavBusCookie() (bool, error) {
-	return s.hasSecretCookie(keyJavBusCookie)
-}
-
-// ClearJavBusCookie removes the persisted Cookie.
-func (s *Store) ClearJavBusCookie() error {
-	return s.clearSecretCookie(keyJavBusCookie, "JavBus")
-}
-
-// GetFC2Cookie returns the decrypted FC2CMADB Cookie without exposing it to
-// callers that only need configuration status.
-func (s *Store) GetFC2Cookie() (string, error) {
-	return s.getSecretCookie(keyFC2Cookie, "FC2CMADB")
-}
-
-// SetFC2Cookie validates and securely persists an FC2CMADB Cookie.
-func (s *Store) SetFC2Cookie(cookie string) error {
-	return s.setSecretCookie(keyFC2Cookie, "FC2CMADB", cookie, maxFC2CookieLength)
-}
-
-// HasFC2Cookie reports whether encrypted FC2CMADB Cookie data is stored.
-func (s *Store) HasFC2Cookie() (bool, error) {
-	return s.hasSecretCookie(keyFC2Cookie)
-}
-
-// ClearFC2Cookie removes the persisted FC2CMADB Cookie.
-func (s *Store) ClearFC2Cookie() error {
-	return s.clearSecretCookie(keyFC2Cookie, "FC2CMADB")
-}
-
-func (s *Store) getSecretCookie(key, name string) (string, error) {
-	if err := secret.Available(); err != nil {
-		return "", err
-	}
-	raw, err := s.get(key)
-	if err != nil {
-		return "", err
-	}
-	if raw == "" {
-		return "", nil
-	}
-	cookie, err := secret.Unprotect(raw)
-	if err != nil {
-		return "", fmt.Errorf("read %s Cookie: %w", name, err)
-	}
-	return cookie, nil
-}
-
-func (s *Store) setSecretCookie(key, name, cookie string, maxLength int) error {
-	cookie, err := normalizeCookie(cookie, name, maxLength)
-	if err != nil {
-		return err
-	}
-	if err := secret.Available(); err != nil {
-		return err
-	}
-	previous, err := s.get(key)
-	if err != nil {
-		return err
-	}
-	protected, err := secret.Protect(cookie)
-	if err != nil {
-		return fmt.Errorf("protect %s Cookie: %w", name, err)
-	}
-	if err := s.set(key, protected); err != nil {
-		return err
-	}
-	// The new value is authoritative. A failed cleanup of the previous
-	// Keychain item is an orphan, not a reason to report the save as failed.
-	if previous != "" {
-		_ = secret.Delete(previous)
-	}
-	return nil
-}
-
-func (s *Store) hasSecretCookie(key string) (bool, error) {
-	if err := secret.Available(); err != nil {
-		return false, err
-	}
-	raw, err := s.get(key)
-	if err != nil {
-		return false, err
-	}
-	return raw != "", nil
-}
-
-func (s *Store) clearSecretCookie(key, name string) error {
-	if err := secret.Available(); err != nil {
-		return err
-	}
-	previous, err := s.get(key)
-	if err != nil {
-		return err
-	}
-	if _, err := s.db.Exec(`DELETE FROM settings WHERE key = ?`, key); err != nil {
-		return fmt.Errorf("clear %s Cookie: %w", name, err)
-	}
-	if previous != "" {
-		_ = secret.Delete(previous)
-	}
-	return nil
-}
-
-func normalizeCookie(cookie, name string, maxLength int) (string, error) {
-	cookie = strings.TrimSpace(cookie)
-	if len(cookie) >= len("Cookie:") && strings.EqualFold(cookie[:len("Cookie:")], "Cookie:") {
-		cookie = strings.TrimSpace(cookie[len("Cookie:"):])
-	}
-	if cookie == "" {
-		return "", fmt.Errorf("%s Cookie cannot be empty", name)
-	}
-	if strings.ContainsAny(cookie, "\r\n") {
-		return "", fmt.Errorf("%s Cookie must not contain CR or LF", name)
-	}
-	if strings.IndexByte(cookie, 0) >= 0 {
-		return "", fmt.Errorf("%s Cookie contains an invalid NUL character", name)
-	}
-	if len(cookie) > maxLength {
-		return "", fmt.Errorf("%s Cookie is too long (maximum %d bytes)", name, maxLength)
-	}
-	return cookie, nil
 }

@@ -14,7 +14,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"golang.org/x/net/html"
@@ -36,20 +35,16 @@ var fc2DatePattern = regexp.MustCompile(`\b(20[0-9]{2})[-年/]([0-9]{1,2})[-月/
 var fc2DurationPattern = regexp.MustCompile(`(?i)(?:^|[^0-9])([0-9]{1,4})\s*(?:分|分钟|min|minutes?)(?:$|[^a-z])`)
 var fc2SecondsPattern = regexp.MustCompile(`(?i)(?:^|[^0-9])([0-9]{1,8})\s*(?:秒|秒钟|sec|secs|second|seconds)(?:$|[^a-z])`)
 
-// FC2CMADBConfig controls the FC2CMADB session cookie and shared HTTP client.
+// FC2CMADBConfig controls the shared HTTP client for FC2CMADB.
 type FC2CMADBConfig struct {
-	Cookie string
-	HTTP   scrape.Config
+	HTTP scrape.Config
 }
 
-// FC2CMADB accesses article detail pages using an instance-local session.
-// Cookie values are intentionally kept only in memory by this provider.
+// FC2CMADB accesses article detail pages using an instance-local client.
 type FC2CMADB struct {
 	http    *scrape.Client
 	baseURL *url.URL
-	config  FC2CMADBConfig
 	log     *slog.Logger
-	mu      sync.RWMutex
 }
 
 func NewFC2CMADB(baseURL string, config FC2CMADBConfig) *FC2CMADB {
@@ -75,50 +70,15 @@ func newFC2CMADB(baseURL string, config FC2CMADBConfig, log *slog.Logger) *FC2CM
 	if config.HTTP.Timeout <= 0 {
 		config.HTTP.Timeout = fc2CMADBTimeout
 	}
-	config.Cookie = normalizeProviderCookie(config.Cookie)
-	return &FC2CMADB{http: scrape.New(config.HTTP), baseURL: parsed, config: config, log: log}
+	return &FC2CMADB{http: scrape.New(config.HTTP), baseURL: parsed, log: log}
 }
 
 func (p *FC2CMADB) Name() string { return "fc2cmadb" }
-
-func (p *FC2CMADB) SetCookie(cookie string) {
-	p.mu.Lock()
-	p.config.Cookie = normalizeProviderCookie(cookie)
-	p.mu.Unlock()
-}
-
-func normalizeProviderCookie(cookie string) string {
-	cookie = strings.TrimSpace(cookie)
-	if len(cookie) >= len("Cookie:") && strings.EqualFold(cookie[:len("Cookie:")], "Cookie:") {
-		cookie = strings.TrimSpace(cookie[len("Cookie:"):])
-	}
-	return cookie
-}
 
 func (p *FC2CMADB) debug(message string, args ...any) {
 	if p != nil && p.log != nil {
 		p.log.Info(message, args...)
 	}
-}
-
-func cookieHasKey(cookie, key string) bool {
-	for _, part := range strings.Split(cookie, ";") {
-		name := strings.TrimSpace(strings.SplitN(part, "=", 2)[0])
-		if strings.EqualFold(name, key) {
-			return true
-		}
-	}
-	return false
-}
-
-func cookieHasSessionKey(cookie string) bool {
-	for _, part := range strings.Split(cookie, ";") {
-		name := strings.ToLower(strings.TrimSpace(strings.SplitN(part, "=", 2)[0]))
-		if strings.Contains(name, "session") || strings.Contains(name, "auth") {
-			return true
-		}
-	}
-	return false
 }
 
 func lookupErrorKind(err error) string {
@@ -127,12 +87,6 @@ func lookupErrorKind(err error) string {
 		return lookupErr.Kind
 	}
 	return "unknown"
-}
-
-func (p *FC2CMADB) CookieConfigured() bool {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	return strings.TrimSpace(p.config.Cookie) != ""
 }
 
 func (p *FC2CMADB) Lookup(ctx context.Context, code string) (*jav.Metadata, error) {
@@ -524,39 +478,23 @@ func (p *FC2CMADB) doRequest(ctx context.Context, target *url.URL, document bool
 		kind = scrape.KindDocument
 	}
 
-	p.mu.RLock()
-	cookie := strings.TrimSpace(p.config.Cookie)
-	p.mu.RUnlock()
-	hasAgeVerified, hasSession := cookieHasKey(cookie, "ageVerified"), cookieHasSessionKey(cookie)
-	cookieSent := cookie != "" && p.sameSite(target)
-	cookieForRequest := ""
-	if cookieSent {
-		cookieForRequest = cookie
-	}
-	p.debug("fc2 request", "host", target.Hostname(), "path", target.EscapedPath(), "document", document, "cookieConfigured", cookie != "", "cookieSent", cookieSent, "hasAgeVerified", hasAgeVerified, "hasSession", hasSession)
+	p.debug("fc2 request", "host", target.Hostname(), "path", target.EscapedPath(), "document", document)
 
 	response, err := p.http.Do(ctx, scrape.Request{
 		Method:  http.MethodGet,
 		URL:     target.String(),
 		Kind:    kind,
-		Cookie:  cookieForRequest,
 		Referer: referer,
 		Headers: extraHeaders,
 		CheckRedirect: func(next *http.Request, prior []*http.Request) error {
-			sameSite := p.sameSite(next.URL)
-			cookieStripped := !sameSite && next.Header.Get("Cookie") != ""
 			allowed := p.allowedCoverURL(next.URL)
 			if document || inertia != nil {
 				allowed = p.allowedURL(next.URL)
 			}
 			if !allowed {
-				p.debug("fc2 redirect rejected", "host", next.URL.Hostname(), "path", next.URL.EscapedPath(), "sameSite", sameSite)
+				p.debug("fc2 redirect rejected", "host", next.URL.Hostname(), "path", next.URL.EscapedPath())
 				return http.ErrUseLastResponse
 			}
-			if !sameSite {
-				next.Header.Del("Cookie")
-			}
-			p.debug("fc2 redirect", "host", next.URL.Hostname(), "path", next.URL.EscapedPath(), "sameSite", sameSite, "cookieStripped", cookieStripped)
 			return nil
 		},
 	})

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"muse-app/backend/database"
 	"muse-app/backend/settings"
@@ -200,5 +201,38 @@ func TestRepeatedLoginRequiredResultDoesNotWakeTask(t *testing.T) {
 	jobs, err := svc.PendingJobs(10)
 	if err != nil || len(jobs) != 1 || jobs[0].Status != JobLoginRequired {
 		t.Fatalf("pending jobs = %#v, err = %v; want login_required job retained", jobs, err)
+	}
+}
+
+func TestExtensionStatusTracksPairingAcrossRestartAndRotation(t *testing.T) {
+	svc, _, _ := newJavDBServiceTest(t)
+	base := time.Now()
+	svc.now = func() time.Time { return base }
+
+	if status := svc.ExtensionStatus(); status.Paired || status.Connected {
+		t.Fatalf("fresh status = %+v, want unpaired", status)
+	}
+	svc.Heartbeat(true, "1.4.0")
+	status := svc.ExtensionStatus()
+	if !status.Paired || !status.Connected || !status.LoggedIn || status.Version != "1.4.0" {
+		t.Fatalf("live status = %+v", status)
+	}
+
+	restarted := NewService(svc.repo, svc.store, nil, svc.log)
+	restarted.now = func() time.Time { return base.Add(extensionPresenceWindow + time.Second) }
+	status = restarted.ExtensionStatus()
+	if !status.Paired || status.Connected || status.LoggedIn {
+		t.Fatalf("restarted offline status = %+v, want paired but offline", status)
+	}
+	if status.LastSeenAt != base.UnixMilli() || status.Version != "1.4.0" {
+		t.Fatalf("persisted presence = %+v", status)
+	}
+
+	if _, err := restarted.RotatePairingToken(); err != nil {
+		t.Fatal(err)
+	}
+	status = restarted.ExtensionStatus()
+	if status.Paired || status.Connected || status.LastSeenAt != 0 || status.Version != "" {
+		t.Fatalf("status after rotation = %+v, want unpaired", status)
 	}
 }

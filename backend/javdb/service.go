@@ -101,12 +101,20 @@ func (s *Service) PairingToken() (string, error) {
 	return s.store.ExtensionPairingToken()
 }
 
-// RotatePairingToken invalidates all previously paired extension builds.
+// RotatePairingToken invalidates all previously paired extension builds and
+// forgets the recorded pairing status.
 func (s *Service) RotatePairingToken() (string, error) {
 	if s.store == nil {
 		return "", errors.New("设置存储未初始化")
 	}
-	return s.store.RotateExtensionPairingToken()
+	token, err := s.store.RotateExtensionPairingToken()
+	if err != nil {
+		return "", err
+	}
+	s.presenceMu.Lock()
+	s.presence = ExtensionStatus{}
+	s.presenceMu.Unlock()
+	return token, nil
 }
 
 // VerifyPairingToken checks a bearer token in constant time.
@@ -295,25 +303,64 @@ func (s *Service) Submit(submission Submission) error {
 }
 
 // Heartbeat updates live extension presence. It is called by the service
-// worker even when no work is due.
+// worker even when no work is due. The timestamp and version are also persisted
+// so a restart can still distinguish "paired but offline" from "never paired".
 func (s *Service) Heartbeat(loggedIn bool, version string) {
+	now := s.now().UnixMilli()
+	version = strings.TrimSpace(version)
+	var pairedAt int64
+	if s.store != nil {
+		if stored, err := s.store.ExtensionPresence(); err == nil {
+			pairedAt = stored.PairedAt
+		}
+	}
+	if pairedAt == 0 {
+		pairedAt = now
+	}
 	s.presenceMu.Lock()
 	s.presence = ExtensionStatus{
+		Paired:     true,
 		LoggedIn:   loggedIn,
-		LastSeenAt: s.now().UnixMilli(),
-		Version:    strings.TrimSpace(version),
+		LastSeenAt: now,
+		Version:    version,
 	}
 	s.presenceMu.Unlock()
+	if s.store != nil {
+		if err := s.store.SaveExtensionPresence(settings.ExtensionPresence{
+			PairedAt:   pairedAt,
+			LastSeenAt: now,
+			Version:    version,
+		}); err != nil {
+			s.log.Warn("save extension presence failed", "err", err)
+		}
+	}
 }
 
-// ExtensionStatus reports whether the paired extension was seen recently.
+// ExtensionStatus reports whether the extension was ever paired and whether
+// it was seen within the live presence window.
 func (s *Service) ExtensionStatus() ExtensionStatus {
 	s.presenceMu.RLock()
 	value := s.presence
 	s.presenceMu.RUnlock()
+	if s.store != nil {
+		stored, err := s.store.ExtensionPresence()
+		if err != nil {
+			s.log.Warn("read extension presence failed", "err", err)
+		} else if stored.PairedAt > 0 {
+			value.Paired = true
+			if stored.LastSeenAt > value.LastSeenAt {
+				value.LastSeenAt = stored.LastSeenAt
+				value.Version = stored.Version
+			}
+		}
+	}
 	value.Connected = value.LastSeenAt > 0 && s.now().Sub(time.UnixMilli(value.LastSeenAt)) <= extensionPresenceWindow
 	if !value.Connected {
 		value.LoggedIn = false
+	}
+	if !value.Paired {
+		value.LastSeenAt = 0
+		value.Version = ""
 	}
 	return value
 }

@@ -22,11 +22,6 @@ import (
 )
 
 func TestJavBusLiveScrape(t *testing.T) {
-	cookie := strings.TrimSpace(os.Getenv("MUSE_JAVBUS_COOKIE"))
-	if cookie == "" {
-		t.Skip("MUSE_JAVBUS_COOKIE is not set; opt in to the live JavBus test")
-	}
-
 	code := strings.TrimSpace(os.Getenv("MUSE_JAVBUS_CODE"))
 	if code == "" {
 		code = "SMD-133"
@@ -40,7 +35,6 @@ func TestJavBusLiveScrape(t *testing.T) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = http.ProxyFromEnvironment
 	provider := providers.NewJavBusWithConfig(baseURL, providers.JavBusConfig{
-		Cookie: cookie,
 		HTTP: scrape.Config{
 			Transport: transport,
 			Timeout:   30 * time.Second,

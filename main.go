@@ -31,6 +31,7 @@ import (
 	"muse-app/backend/platform"
 	"muse-app/backend/playlist"
 	"muse-app/backend/scrape"
+	"muse-app/backend/scrapecheck"
 	"muse-app/backend/server"
 	"muse-app/backend/settings"
 	"muse-app/backend/subtitle"
@@ -46,6 +47,7 @@ var assets embed.FS
 const (
 	defaultJavBusBaseURL  = "https://javbus.com"
 	defaultFC2BaseURL     = "https://fc2cmadb.com"
+	defaultAvmooBaseURL   = "https://avmoo.shop"
 	fc2DiagnosticsVersion = 1
 
 	// Initial desktop window geometry. These are the fallback for a first
@@ -62,25 +64,22 @@ const (
 	shutdownDeadline = 8 * time.Second
 )
 
-// newJavBusProvider keeps runtime-only JavBus configuration at the application
-// boundary. Cookie values are read from the environment, passed in memory to
-// the provider, and never persisted or logged. The transport reads the proxy
-// config on every request, so a settings change applies without a restart.
-func newJavBusProvider(log *slog.Logger, storedCookie string, proxy *netproxy.Config) *providers.JavBus {
-	cookie := strings.TrimSpace(os.Getenv("MUSE_JAVBUS_COOKIE"))
-	if cookie == "" {
-		cookie = strings.TrimSpace(storedCookie)
-	}
+func configuredJavBusBaseURL() string {
 	baseURL := strings.TrimSpace(os.Getenv("MUSE_JAVBUS_BASE_URL"))
 	if baseURL == "" {
-		baseURL = defaultJavBusBaseURL
+		return defaultJavBusBaseURL
 	}
+	return baseURL
+}
 
-	transport := proxy.Transport()
+// newJavBusProvider keeps runtime-only JavBus configuration at the application
+// boundary. Requests follow the user's system proxy through the shared
+// resolver; no Cookie is configured or stored.
+func newJavBusProvider(log *slog.Logger, proxy *netproxy.Resolver) *providers.JavBus {
+	baseURL := configuredJavBusBaseURL()
 	provider := providers.NewJavBusWithConfig(baseURL, providers.JavBusConfig{
-		Cookie: cookie,
 		HTTP: scrape.Config{
-			Transport: transport,
+			Transport: proxy.Transport(),
 			Timeout:   20 * time.Second,
 		},
 	})
@@ -90,30 +89,20 @@ func newJavBusProvider(log *slog.Logger, storedCookie string, proxy *netproxy.Co
 		if parsed, err := url.Parse(baseURL); err == nil && parsed.Host != "" {
 			host = parsed.Host
 		}
-		log.Info("jav provider configured",
-			"provider", provider.Name(),
-			"host", host,
-			"cookieConfigured", cookie != "",
-		)
+		log.Info("jav provider configured", "provider", provider.Name(), "host", host)
 	}
 	return provider
 }
 
-func newFC2CMADBProvider(log *slog.Logger, storedCookie string, proxy *netproxy.Config) *providers.FC2CMADB {
-	cookie := strings.TrimSpace(os.Getenv("MUSE_FC2_COOKIE"))
-	if cookie == "" {
-		cookie = strings.TrimSpace(storedCookie)
-	}
-	transport := proxy.Transport()
+func newFC2CMADBProvider(log *slog.Logger, proxy *netproxy.Resolver) *providers.FC2CMADB {
 	provider := providers.NewFC2CMADBWithLogger(defaultFC2BaseURL, providers.FC2CMADBConfig{
-		Cookie: cookie,
 		HTTP: scrape.Config{
-			Transport: transport,
+			Transport: proxy.Transport(),
 			Timeout:   20 * time.Second,
 		},
 	}, log)
 	if log != nil {
-		log.Info("jav provider configured", "provider", provider.Name(), "host", "fc2cmadb.com", "cookieConfigured", cookie != "")
+		log.Info("jav provider configured", "provider", provider.Name(), "host", "fc2cmadb.com")
 	}
 	return provider
 }
@@ -265,36 +254,28 @@ func main() {
 	// The window placement is needed by both OnStartup and shutdown; build it
 	// here so shutdown can include its poller as a named step.
 	placement := newWindowPlacement(settingsStore, log)
-	// Resolve the scraping proxy once at startup; SetScrapeProxy updates it in
-	// place for the rest of the process, so providers never need rebuilding.
-	proxyCfg := netproxy.New()
-	if storedProxy, proxyErr := settingsStore.ScrapeProxy(); proxyErr != nil {
-		log.Warn("read scrape proxy failed", "err", proxyErr)
-	} else if parsedProxy, parseErr := netproxy.Parse(storedProxy); parseErr != nil {
-		log.Warn("stored scrape proxy ignored", "err", parseErr)
-	} else if parsedProxy != nil {
-		proxyCfg.Set(parsedProxy)
-	}
-	app.setScrapeProxyConfig(proxyCfg)
-	storedJavCookie, cookieErr := settingsStore.GetJavBusCookie()
-	if cookieErr != nil {
-		log.Warn("read javbus cookie failed", "provider", "javbus", "err", cookieErr)
-	}
-	storedFC2Cookie, fc2CookieErr := settingsStore.GetFC2Cookie()
-	if fc2CookieErr != nil {
-		log.Warn("read fc2 cookie failed", "provider", "fc2cmadb", "err", fc2CookieErr)
-	}
+	// Outbound requests follow the operating system's proxy settings; the
+	// resolver re-reads them every few seconds, so a proxy toggle needs no app
+	// restart and there is no Muse-specific proxy setting.
+	proxyResolver := netproxy.New()
 	javRepo := jav.NewSQLiteRepository(db)
-	javBusProvider := newJavBusProvider(log, storedJavCookie, proxyCfg)
+	javBusProvider := newJavBusProvider(log, proxyResolver)
 	avmooProvider := providers.NewAvmooWithConfig("", providers.AvmooConfig{HTTP: scrape.Config{
-		Transport: proxyCfg.Transport(),
+		Transport: proxyResolver.Transport(),
 	}})
 	ordinaryProvider := providers.NewFallbackProviderWithLogger(javBusProvider, avmooProvider, log)
-	fc2Provider := newFC2CMADBProvider(log, storedFC2Cookie, proxyCfg)
+	fc2Provider := newFC2CMADBProvider(log, proxyResolver)
 	javProvider := providers.NewRoutedProviderWithLogger(fc2Provider, ordinaryProvider, log)
-	app.setJavBusCookieProvider(javBusProvider)
-	app.setFC2CookieProvider(fc2Provider)
 	log.Info("jav provider routing configured", "ordinary", ordinaryProvider.Name(), "fc2", fc2Provider.Name())
+	lib.SetScrapeChecker(scrapecheck.NewChecker(
+		proxyResolver.Transport(),
+		[]scrapecheck.Site{
+			{ID: "javbus", Name: "JavBus", BaseURL: configuredJavBusBaseURL()},
+			{ID: "avmoo", Name: "Avmoo", BaseURL: defaultAvmooBaseURL},
+			{ID: "fc2cmadb", Name: "FC2CMADB", BaseURL: defaultFC2BaseURL},
+		},
+		proxyResolver.Route,
+	))
 	javSvc := jav.NewService(javRepo, repo, javProvider, javCoverDir, app.Emit, log, 2)
 	javSvc.SetActorAvatarDir(actorAvatarDir)
 	// The backfill resolves names the movie lookups could not describe. Avmoo is
@@ -304,10 +285,10 @@ func main() {
 	// 中文译名: one OpenAI-compatible client translates a scraped title after the
 	// task has already succeeded. It re-reads the settings on every call, so
 	// editing the provider takes effect without a restart, and it shares the
-	// scraping proxy route so an LLM behind the same proxy works too.
+	// system proxy route so an LLM behind the same proxy works too.
 	// Several translation workers share this transport; the default idle pool
 	// of two connections per host would make each burst reopen connections.
-	llmTransport := proxyCfg.Transport()
+	llmTransport := proxyResolver.Transport()
 	llmTransport.MaxIdleConnsPerHost = 8
 	llmClient := llm.NewClient(settingsStore.LLMConfig, &http.Client{Transport: llmTransport})
 	javSvc.SetTitleTranslator(llmClient)

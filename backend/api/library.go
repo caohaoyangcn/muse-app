@@ -10,6 +10,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -24,6 +25,7 @@ import (
 	"muse-app/backend/jav"
 	"muse-app/backend/javdb"
 	"muse-app/backend/playlist"
+	"muse-app/backend/scrapecheck"
 	"muse-app/backend/similar"
 	"muse-app/backend/subtitle"
 	"muse-app/backend/tasks"
@@ -73,6 +75,8 @@ type Library struct {
 	subtitleConfigLoad func() (subtitle.Config, error)
 	subtitleConfigSave func(subtitle.Config) error
 	log                *slog.Logger
+	// scrapeChecker probes the scrape sites for 设置 → 刮削与连通.
+	scrapeChecker *scrapecheck.Checker
 	// trashRetention reads the configured retention in days. nil falls back to
 	// DefaultTrashRetentionDays.
 	trashRetention func() int
@@ -109,6 +113,9 @@ func (l *Library) SetJavDBService(svc *javdb.Service) { l.javdb = svc }
 
 // SetCloudService wires optional WebDAV sources into the façade.
 func (l *Library) SetCloudService(svc *cloud.Service) { l.cloud = svc }
+
+// SetScrapeChecker wires the site connectivity probe shared by both transports.
+func (l *Library) SetScrapeChecker(checker *scrapecheck.Checker) { l.scrapeChecker = checker }
 
 // SetPlaylistService wires custom playlist persistence into the façade.
 func (l *Library) SetPlaylistService(svc *playlist.Service) { l.playlists = svc }
@@ -1206,6 +1213,16 @@ func (l *Library) ActorFillStatus() (jav.ActorFillStatus, error) {
 		return jav.ActorFillStatus{}, fmt.Errorf("jav service not configured")
 	}
 	return l.actorFillStatus(), nil
+}
+
+// CheckScrapeConnectivity probes every scrape site through the active system
+// proxy route. It lives on the façade so the desktop settings page and any
+// future LAN client get the same results.
+func (l *Library) CheckScrapeConnectivity(ctx context.Context) (scrapecheck.Report, error) {
+	if l.scrapeChecker == nil {
+		return scrapecheck.Report{}, fmt.Errorf("连通性测试未初始化")
+	}
+	return l.scrapeChecker.Check(ctx), nil
 }
 
 func (l *Library) ScrapeVideoJav(videoID int64, force bool) error {

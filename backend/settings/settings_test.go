@@ -2,7 +2,6 @@ package settings
 
 import (
 	"database/sql"
-	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -238,220 +237,26 @@ func TestWindowPlacementIgnoresBadValues(t *testing.T) {
 	}
 }
 
-func TestScrapeProxyRoundTrip(t *testing.T) {
+func TestExtensionPresenceRoundTripAndRotationClearsIt(t *testing.T) {
 	s := newStore(t)
-	got, err := s.ScrapeProxy()
-	if err != nil {
-		t.Fatalf("read empty proxy: %v", err)
+	presence, err := s.ExtensionPresence()
+	if err != nil || presence.PairedAt != 0 || presence.LastSeenAt != 0 {
+		t.Fatalf("fresh presence = %+v, err=%v", presence, err)
 	}
-	if got != "" {
-		t.Fatalf("unset proxy = %q, want empty", got)
+	want := ExtensionPresence{PairedAt: 1000, LastSeenAt: 2000, Version: "1.4.0"}
+	if err := s.SaveExtensionPresence(want); err != nil {
+		t.Fatalf("save presence: %v", err)
 	}
-	if err := s.SetScrapeProxy(" 127.0.0.1:7890 "); err != nil {
-		t.Fatalf("set proxy: %v", err)
-	}
-	got, err = s.ScrapeProxy()
-	if err != nil {
-		t.Fatalf("read proxy: %v", err)
-	}
-	if got != "http://127.0.0.1:7890" {
-		t.Fatalf("proxy = %q, want canonical http://127.0.0.1:7890", got)
-	}
-	if err := s.SetScrapeProxy(""); err != nil {
-		t.Fatalf("clear proxy: %v", err)
-	}
-	if got, err = s.ScrapeProxy(); err != nil || got != "" {
-		t.Fatalf("proxy after clear = %q err=%v, want empty", got, err)
-	}
-}
-
-func TestScrapeProxyValidation(t *testing.T) {
-	s := newStore(t)
-	if err := s.SetScrapeProxy("http://127.0.0.1:7890"); err != nil {
-		t.Fatalf("set proxy: %v", err)
-	}
-	for _, tc := range []struct {
-		name string
-		in   string
-	}{
-		{name: "unsupported scheme", in: "ftp://127.0.0.1:21"},
-		{name: "missing port", in: "http://127.0.0.1"},
-		{name: "port out of range", in: "http://127.0.0.1:70000"},
-		{name: "path", in: "http://127.0.0.1:7890/proxy"},
-		{name: "newline", in: "http://127.0.0.1:7890\r\nX: y"},
-		{name: "too long", in: "http://127.0.0.1:7890/" + strings.Repeat("a", 2048)},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if err := s.SetScrapeProxy(tc.in); err == nil {
-				t.Fatalf("SetScrapeProxy(%q) should reject input", tc.in)
-			}
-		})
-	}
-	// A rejected write must leave the previous value untouched.
-	if got, err := s.ScrapeProxy(); err != nil || got != "http://127.0.0.1:7890" {
-		t.Fatalf("proxy after rejected writes = %q err=%v", got, err)
-	}
-}
-
-func TestSetJavBusCookieValidation(t *testing.T) {
-	s := newStore(t)
-	for _, tc := range []struct {
-		name  string
-		input string
-	}{
-		{name: "empty", input: ""},
-		{name: "whitespace", input: " \t\r\n "},
-		{name: "carriage return", input: "PHPSESSID=abc\rdef"},
-		{name: "line feed", input: "PHPSESSID=abc\ndef"},
-		{name: "nul", input: "PHPSESSID=abc\x00def"},
-		{name: "too long", input: strings.Repeat("a", maxJavBusCookieLength+1)},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if err := s.SetJavBusCookie(tc.input); err == nil {
-				t.Fatalf("SetJavBusCookie(%q) should reject input", tc.input)
-			}
-		})
-	}
-}
-
-func TestFC2CookieValidation(t *testing.T) {
-	s := newStore(t)
-	for _, input := range []string{"", "bad\nvalue", "bad\rvalue", "bad\x00value", strings.Repeat("a", maxFC2CookieLength+1)} {
-		if err := s.SetFC2Cookie(input); err == nil {
-			t.Fatalf("SetFC2Cookie(%q) should reject input", input)
-		}
-	}
-}
-
-func TestFC2CookieStorage(t *testing.T) {
-	if err := secret.Available(); err != nil {
-		t.Skipf("secure storage is unavailable: %v", err)
-	}
-	s := newStore(t)
-	t.Cleanup(func() { _ = s.ClearFC2Cookie() })
-	cookie := " ageVerified=true; fc2cmadb-session=session-value "
-	want := strings.TrimSpace(cookie)
-	if err := s.SetFC2Cookie(cookie); err != nil {
-		t.Fatalf("set FC2 cookie: %v", err)
-	}
-	has, err := s.HasFC2Cookie()
-	if err != nil || !has {
-		t.Fatalf("has FC2 cookie=%v err=%v", has, err)
-	}
-	got, err := s.GetFC2Cookie()
+	got, err := New(s.db).ExtensionPresence()
 	if err != nil || got != want {
-		t.Fatalf("FC2 cookie=%q err=%v want=%q", got, err, want)
+		t.Fatalf("persisted presence = %+v, err=%v, want %+v", got, err, want)
 	}
-	var stored string
-	if err := s.db.QueryRow(`SELECT value FROM settings WHERE key = ?`, keyFC2Cookie).Scan(&stored); err != nil {
-		t.Fatalf("read stored FC2 setting: %v", err)
+	if _, err := s.RotateExtensionPairingToken(); err != nil {
+		t.Fatalf("rotate token: %v", err)
 	}
-	if strings.Contains(stored, want) {
-		t.Fatal("database contains FC2 Cookie plaintext")
-	}
-	if err := s.ClearFC2Cookie(); err != nil {
-		t.Fatalf("clear FC2 cookie: %v", err)
-	}
-	if has, _ := s.HasFC2Cookie(); has {
-		t.Fatal("FC2 cookie remains configured after clear")
-	}
-}
-
-func TestJavBusCookieStorage(t *testing.T) {
-	if err := secret.Available(); err != nil {
-		t.Skipf("secure storage is unavailable: %v", err)
-	}
-
-	s := newStore(t)
-	t.Cleanup(func() { _ = s.ClearJavBusCookie() })
-	cookie := "  existmag=mag; PHPSESSID=session-value; forum_auth=abc  "
-	want := strings.TrimSpace(cookie)
-	if err := s.SetJavBusCookie(cookie); err != nil {
-		t.Fatalf("set cookie: %v", err)
-	}
-
-	has, err := s.HasJavBusCookie()
-	if err != nil {
-		t.Fatalf("has cookie: %v", err)
-	}
-	if !has {
-		t.Fatal("HasJavBusCookie = false, want true")
-	}
-
-	got, err := s.GetJavBusCookie()
-	if err != nil {
-		t.Fatalf("get cookie: %v", err)
-	}
-	if got != want {
-		t.Fatalf("cookie = %q, want %q", got, want)
-	}
-
-	var stored string
-	if err := s.db.QueryRow(`SELECT value FROM settings WHERE key = ?`, keyJavBusCookie).Scan(&stored); err != nil {
-		t.Fatalf("read stored setting: %v", err)
-	}
-	if stored == "" {
-		t.Fatal("stored protected cookie is empty")
-	}
-	if strings.Contains(stored, want) {
-		t.Fatal("database contains the Cookie plaintext")
-	}
-
-	if err := s.ClearJavBusCookie(); err != nil {
-		t.Fatalf("clear cookie: %v", err)
-	}
-	has, err = s.HasJavBusCookie()
-	if err != nil {
-		t.Fatalf("has cookie after clear: %v", err)
-	}
-	if has {
-		t.Fatal("HasJavBusCookie after clear = true, want false")
-	}
-	got, err = s.GetJavBusCookie()
-	if err != nil {
-		t.Fatalf("get cookie after clear: %v", err)
-	}
-	if got != "" {
-		t.Fatalf("cookie after clear = %q, want empty", got)
-	}
-}
-
-func TestFC2CookieUnsupportedPlatform(t *testing.T) {
-	if err := secret.Available(); err == nil {
-		t.Skip("secure storage is available on this platform")
-	}
-	s := newStore(t)
-	for name, call := range map[string]func() error{
-		"get":   func() error { _, err := s.GetFC2Cookie(); return err },
-		"set":   func() error { return s.SetFC2Cookie("ageVerified=true") },
-		"has":   func() error { _, err := s.HasFC2Cookie(); return err },
-		"clear": s.ClearFC2Cookie,
-	} {
-		t.Run(name, func(t *testing.T) {
-			if err := call(); !errors.Is(err, ErrSecretStorageUnsupported) {
-				t.Fatalf("error = %v, want ErrSecretStorageUnsupported", err)
-			}
-		})
-	}
-}
-
-func TestJavBusCookieUnsupportedPlatform(t *testing.T) {
-	if err := secret.Available(); err == nil {
-		t.Skip("secure storage is available on this platform")
-	}
-
-	s := newStore(t)
-	for name, call := range map[string]func() error{
-		"get":   func() error { _, err := s.GetJavBusCookie(); return err },
-		"set":   func() error { return s.SetJavBusCookie("PHPSESSID=session") },
-		"has":   func() error { _, err := s.HasJavBusCookie(); return err },
-		"clear": s.ClearJavBusCookie,
-	} {
-		t.Run(name, func(t *testing.T) {
-			if err := call(); !errors.Is(err, ErrSecretStorageUnsupported) {
-				t.Fatalf("error = %v, want ErrSecretStorageUnsupported", err)
-			}
-		})
+	got, err = s.ExtensionPresence()
+	if err != nil || got.PairedAt != 0 || got.LastSeenAt != 0 || got.Version != "" {
+		t.Fatalf("presence after rotation = %+v, err=%v, want empty", got, err)
 	}
 }
 

@@ -45,7 +45,7 @@ func TestFC2CMADBLookupParsesInertiaArticleAndDeferredActors(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	provider := newTestFC2CMADB(srv.Client(), srv.URL, FC2CMADBConfig{Cookie: "ageVerified=true; fc2cmadb-session=fixture"})
+	provider := newTestFC2CMADB(srv.Client(), srv.URL, FC2CMADBConfig{})
 	metadata, err := provider.Lookup(context.Background(), "FC2-4749992")
 	if err != nil {
 		t.Fatal(err)
@@ -74,8 +74,8 @@ func TestFC2CMADBLookupParsesInertiaArticleAndDeferredActors(t *testing.T) {
 		t.Fatalf("request count = %d, want 2", len(requests))
 	}
 	for i, headers := range requests {
-		if headers.Get("Cookie") != "ageVerified=true; fc2cmadb-session=fixture" {
-			t.Fatalf("request %d cookie was not sent", i)
+		if headers.Get("Cookie") != "" {
+			t.Fatalf("request %d unexpectedly sent a Cookie", i)
 		}
 	}
 }

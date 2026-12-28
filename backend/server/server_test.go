@@ -123,7 +123,7 @@ func TestStartExplainsReservedPortAndKeepsItInStatus(t *testing.T) {
 	if err == nil {
 		t.Fatal("Start should report the bind error")
 	}
-	for _, want := range []string{"系统保留", "设置 → 服务器", "8090"} {
+	for _, want := range []string{"系统保留", "设置 → 局域网访问", "8090"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("error = %v, want %q", err, want)
 		}
