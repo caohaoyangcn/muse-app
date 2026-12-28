@@ -1890,7 +1890,7 @@ function LLMConfigSection() {
               />
               <div className="mt-2.5">
                 <CheckboxInput
-                  description="生成字幕时由 LLM 校对日语并翻译为简体中文；关闭后只输出原始日语字幕。"
+                  description="生成字幕时由 LLM 校对日语并翻译为简体中文；字幕只输出简体中文，关闭后不会生成字幕。"
                   label="字幕润色"
                   onChange={(checked) => {
                     setSubtitlePolish(checked);
@@ -2551,9 +2551,9 @@ function SubtitleSettingsSection({ onOpenLLMConfig }: { onOpenLLMConfig: () => v
               <span className="min-w-0 flex-1 text-[11px] leading-[1.6] text-[var(--muted)]">
                 {llm
                   ? !llm.subtitlePolish
-                    ? "LLM 校对与翻译已关闭（「LLM 配置 → 用途 → 字幕润色」未勾选），当前只会生成日语字幕。"
+                    ? "LLM 校对与翻译已关闭（「LLM 配置 → 用途 → 字幕润色」未勾选），当前不会生成字幕。"
                     : !llm.hasApiKey
-                      ? "尚未配置 LLM；生成字幕时只会输出日语字幕，配置后可获得简体中文翻译。"
+                      ? "尚未配置 LLM；配置后才会生成简体中文字幕。"
                       : `LLM 校对与翻译复用「LLM 配置」中的${llm.provider === "custom" ? "自定义接口" : " DeepSeek"} · ${llm.model}。`
                   : "LLM 校对与翻译复用「LLM 配置」中的 OpenAI 兼容模型。"}
               </span>
@@ -2588,14 +2588,14 @@ function SubtitleSettingsSection({ onOpenLLMConfig }: { onOpenLLMConfig: () => v
 
           <div className="mt-4 border-t border-[var(--border)] pt-3.5">
             <CheckboxInput
-              description="识别后由 LLM 翻译为简体中文；关闭时只生成本地日语字幕，不调用 LLM。"
+              description="识别后由 LLM 翻译为简体中文字幕；字幕只输出简体中文，关闭后不会调用 LLM，也不会生成字幕文件。"
               label="生成简体中文翻译"
               onChange={(checked) => updateDraft({ translateZh: checked })}
               value={draft.translateZh}
             />
             <div className="mt-2.5">
               <CheckboxInput
-                description="在源视频旁生成同名 .srt（默认简体中文）与 .ja.srt（日语），供 Infuse、MPC-HC 等播放器自动加载；删除字幕时会一并清理。"
+                description="在源视频旁生成同名 .srt（简体中文），供 Infuse、MPC-HC 等播放器自动加载；不再生成 .ja.srt，删除字幕时会一并清理。"
                 label="把字幕写入影片同目录"
                 onChange={(checked) => updateDraft({ writeSidecar: checked })}
                 value={draft.writeSidecar}

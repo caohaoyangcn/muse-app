@@ -23,11 +23,12 @@ import (
 
 // handleWebDAV serves a read-only, library-backed WebDAV view for native
 // players such as Infuse. The virtual tree mirrors each local favorite's
-// directory path, and next to every video it exposes the subtitles Muse has
-// generated ("<video>.srt" for the preferred Simplified Chinese track, plus
-// "<video>.ja.srt" when Japanese exists). That is the same naming rule the
-// sidecar writer uses, so Infuse discovers the subtitles like a normal folder
-// while the video bytes are still served directly with HTTP Range support.
+// directory path, and next to every video it exposes the one subtitle Muse
+// generates: the untagged "<video>.srt" containing Simplified Chinese. Japanese
+// tracks are never exposed, so clients cannot auto-select Japanese over Chinese.
+// That is the same naming rule the sidecar writer uses, so Infuse discovers the
+// subtitle like a normal folder while the video bytes are still served directly
+// with HTTP Range support.
 func (s *Server) handleWebDAV(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodOptions:
@@ -187,14 +188,8 @@ func newDAVFS(lib *api.Library) (*davFS, error) {
 			}
 			dir.children[subName] = &davNode{name: subName, video: &video, subLang: lang}
 		}
-		switch {
-		case video.HasZh:
+		if video.HasZh {
 			addSubtitle(base+".srt", "zh")
-			if video.HasJA {
-				addSubtitle(base+".ja.srt", "ja")
-			}
-		case video.HasJA:
-			addSubtitle(base+".srt", "ja")
 		}
 	}
 	return &davFS{lib: lib, root: root}, nil

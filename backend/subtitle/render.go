@@ -12,7 +12,8 @@ import (
 // Chinese and Japanese cues into mojibake. Infuse, VLC and mpv ignore it.
 const utf8BOM = "\uFEFF"
 
-// RenderSRT renders cues for one language ("ja" or "zh"). Empty lines (for
+// RenderSRT renders cues for one language ("zh" is the only emitted subtitle
+// language; "ja" is kept for tests and internal rendering). Empty lines (for
 // example cues the LLM flagged as non-speech) are skipped and renumbered.
 func RenderSRT(lines []Line, lang string) string {
 	var b strings.Builder
@@ -133,21 +134,18 @@ type sidecarTarget struct {
 	lang string
 }
 
-// sidecarTargets decides which sidecars to write next to the video. The
-// untagged "<video>.srt" holds Simplified Chinese whenever available (Japanese
-// otherwise); Japanese stays selectable as "<video>.ja.srt" when Chinese
-// exists. legacy lists old Muse sidecar names to remove so a stale track never
-// competes with the new files.
+// sidecarTargets decides which sidecars to write next to the video. Only the
+// untagged "<video>.srt" containing Simplified Chinese is emitted: players such
+// as MPC-HC prefer a language-tagged .ja.srt when it exists, so Muse must never
+// write one. legacy lists old Muse sidecar names (including the former Japanese
+// track) to remove so a stale file never competes with the Chinese one.
 func sidecarTargets(videoPath, fileName string, hasZh bool) (targets []sidecarTarget, legacy []string) {
 	taggedJA := SidecarPath(videoPath, fileName, "ja")
 	taggedZH := SidecarPath(videoPath, fileName, "zh")
 	if hasZh {
 		return []sidecarTarget{
 			{path: defaultSidecarPath(videoPath, fileName), lang: "zh"},
-			{path: taggedJA, lang: "ja"},
-		}, []string{taggedZH}
+		}, []string{taggedJA, taggedZH}
 	}
-	return []sidecarTarget{
-		{path: defaultSidecarPath(videoPath, fileName), lang: "ja"},
-	}, []string{taggedJA, taggedZH}
+	return nil, []string{defaultSidecarPath(videoPath, fileName), taggedJA, taggedZH}
 }

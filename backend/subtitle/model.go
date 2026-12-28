@@ -1,5 +1,6 @@
-// Package subtitle turns a favorite's audio track into Japanese and Simplified
-// Chinese subtitle sidecars next to the source video.
+// Package subtitle turns a favorite's audio track into Simplified Chinese
+// subtitles. Japanese ASR/proofreading text is an internal intermediate only;
+// no Japanese subtitle files or tracks are emitted.
 //
 // The heavy speech recognition runs in the existing faster-whisper virtual
 // environment as a subprocess (worker/asr_worker.py). LLM proofreading and
@@ -62,7 +63,8 @@ type Config struct {
 	Device      string `json:"device"`
 	ComputeType string `json:"computeType"`
 	Language    string `json:"language"`
-	// TranslateZh generates the Simplified Chinese sidecar through the LLM.
+	// TranslateZh runs the LLM translation stage. Subtitles are only emitted
+	// in Simplified Chinese, so turning this off produces no subtitle files.
 	TranslateZh bool `json:"translateZh"`
 	// WriteSidecar copies generated subtitles next to the source video so
 	// external players pick them up automatically.
@@ -73,7 +75,8 @@ type Config struct {
 
 // DefaultConfig returns the fresh-install defaults: the recommended
 // large-v3-turbo model downloaded on demand, automatic GPU/CPU selection,
-// Japanese ASR, LLM proofreading/translation and sidecars next to the video.
+// Japanese ASR, LLM proofreading/translation into Simplified Chinese and the
+// Chinese sidecar next to the video.
 func DefaultConfig() Config {
 	return Config{
 		PythonPath:     "",
@@ -125,8 +128,11 @@ type Record struct {
 	Status  string `json:"status"`
 	// Language is the ASR source language ("ja").
 	Language string `json:"language"`
-	HasJA    bool   `json:"hasJa"`
-	HasZh    bool   `json:"hasZh"`
+	// HasJA and JARelativePath remain for older database/JSON compatibility.
+	// Muse only emits Simplified Chinese subtitles; new runs write false/empty
+	// and startup cleanup clears values left by older versions.
+	HasJA bool `json:"hasJa"`
+	HasZh bool `json:"hasZh"`
 	// DurationMs is the probed audio length used for progress percentages.
 	DurationMs int64 `json:"durationMs"`
 	// SegmentCount is the number of emitted subtitle cues.

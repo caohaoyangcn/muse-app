@@ -182,7 +182,6 @@ export type WebDAVEntry = {
   fileName: string;
   fileSize: number;
   updatedAt: number;
-  hasJa: boolean;
   hasZh: boolean;
   subtitleUpdatedAt: number;
 };

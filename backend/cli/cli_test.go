@@ -200,11 +200,11 @@ func fixture(t *testing.T) (string, map[string]int64) {
 	}, jav.StatusFailed, jav.CoverNone, "")
 
 	subs := subtitle.NewStore(db)
-	if err := subs.Finish(ids["v1"], subtitle.FinishResult{Status: subtitle.StatusReady, HasJA: true, HasZh: true}, created(2024, time.January, 3)); err != nil {
+	if err := subs.Finish(ids["v1"], subtitle.FinishResult{Status: subtitle.StatusReady, HasZh: true}, created(2024, time.January, 3)); err != nil {
 		t.Fatalf("finish zh subtitle fixture: %v", err)
 	}
-	if err := subs.Finish(ids["v2"], subtitle.FinishResult{Status: subtitle.StatusPartial, HasJA: true}, created(2023, time.December, 2)); err != nil {
-		t.Fatalf("finish ja-only subtitle fixture: %v", err)
+	if err := subs.Finish(ids["v2"], subtitle.FinishResult{Status: subtitle.StatusPartial}, created(2023, time.December, 2)); err != nil {
+		t.Fatalf("finish no-zh subtitle fixture: %v", err)
 	}
 	if err := videos.SetWatchLaterAt(ids["v1"], created(2024, time.April, 2)); err != nil {
 		t.Fatalf("set watch later fixture: %v", err)

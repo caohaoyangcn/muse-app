@@ -64,7 +64,6 @@ function subtitleRecord(videoId: number, status: string): NonNullable<VideoSubti
     videoId,
     status,
     language: "ja",
-    hasJa: status === "ready" || status === "partial",
     hasZh: status === "ready",
     durationMs: existing?.durationMs ?? 0,
     segmentCount: existing?.segmentCount ?? 0,

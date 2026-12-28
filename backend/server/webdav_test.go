@@ -91,12 +91,14 @@ func newWebDAVTestServer(t *testing.T) *webdavFixture {
 	}
 	// Deliberately no BOM: the WebDAV view must add one on the fly for older
 	// generated data-dir copies too.
+	// Old data-dir ja.srt files are deliberately present: the WebDAV view must
+	// never expose or serve Japanese tracks, even for legacy records.
 	writeSub(first.ID, "ja", "1\r\n00:00:01,000 --> 00:00:02,000\r\nこんにちは\r\n")
 	writeSub(first.ID, "zh", "1\r\n00:00:01,000 --> 00:00:02,000\r\n你好\r\n")
 	writeSub(second.ID, "ja", "1\r\n00:00:01,000 --> 00:00:02,000\r\n元気\r\n")
 	for _, res := range []subtitle.FinishResult{
-		{Status: subtitle.StatusReady, HasJA: true, HasZh: true, SegmentCount: 1},
-		{Status: subtitle.StatusReady, HasJA: true, HasZh: false, SegmentCount: 1},
+		{Status: subtitle.StatusReady, HasZh: true, SegmentCount: 1},
+		{Status: subtitle.StatusReady, HasZh: false, SegmentCount: 1},
 	} {
 		id := first.ID
 		if !res.HasZh {
@@ -212,13 +214,15 @@ func TestWebDAVPROPFINDListingsVideosAndChineseSidecar(t *testing.T) {
 		t.Fatalf("status = %d, want 207: %s", res.StatusCode, body)
 	}
 	text := string(body)
-	for _, want := range []string{"Sample.mp4", "Sample.srt", "Sample.ja.srt", "JAOnly.mkv", "JAOnly.srt"} {
+	for _, want := range []string{"Sample.mp4", "Sample.srt", "JAOnly.mkv"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("PROPFIND body missing %q:\n%s", want, text)
 		}
 	}
-	if strings.Contains(text, ".zh.srt") {
-		t.Errorf("legacy .zh.srt sidecar must not be exposed:\n%s", text)
+	for _, forbidden := range []string{"Sample.ja.srt", "JAOnly.srt", ".zh.srt"} {
+		if strings.Contains(text, forbidden) {
+			t.Errorf("PROPFIND body must not expose %q:\n%s", forbidden, text)
+		}
 	}
 	if strings.Contains(text, "remote.mp4") {
 		t.Errorf("remote cloud video must be hidden:\n%s", text)
@@ -262,14 +266,11 @@ func TestWebDAVServesVideoWithRangeAndSubtitlesWithBOM(t *testing.T) {
 		t.Fatalf("zh subtitle content = %q", zhBody)
 	}
 
-	jaRes, jaBody := webdavDo(t, http.MethodGet, f.fileURL(t, f.virtual, "Sample.ja.srt"), "", true)
-	if jaRes.StatusCode != http.StatusOK || !bytes.Contains(jaBody, []byte("こんにちは")) {
-		t.Fatalf("ja status=%d body=%q", jaRes.StatusCode, jaBody)
+	if res, body := webdavDo(t, http.MethodGet, f.fileURL(t, f.virtual, "Sample.ja.srt"), "", true); res.StatusCode != http.StatusNotFound {
+		t.Fatalf("legacy Japanese subtitle status=%d body=%q, want 404", res.StatusCode, body)
 	}
-
-	fallbackRes, fallbackBody := webdavDo(t, http.MethodGet, f.fileURL(t, f.virtual, "JAOnly.srt"), "", true)
-	if fallbackRes.StatusCode != http.StatusOK || !bytes.Contains(fallbackBody, []byte("元気")) {
-		t.Fatalf("ja-only fallback status=%d body=%q", fallbackRes.StatusCode, fallbackBody)
+	if res, body := webdavDo(t, http.MethodGet, f.fileURL(t, f.virtual, "JAOnly.srt"), "", true); res.StatusCode != http.StatusNotFound {
+		t.Fatalf("JA-only record must not expose a subtitle track: status=%d body=%q", res.StatusCode, body)
 	}
 	if _, err := os.Stat(f.zhPath); err != nil {
 		t.Fatalf("fixture zh file missing: %v", err)
@@ -353,11 +354,11 @@ func TestWebDAVEntriesEndpointCarriesSubtitleAvailability(t *testing.T) {
 		byName[entry.FileName] = entry
 	}
 	sample, ok := byName["Sample.mp4"]
-	if !ok || !sample.HasZh || !sample.HasJA {
-		t.Fatalf("Sample.mp4 entry = %+v, want zh+ja subtitles", sample)
+	if !ok || !sample.HasZh {
+		t.Fatalf("Sample.mp4 entry = %+v, want Chinese subtitle available", sample)
 	}
 	jaOnly, ok := byName["JAOnly.mkv"]
-	if !ok || jaOnly.HasZh || !jaOnly.HasJA {
-		t.Fatalf("JAOnly.mkv entry = %+v, want ja only", jaOnly)
+	if !ok || jaOnly.HasZh {
+		t.Fatalf("JAOnly.mkv entry = %+v, want no Chinese subtitle", jaOnly)
 	}
 }

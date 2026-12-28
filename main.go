@@ -320,6 +320,9 @@ func main() {
 	// enter the pipeline only when the user adds them; there is no automatic
 	// library-wide pass. The global pause switch keeps the GPU free for gaming.
 	subtitleSvc := subtitle.NewService(subtitle.NewStore(db), dataDir, ffmpegBin, app.Emit, log)
+	// Remove Japanese sidecars/data-dir tracks left by older versions before any
+	// queued task runs, so MPC-HC cannot auto-load Japanese over Chinese.
+	subtitleSvc.CleanupLegacyJapaneseOutputs()
 	subtitleSvc.Models().SetProxyFunc(proxyResolver.ProxyFunc)
 	subtitleSvc.SetChatClient(llmClient)
 	subtitleSvc.SetVideoSource(lib.SubtitleSourceLookup())

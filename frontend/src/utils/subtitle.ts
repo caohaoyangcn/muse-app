@@ -114,13 +114,13 @@ export function subtitleSummary(state: VideoSubtitleState | null | undefined): s
   const total = count > 0 ? `，共 ${count.toLocaleString("zh-CN")} 条` : "";
   if (record.status === "ready") {
     return record.hasZh
-      ? `已生成日语 + 简体中文字幕${total}`
-      : `已生成日语字幕${total}`;
+      ? `已生成简体中文字幕${total}`
+      : `未生成简体中文字幕${total}`;
   }
   if (record.status === "partial") {
     return record.hasZh
-      ? `已生成字幕${total}，部分批次未完成校对与翻译`
-      : `已生成日语字幕${total}；未生成中文字幕`;
+      ? `已生成简体中文字幕${total}，部分批次未完成校对与翻译`
+      : `未生成简体中文字幕${total}`;
   }
   return record.message || "";
 }

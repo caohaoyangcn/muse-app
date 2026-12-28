@@ -94,9 +94,9 @@ func (s *Server) handleDeleteVideoSubtitle(w http.ResponseWriter, r *http.Reques
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleSubtitleFile serves generated WebVTT tracks to the LAN web client at
-// /subtitles/<videoID>/<lang>.vtt. Only the two fixed language names are
-// accepted, so the route can never read caches or other files.
+// handleSubtitleFile serves the generated Simplified Chinese WebVTT track to
+// the LAN web client at /subtitles/<videoID>/zh.vtt. Only that fixed language
+// name is accepted, so the route can never read caches or other files.
 func (s *Server) handleSubtitleFile(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
@@ -105,7 +105,7 @@ func (s *Server) handleSubtitleFile(w http.ResponseWriter, r *http.Request) {
 	}
 	file := strings.TrimSpace(r.PathValue("file"))
 	lang := strings.TrimSuffix(file, ".vtt")
-	if lang != "ja" && lang != "zh" || !strings.HasSuffix(file, ".vtt") {
+	if lang != "zh" || !strings.HasSuffix(file, ".vtt") {
 		http.NotFound(w, r)
 		return
 	}

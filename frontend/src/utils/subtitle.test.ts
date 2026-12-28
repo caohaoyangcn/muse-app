@@ -33,14 +33,13 @@ const baseRecord = {
   videoId: 7,
   status: "ready",
   language: "ja",
-  hasJa: true,
   hasZh: true,
   durationMs: 1000,
   segmentCount: 1284,
   progress: 1,
   createdAt: 1,
   updatedAt: 1,
-  sidecarFiles: ["D:\\lib\\SSIS-001.srt", "D:\\lib\\SSIS-001.ja.srt"],
+  sidecarFiles: ["D:\\lib\\SSIS-001.srt"],
 } as unknown as NonNullable<VideoSubtitleState["record"]>;
 
 describe("subtitlePhase", () => {
@@ -95,15 +94,16 @@ describe("sidecar names and summaries", () => {
   it("shows basenames of sidecars written next to the video", () => {
     expect(subtitleSidecarNames(state({ record: baseRecord }))).toEqual([
       "SSIS-001.srt",
-      "SSIS-001.ja.srt",
     ]);
   });
 
   it("summarizes ready and partial records", () => {
+    expect(subtitleSummary(state({ record: baseRecord }))).toContain("已生成简体中文字幕");
+    expect(subtitleSummary(state({ record: baseRecord }))).not.toContain("日语");
     expect(subtitleSummary(state({ record: baseRecord }))).toContain("1,284 条");
     expect(
       subtitleSummary(state({ record: { ...baseRecord, status: "partial", hasZh: false } })),
-    ).toContain("未生成中文字幕");
+    ).toContain("未生成简体中文字幕");
   });
 
   it("summarizes the pipeline pause switch", () => {

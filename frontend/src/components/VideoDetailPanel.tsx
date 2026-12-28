@@ -326,7 +326,7 @@ function SubtitleSection({
                 <p className="m-0">
                   {pipelinePaused
                     ? "字幕管线已暂停，此时加入的影片会停在队列中，不占用 GPU。"
-                    : "尚未为该影片生成字幕。加入后将在后台识别日语语音、由 LLM 校对并翻译为简体中文，生成的同名 .srt（默认简体中文）会放在影片同目录。"}
+                    : "尚未为该影片生成字幕。加入后将在后台识别日语语音、由 LLM 校对并翻译为简体中文，生成的同名 .srt（简体中文）会放在影片同目录。"}
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <Button
@@ -572,7 +572,7 @@ function SubtitleSection({
           <DialogCloseButton />
           <h3 className="m-0 text-sm font-semibold">删除这部影片的字幕？</h3>
           <p className="mt-2 text-xs leading-5 text-[var(--muted)]">
-            会删除 Muse 数据目录中的字幕、识别缓存，以及影片同目录生成的 .srt / .ja.srt；影片文件本身不受影响。
+            会删除 Muse 数据目录中的字幕、识别缓存，以及影片同目录生成的 .srt（含旧版 .ja.srt）；影片文件本身不受影响。
           </p>
           <div className="mt-4 flex justify-end gap-2">
             <Button

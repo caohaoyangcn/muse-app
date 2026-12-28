@@ -12,16 +12,15 @@ import (
 
 // WebDAVEntry is one local favorite exposed through the read-only LAN WebDAV
 // view. Remote cloud favorites are excluded: only files Muse can open locally
-// are served. HasJA/HasZh say which generated subtitle tracks are available
-// from the subtitle store, independent of whether sidecars were written to the
-// video directory.
+// are served. HasZh says whether the generated Simplified Chinese subtitle is
+// available from the subtitle store, independent of whether a sidecar was
+// written to the video directory. Muse does not expose Japanese tracks.
 type WebDAVEntry struct {
 	ID                int64  `json:"id"`
 	Path              string `json:"path"`
 	FileName          string `json:"fileName"`
 	FileSize          int64  `json:"fileSize"`
 	UpdatedAt         int64  `json:"updatedAt"`
-	HasJA             bool   `json:"hasJa"`
 	HasZh             bool   `json:"hasZh"`
 	SubtitleUpdatedAt int64  `json:"subtitleUpdatedAt"`
 }
@@ -66,7 +65,6 @@ func (l *Library) WebDAVEntries() ([]WebDAVEntry, error) {
 			UpdatedAt: v.UpdatedAt,
 		}
 		if avail, ok := langs[v.ID]; ok {
-			entry.HasJA = avail.HasJA
 			entry.HasZh = avail.HasZh
 			entry.SubtitleUpdatedAt = avail.UpdatedAt
 		}
@@ -75,8 +73,8 @@ func (l *Library) WebDAVEntries() ([]WebDAVEntry, error) {
 	return out, nil
 }
 
-// SubtitleSRT returns the generated subtitle bytes for the LAN WebDAV view,
-// always prefixed with a UTF-8 BOM.
+// SubtitleSRT returns the generated Simplified Chinese subtitle bytes for the
+// LAN WebDAV view, always prefixed with a UTF-8 BOM.
 func (l *Library) SubtitleSRT(videoID int64, lang string) ([]byte, error) {
 	if l.subtitles == nil {
 		return nil, os.ErrNotExist

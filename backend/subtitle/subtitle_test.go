@@ -3,10 +3,13 @@ package subtitle
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"muse-app/backend/database"
 )
 
 func TestCleanSegmentsDropsHallucinationsAndLowConfidence(t *testing.T) {
@@ -109,8 +112,8 @@ func TestRenderSRTAndVTT(t *testing.T) {
 	if strings.Contains(srt, "元気") {
 		t.Fatalf("ja text leaked into zh srt:\n%s", srt)
 	}
-	vtt := RenderVTT(lines, "ja")
-	if !strings.HasPrefix(vtt, "WEBVTT\r\n\r\n") || !strings.Contains(vtt, "00:00:01.200 --> 00:00:03.450\r\nこんにちは") {
+	vtt := RenderVTT(lines, "zh")
+	if !strings.HasPrefix(vtt, "WEBVTT\r\n\r\n") || !strings.Contains(vtt, "00:00:01.200 --> 00:00:03.450\r\n你好") {
 		t.Fatalf("unexpected vtt:\n%s", vtt)
 	}
 }
@@ -253,26 +256,127 @@ func TestSidecarPath(t *testing.T) {
 	}
 }
 
-func TestSidecarTargetsPreferUntaggedChineseTrack(t *testing.T) {
+func TestSidecarTargetsEmitOnlyChineseSidecar(t *testing.T) {
 	targets, legacy := sidecarTargets(`H:\lib\SSIS-001.mp4`, "SSIS-001.mp4", true)
-	if len(targets) != 2 {
-		t.Fatalf("targets = %+v, want default zh + tagged ja", targets)
+	if len(targets) != 1 {
+		t.Fatalf("targets = %+v, want only the untagged Chinese sidecar", targets)
 	}
 	if targets[0].path != `H:\lib\SSIS-001.srt` || targets[0].lang != "zh" {
 		t.Fatalf("default target = %+v, want Chinese SSIS-001.srt", targets[0])
 	}
-	if targets[1].path != `H:\lib\SSIS-001.ja.srt` || targets[1].lang != "ja" {
-		t.Fatalf("second target = %+v, want Japanese SSIS-001.ja.srt", targets[1])
-	}
-	if len(legacy) != 1 || legacy[0] != `H:\lib\SSIS-001.zh.srt` {
-		t.Fatalf("legacy = %v, want old SSIS-001.zh.srt removed", legacy)
+	if len(legacy) != 2 || legacy[0] != `H:\lib\SSIS-001.ja.srt` || legacy[1] != `H:\lib\SSIS-001.zh.srt` {
+		t.Fatalf("legacy = %v, want old .ja.srt and .zh.srt removed", legacy)
 	}
 
 	targets, legacy = sidecarTargets(`H:\lib\SSIS-001.mp4`, "SSIS-001.mp4", false)
-	if len(targets) != 1 || targets[0].path != `H:\lib\SSIS-001.srt` || targets[0].lang != "ja" {
-		t.Fatalf("fallback targets = %+v, want only Japanese SSIS-001.srt", targets)
+	if len(targets) != 0 {
+		t.Fatalf("targets without Chinese = %+v, want none (never emit Japanese)", targets)
 	}
-	if len(legacy) != 2 {
-		t.Fatalf("legacy = %v, want stale tagged sidecars removed", legacy)
+	if len(legacy) != 3 || legacy[0] != `H:\lib\SSIS-001.srt` || legacy[1] != `H:\lib\SSIS-001.ja.srt` || legacy[2] != `H:\lib\SSIS-001.zh.srt` {
+		t.Fatalf("legacy = %v, want stale untagged/.ja/.zh sidecars removed", legacy)
+	}
+}
+
+func TestCleanupLegacyJapaneseOutputsRemovesJapaneseTracksAndServesChineseOnly(t *testing.T) {
+	dir := t.TempDir()
+	db, _, err := database.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	store := NewStore(db)
+
+	videoDir := t.TempDir()
+	zhSidecar := filepath.Join(videoDir, "SSIS-001.srt")
+	jaSidecar := filepath.Join(videoDir, "SSIS-001.ja.srt")
+	noZhSidecar := filepath.Join(videoDir, "ABW-002.srt")
+	for path, body := range map[string]string{
+		zhSidecar:   "1\r\n00:00:01,000 --> 00:00:02,000\r\n你好\r\n",
+		jaSidecar:   "1\r\n00:00:01,000 --> 00:00:02,000\r\nこんにちは\r\n",
+		noZhSidecar: "1\r\n00:00:01,000 --> 00:00:02,000\r\n元気\r\n",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir1 := filepath.Join(dir, RelativeDir, "1")
+	dir2 := filepath.Join(dir, RelativeDir, "2")
+	for _, d := range []string{dir1, dir2} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, body := range map[string]string{
+		filepath.Join(dir1, "zh.srt"): "1\r\n00:00:01,000 --> 00:00:02,000\r\n你好\r\n",
+		filepath.Join(dir1, "zh.vtt"): "WEBVTT\r\n\r\n00:00:01.000 --> 00:00:02.000\r\n你好\r\n",
+		filepath.Join(dir1, "ja.srt"): "1\r\n00:00:01,000 --> 00:00:02,000\r\nこんにちは\r\n",
+		filepath.Join(dir1, "ja.vtt"): "WEBVTT\r\n\r\n",
+		filepath.Join(dir2, "ja.srt"): "1\r\n00:00:01,000 --> 00:00:02,000\r\n元気\r\n",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := store.Finish(1, FinishResult{
+		Status: StatusReady, HasZh: true, SegmentCount: 1,
+		ZhRelativePath: RelativeDir + "/1/zh.srt", SidecarFiles: []string{zhSidecar, jaSidecar},
+	}, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Finish(2, FinishResult{
+		Status: StatusReady, HasZh: false, SegmentCount: 1, SidecarFiles: []string{noZhSidecar},
+	}, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE video_subtitles SET has_ja=1, ja_file='subtitles/1/ja.srt' WHERE video_id=1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE video_subtitles SET has_ja=1, ja_file='subtitles/2/ja.srt' WHERE video_id=2`); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := NewService(store, dir, "", nil, nil)
+	svc.CleanupLegacyJapaneseOutputs()
+
+	if data, err := os.ReadFile(zhSidecar); err != nil || !strings.Contains(string(data), "你好") {
+		t.Fatalf("Chinese sidecar must stay intact: %v %q", err, data)
+	}
+	for _, removed := range []string{
+		jaSidecar, noZhSidecar,
+		filepath.Join(dir1, "ja.srt"), filepath.Join(dir1, "ja.vtt"), filepath.Join(dir2, "ja.srt"),
+	} {
+		if _, err := os.Stat(removed); !os.IsNotExist(err) {
+			t.Fatalf("legacy Japanese artifact %s was not removed: %v", removed, err)
+		}
+	}
+	for _, kept := range []string{filepath.Join(dir1, "zh.srt"), filepath.Join(dir1, "zh.vtt")} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Fatalf("Chinese artifact %s was removed: %v", kept, err)
+		}
+	}
+	rec1, err := store.Get(1)
+	if err != nil || rec1 == nil || rec1.HasJA || len(rec1.SidecarFiles) != 1 || rec1.SidecarFiles[0] != zhSidecar {
+		t.Fatalf("record 1 after cleanup = %+v, err=%v", rec1, err)
+	}
+	rec2, err := store.Get(2)
+	if err != nil || rec2 == nil || rec2.HasJA || len(rec2.SidecarFiles) != 0 {
+		t.Fatalf("record 2 after cleanup = %+v, err=%v", rec2, err)
+	}
+
+	if srt, err := svc.SRT(1, "zh"); err != nil || !strings.HasPrefix(string(srt), utf8BOM) || !strings.Contains(string(srt), "你好") {
+		t.Fatalf("Chinese SRT must be served with a BOM: %v %q", err, srt)
+	}
+	if vtt, err := svc.VTT(1, "zh"); err != nil || !strings.Contains(string(vtt), "你好") {
+		t.Fatalf("Chinese VTT must be served: %v %q", err, vtt)
+	}
+	if _, err := svc.SRT(1, "ja"); err == nil {
+		t.Fatal("SRT must reject legacy ja track")
+	}
+	if _, err := svc.VTT(1, "ja"); err == nil {
+		t.Fatal("VTT must reject legacy ja track")
+	}
+	if _, err := svc.SRT(2, ""); err == nil {
+		t.Fatal("SRT must not serve a record without Chinese subtitles")
 	}
 }

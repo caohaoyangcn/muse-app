@@ -85,23 +85,24 @@ func TestServiceIntegration(t *testing.T) {
 		t.Fatalf("record missing: %v", err)
 	}
 	t.Logf("record: status=%s lines=%d hasZh=%v message=%s", rec.Status, rec.SegmentCount, rec.HasZh, rec.Message)
-	if rec.Status != StatusReady || !rec.HasZh || !rec.HasJA || rec.SegmentCount == 0 {
+	if rec.Status != StatusReady || !rec.HasZh || rec.HasJA || rec.SegmentCount == 0 {
 		t.Fatalf("unexpected record: %+v", rec)
 	}
 	dir := filepath.Dir(videoPath)
 	base := strings.TrimSuffix(filepath.Base(videoPath), filepath.Ext(videoPath))
-	for _, name := range []string{base + ".srt", base + ".ja.srt"} {
-		data, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			t.Fatalf("sidecar %s missing: %v", name, err)
-		}
-		if !strings.Contains(string(data), "-->") {
-			t.Fatalf("sidecar %s has no cue: %q", name, string(data)[:min(120, len(data))])
-		}
+	sidecar, err := os.ReadFile(filepath.Join(dir, base+".srt"))
+	if err != nil || !strings.Contains(string(sidecar), "-->") {
+		t.Fatalf("Chinese sidecar missing or empty: %v", err)
 	}
-	ja, err := os.ReadFile(filepath.Join(dataDir, RelativeDir, "7", "ja.srt"))
-	if err != nil || !strings.Contains(string(ja), "-->") {
-		t.Fatalf("data-dir ja.srt missing: %v", err)
+	if _, err := os.Stat(filepath.Join(dir, base+".ja.srt")); !os.IsNotExist(err) {
+		t.Fatalf("Japanese sidecar must not be generated: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, RelativeDir, "7", "ja.srt")); !os.IsNotExist(err) {
+		t.Fatalf("data-dir ja.srt must not be generated: %v", err)
+	}
+	zh, err := os.ReadFile(filepath.Join(dataDir, RelativeDir, "7", "zh.srt"))
+	if err != nil || !strings.Contains(string(zh), "-->") {
+		t.Fatalf("data-dir zh.srt missing: %v", err)
 	}
 	vtt, err := svc.VTT(7, "zh")
 	if err != nil || !strings.HasPrefix(string(vtt), "WEBVTT") {

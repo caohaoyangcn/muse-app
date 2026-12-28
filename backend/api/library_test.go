@@ -1304,10 +1304,10 @@ func TestVideoReadModelCarriesSubtitleAvailability(t *testing.T) {
 	}}
 	lib := New(video.NewService(vr, nil, dir, discard, nil), discard)
 	store := subtitle.NewStore(db)
-	if err := store.Finish(1, subtitle.FinishResult{Status: subtitle.StatusReady, HasJA: true, HasZh: true}, 1); err != nil {
+	if err := store.Finish(1, subtitle.FinishResult{Status: subtitle.StatusReady, HasZh: true}, 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Finish(2, subtitle.FinishResult{Status: subtitle.StatusPartial, HasJA: true}, 1); err != nil {
+	if err := store.Finish(2, subtitle.FinishResult{Status: subtitle.StatusPartial}, 1); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.MarkQueued(3, "ja", "model", 1); err != nil {
@@ -1327,7 +1327,7 @@ func TestVideoReadModelCarriesSubtitleAvailability(t *testing.T) {
 		t.Errorf("video 1 hasZh = %v, want true", got.HasZh)
 	}
 	if got := byID[2]; got.HasZh {
-		t.Errorf("video 2 hasZh = %v, want false for JA-only subtitle", got.HasZh)
+		t.Errorf("video 2 hasZh = %v, want false without a Chinese subtitle", got.HasZh)
 	}
 	if got := byID[3]; got.HasZh {
 		t.Errorf("video 3 hasZh = %v, want false while queued", got.HasZh)

@@ -106,11 +106,9 @@ func (s *Store) UpdateProgress(videoID int64, progress float64, step, message st
 // FinishResult is the final state written in one conditional update.
 type FinishResult struct {
 	Status         string
-	HasJA          bool
 	HasZh          bool
 	DurationMs     int64
 	SegmentCount   int
-	JARelativePath string
 	ZhRelativePath string
 	SidecarFiles   []string
 	SourceSize     int64
@@ -151,8 +149,8 @@ func (s *Store) Finish(videoID int64, res FinishResult, now int64) error {
 			prompt_version=excluded.prompt_version, progress=excluded.progress,
 			step=excluded.step, message=excluded.message, error=excluded.error,
 			finished_at=excluded.finished_at, updated_at=excluded.updated_at`,
-		videoID, res.Status, "ja", boolInt(res.HasJA), boolInt(res.HasZh), res.DurationMs,
-		res.SegmentCount, res.JARelativePath, res.ZhRelativePath, string(sidecars),
+		videoID, res.Status, "ja", 0, boolInt(res.HasZh), res.DurationMs,
+		res.SegmentCount, "", res.ZhRelativePath, string(sidecars),
 		res.SourceSize, res.SourceMTime, res.ASRModel, res.ASRVersion, res.LLM, res.PromptVersion,
 		progress, statusStep(res.Status), res.Message, res.Error, now, now, now)
 	if err != nil {
@@ -209,8 +207,9 @@ func (s *Store) Delete(videoID int64) error {
 }
 
 // Languages is the set of generated subtitle languages available for one video.
+// Muse only emits Simplified Chinese; has_ja/ja_file remain in the schema for
+// older databases but are ignored and cleared by cleanup.
 type Languages struct {
-	HasJA     bool
 	HasZh     bool
 	UpdatedAt int64
 }
@@ -223,7 +222,7 @@ func (s *Store) ListLanguages() (map[int64]Languages, error) {
 		return nil, errors.New("字幕存储未初始化")
 	}
 	rows, err := s.db.Query(
-		`SELECT video_id, has_ja, has_zh, updated_at FROM video_subtitles WHERE status IN (?, ?)`,
+		`SELECT video_id, has_zh, updated_at FROM video_subtitles WHERE status IN (?, ?)`,
 		StatusReady, StatusPartial)
 	if err != nil {
 		return nil, fmt.Errorf("list subtitle languages: %w", err)
@@ -232,17 +231,53 @@ func (s *Store) ListLanguages() (map[int64]Languages, error) {
 	out := make(map[int64]Languages)
 	for rows.Next() {
 		var id int64
-		var hasJA, hasZh int
+		var hasZh int
 		var updatedAt int64
-		if err := rows.Scan(&id, &hasJA, &hasZh, &updatedAt); err != nil {
+		if err := rows.Scan(&id, &hasZh, &updatedAt); err != nil {
 			return nil, err
 		}
-		if hasJA == 0 && hasZh == 0 {
+		if hasZh == 0 {
 			continue
 		}
-		out[id] = Languages{HasJA: hasJA != 0, HasZh: hasZh != 0, UpdatedAt: updatedAt}
+		out[id] = Languages{HasZh: true, UpdatedAt: updatedAt}
 	}
 	return out, rows.Err()
+}
+
+// listRecords returns every subtitle row for one-off cleanup passes.
+func (s *Store) listRecords() ([]*Record, error) {
+	if s == nil || s.db == nil {
+		return nil, errors.New("字幕存储未初始化")
+	}
+	rows, err := s.db.Query(recordSelect)
+	if err != nil {
+		return nil, fmt.Errorf("list subtitle records: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []*Record
+	for rows.Next() {
+		rec, err := scanRecord(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
+// clearJapaneseOutputs drops legacy Japanese flags and updates the sidecar
+// list after old files were removed from disk.
+func (s *Store) clearJapaneseOutputs(videoID int64, sidecars []string) error {
+	data, _ := json.Marshal(sidecars)
+	if len(sidecars) == 0 {
+		data = []byte("[]")
+	}
+	_, err := s.db.Exec(`UPDATE video_subtitles SET has_ja=0, ja_file='', sidecar_files_json=? WHERE video_id=?`,
+		string(data), videoID)
+	if err != nil {
+		return fmt.Errorf("clear japanese subtitle metadata: %w", err)
+	}
+	return nil
 }
 
 // CountByStatus returns how many videos sit in each terminal record status.

@@ -135,7 +135,7 @@ export default function App() {
     () =>
       new Set(
         (webdavQuery.data ?? [])
-          .filter((entry) => entry.hasZh || entry.hasJa)
+          .filter((entry) => entry.hasZh)
           .map((entry) => entry.id),
       ),
     [webdavQuery.data],
