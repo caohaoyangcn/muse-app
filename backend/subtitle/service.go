@@ -357,7 +357,7 @@ func (s *Service) RunTask(ctx context.Context, videoID int64, reporter Reporter)
 		_ = s.store.Finish(videoID, FinishResult{
 			Status: StatusFailed, Error: message, Message: message,
 			SourceSize: info.Size(), SourceMTime: info.ModTime().UnixMilli(),
-			ASRModel: cfg.ModelDir, PromptVersion: PromptVersion,
+			ASRModel: cfg.ModelDir, ASRVersion: ASRVersion, PromptVersion: PromptVersion,
 		}, s.nowMs())
 		s.emitUpdate(videoID)
 		return failedResult(code, message, retryable)
@@ -542,6 +542,7 @@ func (s *Service) RunTask(ctx context.Context, videoID int64, reporter Reporter)
 		SourceSize:     info.Size(),
 		SourceMTime:    info.ModTime().UnixMilli(),
 		ASRModel:       cfg.ModelDir,
+		ASRVersion:     ASRVersion,
 		LLM:            llmModel,
 		PromptVersion:  PromptVersion,
 		Message:        message,
@@ -637,6 +638,7 @@ func (s *Service) cutChunk(ctx context.Context, wavPath, outPath string, start, 
 // ---- ASR worker ----
 
 type asrChunk struct {
+	Version  string    `json:"version"`
 	Model    string    `json:"model"`
 	Offset   float64   `json:"offset"`
 	Duration float64   `json:"duration"`
@@ -656,13 +658,14 @@ func loadASRCache(dir string, idx int, model string) (asrChunk, bool) {
 	if err := json.Unmarshal(data, &cached); err != nil {
 		return cached, false
 	}
-	if cached.Model != model {
+	if cached.Version != ASRVersion || cached.Model != model {
 		return cached, false
 	}
 	return cached, true
 }
 
 func saveASRCache(dir string, idx int, chunk asrChunk) {
+	chunk.Version = ASRVersion
 	data, err := json.Marshal(chunk)
 	if err != nil {
 		return
@@ -722,7 +725,6 @@ func (s *Service) runWorker(ctx context.Context, cfg Config, wavPath, outPath st
 		"--output", outPath,
 		"--device", cfg.Device,
 		"--compute-type", cfg.ComputeType,
-		"--prompt", "以下は日本語の会話音声の文字起こしです。標準的な日本語で、句読点を含めて書き起こしてください。",
 	}
 	cmd := platform.CommandContext(ctx, cfg.PythonPath, args...)
 	stdout, err := cmd.StdoutPipe()
@@ -871,6 +873,7 @@ func (s *Service) writeOutputs(videoID int64, src *VideoSource, lines []Line, ha
 		"hasZh":         hasZh,
 		"segmentCount":  len(lines),
 		"asrModel":      cfg.ModelDir,
+		"asrVersion":    ASRVersion,
 		"promptVersion": PromptVersion,
 		"generatedAt":   s.nowMs(),
 	}, "", "  ")

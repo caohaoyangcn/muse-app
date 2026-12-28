@@ -80,7 +80,6 @@ def main():
     parser.add_argument("--device", default="auto")
     parser.add_argument("--compute-type", default="auto")
     parser.add_argument("--beam-size", type=int, default=5)
-    parser.add_argument("--prompt", default="")
     args = parser.parse_args()
 
     setup_cuda_dll_dirs()
@@ -99,7 +98,9 @@ def main():
         model = WhisperModel(args.model, device=device, compute_type=compute_type)
 
     # condition_on_previous_text=False is deliberate: it stops Whisper from
-    # looping a hallucinated phrase across music / moaning stretches.
+    # looping a hallucinated phrase across music / moaning stretches. Do not
+    # pass initial_prompt: Whisper treats Japanese instruction-style prompts as
+    # content and echoes them over non-speech stretches ("句読点を含めて...").
     kwargs = {
         "language": args.language,
         "beam_size": args.beam_size,
@@ -112,8 +113,6 @@ def main():
         "log_prob_threshold": -1.0,
         "no_speech_threshold": 0.6,
     }
-    if args.prompt:
-        kwargs["initial_prompt"] = args.prompt
 
     segments_iter, info = model.transcribe(args.audio, **kwargs)
     duration = float(getattr(info, "duration", 0.0) or 0.0)

@@ -22,6 +22,11 @@ var hallucinationMarkers = []string{
 	"また次の動画で",
 	"字幕は自動",
 	"字幕提供",
+	// Instruction-style text that Whisper sometimes echoes back over music or
+	// long non-speech stretches instead of transcribing the audio.
+	"句読点を含めて書き起こ",
+	"文字起こしです",
+	"字幕をご覧いただきありがとうございます",
 	"mature",
 	"subtitle",
 	"amara.org",

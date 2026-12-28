@@ -1,6 +1,7 @@
 package subtitle
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -11,12 +12,17 @@ func TestCleanSegmentsDropsHallucinationsAndLowConfidence(t *testing.T) {
 		{Start: 0, End: 2, Text: "ご視聴ありがとうございました"},
 		{Start: 2, End: 4, Text: "あっ", NoSpeechProb: 0.9, AvgLogprob: -0.8},
 		{Start: 4, End: 6, Text: "あああああああ"},
+		// Whisper echoes instruction-like prompt text over long non-speech
+		// stretches; it must never reach the LLM or the subtitle file.
+		{Start: 6, End: 7, Text: "日本語で、句読点を含めて書き起こしてください。", AvgLogprob: -0.44, NoSpeechProb: 0.5},
+		{Start: 7, End: 8, Text: "日本語の会話音声の文字起こしです。", AvgLogprob: -0.64, NoSpeechProb: 0.53},
+		{Start: 8, End: 9, Text: "字幕をご覧いただきありがとうございます。"},
 		// High no_speech_prob with a strong logprob is still real speech.
-		{Start: 6, End: 7, Text: "そうなんですか", NoSpeechProb: 0.87, AvgLogprob: -0.25},
-		{Start: 6, End: 8, Text: "。。。！？"},
-		{Start: 8, End: 10, Text: "今日はいい天気ですね", AvgLogprob: -0.3, NoSpeechProb: 0.05},
-		{Start: 10, End: 12, Text: "今日はいい天気ですね", AvgLogprob: -0.3, NoSpeechProb: 0.05},
-		{Start: 12, End: 14, Text: "そうですね", AvgLogprob: -0.2, NoSpeechProb: 0.1},
+		{Start: 9, End: 10, Text: "そうなんですか", NoSpeechProb: 0.87, AvgLogprob: -0.25},
+		{Start: 10, End: 11, Text: "。。。！？"},
+		{Start: 11, End: 13, Text: "今日はいい天気ですね", AvgLogprob: -0.3, NoSpeechProb: 0.05},
+		{Start: 13, End: 15, Text: "今日はいい天気ですね", AvgLogprob: -0.3, NoSpeechProb: 0.05},
+		{Start: 15, End: 17, Text: "そうですね", AvgLogprob: -0.2, NoSpeechProb: 0.1},
 	}
 	got := CleanSegments(segs)
 	if len(got) != 3 {
@@ -24,6 +30,25 @@ func TestCleanSegmentsDropsHallucinationsAndLowConfidence(t *testing.T) {
 	}
 	if got[0].Text != "そうなんですか" || got[1].Text != "今日はいい天気ですね" || got[2].Text != "そうですね" {
 		t.Fatalf("unexpected cleaned segments: %+v", got)
+	}
+}
+
+func TestASRCacheRequiresCurrentVersion(t *testing.T) {
+	dir := t.TempDir()
+	path := asrCachePath(dir, 0)
+	if err := os.WriteFile(path, []byte(`{"model":"m","offset":0,"duration":10,"segments":[{"start":0,"end":1,"text":"古いキャッシュ"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := loadASRCache(dir, 0, "m"); ok {
+		t.Fatal("cache without the current ASR version must be recomputed")
+	}
+	saveASRCache(dir, 0, asrChunk{Model: "m", Offset: 0, Duration: 10, Segments: []Segment{{Start: 0, End: 1, Text: "新しいキャッシュ"}}})
+	got, ok := loadASRCache(dir, 0, "m")
+	if !ok || len(got.Segments) != 1 || got.Segments[0].Text != "新しいキャッシュ" {
+		t.Fatalf("current cache not loaded: ok=%v chunk=%+v", ok, got)
+	}
+	if _, ok := loadASRCache(dir, 0, "other-model"); ok {
+		t.Fatal("cache for a different model must be recomputed")
 	}
 }
 

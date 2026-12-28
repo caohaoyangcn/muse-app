@@ -116,6 +116,7 @@ type FinishResult struct {
 	SourceSize     int64
 	SourceMTime    int64
 	ASRModel       string
+	ASRVersion     string
 	LLM            string
 	PromptVersion  string
 	Message        string
@@ -136,22 +137,23 @@ func (s *Store) Finish(videoID int64, res FinishResult, now int64) error {
 		INSERT INTO video_subtitles (
 			video_id, status, language, has_ja, has_zh, duration_ms, segment_count,
 			ja_file, zh_file, sidecar_files_json, source_size, source_mtime,
-			asr_model, llm_model, prompt_version, progress, step, message, error,
+			asr_model, asr_version, llm_model, prompt_version, progress, step, message, error,
 			created_at, updated_at, finished_at
-		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(video_id) DO UPDATE SET
 			status=excluded.status, has_ja=excluded.has_ja, has_zh=excluded.has_zh,
 			duration_ms=excluded.duration_ms, segment_count=excluded.segment_count,
 			ja_file=excluded.ja_file, zh_file=excluded.zh_file,
 			sidecar_files_json=excluded.sidecar_files_json,
 			source_size=excluded.source_size, source_mtime=excluded.source_mtime,
-			asr_model=excluded.asr_model, llm_model=excluded.llm_model,
+			asr_model=excluded.asr_model, asr_version=excluded.asr_version,
+			llm_model=excluded.llm_model,
 			prompt_version=excluded.prompt_version, progress=excluded.progress,
 			step=excluded.step, message=excluded.message, error=excluded.error,
 			finished_at=excluded.finished_at, updated_at=excluded.updated_at`,
 		videoID, res.Status, "ja", boolInt(res.HasJA), boolInt(res.HasZh), res.DurationMs,
 		res.SegmentCount, res.JARelativePath, res.ZhRelativePath, string(sidecars),
-		res.SourceSize, res.SourceMTime, res.ASRModel, res.LLM, res.PromptVersion,
+		res.SourceSize, res.SourceMTime, res.ASRModel, res.ASRVersion, res.LLM, res.PromptVersion,
 		progress, statusStep(res.Status), res.Message, res.Error, now, now, now)
 	if err != nil {
 		return fmt.Errorf("finish subtitle: %w", err)
