@@ -5,6 +5,7 @@ import {
   buildFilterChips,
   chipKindLabel,
   collectActorOptions,
+  collectSubtitleOptions,
   collectTagOptions,
   diskOptionLabel,
   filterCount,
@@ -13,6 +14,8 @@ import {
   pageValueOptions,
   pinnedValueOptions,
   removeFilterChip,
+  SUBTITLE_HAS_ZH,
+  SUBTITLE_NO_ZH,
   toggleFilterValue,
   withSelectedDisks,
   withSelectedValues,
@@ -34,9 +37,9 @@ function filters(overrides: Partial<LibraryFilters> = {}): LibraryFilters {
 
 describe("filterVideos", () => {
   const library = [
-    makeVideo({ id: 1, tags: ["剧情"], actors: ["新垣结衣"], volumeRoot: "D:\\" }),
+    makeVideo({ id: 1, tags: ["剧情"], actors: ["新垣结衣"], volumeRoot: "D:\\", hasZh: true }),
     makeVideo({ id: 2, tags: ["剧情", "巨乳"], actors: ["新垣结衣", "石原里美"], volumeRoot: "E:\\" }),
-    makeVideo({ id: 3, tags: ["巨乳"], actors: ["石原里美"], volumeRoot: "D:\\" }),
+    makeVideo({ id: 3, tags: ["巨乳"], actors: ["石原里美"], volumeRoot: "D:\\", hasZh: true }),
     makeVideo({ id: 4, tags: [], actors: [], volumeRoot: "\\\\nas\\video\\" }),
     makeVideo({ id: 5, tags: ["剧情"], actors: ["新垣结衣"], volumeRoot: "" }),
   ];
@@ -68,8 +71,32 @@ describe("filterVideos", () => {
     expect(kept.map((video) => video.id)).toEqual([2]);
   });
 
+  it("keeps videos with Chinese subtitles", () => {
+    const kept = filterVideos(library, filters({ subtitles: [SUBTITLE_HAS_ZH] }));
+    expect(kept.map((video) => video.id)).toEqual([1, 3]);
+  });
+
+  it("keeps videos without Chinese subtitles", () => {
+    const kept = filterVideos(library, filters({ subtitles: [SUBTITLE_NO_ZH] }));
+    expect(kept.map((video) => video.id)).toEqual([2, 4, 5]);
+  });
+
+  it("treats both subtitle options as no restriction", () => {
+    const kept = filterVideos(library, filters({ subtitles: [SUBTITLE_HAS_ZH, SUBTITLE_NO_ZH] }));
+    expect(kept.map((video) => video.id)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("combines subtitles with the other fields with AND", () => {
+    const kept = filterVideos(library, filters({ tags: ["剧情"], subtitles: [SUBTITLE_HAS_ZH] }));
+    expect(kept.map((video) => video.id)).toEqual([1]);
+  });
+
   it("counts the selected conditions", () => {
-    expect(filterCount(filters({ tags: ["a", "b"], actors: ["c"], disks: ["d:\\"] }))).toBe(4);
+    expect(
+      filterCount(
+        filters({ tags: ["a", "b"], actors: ["c"], disks: ["d:\\"], subtitles: [SUBTITLE_HAS_ZH] }),
+      ),
+    ).toBe(5);
   });
 });
 
@@ -103,6 +130,28 @@ describe("collectActorOptions", () => {
     ).toEqual([
       { name: "A", count: 2 },
       { name: "B", count: 1 },
+    ]);
+  });
+});
+
+describe("collectSubtitleOptions", () => {
+  it("counts videos with and without Chinese subtitles", () => {
+    expect(
+      collectSubtitleOptions([
+        makeVideo({ id: 1, hasZh: true }),
+        makeVideo({ id: 2, hasZh: false }),
+        makeVideo({ id: 3, hasZh: true }),
+      ]),
+    ).toEqual([
+      { name: SUBTITLE_HAS_ZH, count: 2 },
+      { name: SUBTITLE_NO_ZH, count: 1 },
+    ]);
+  });
+
+  it("keeps both options when one side has no videos", () => {
+    expect(collectSubtitleOptions([makeVideo({ hasZh: true })])).toEqual([
+      { name: SUBTITLE_HAS_ZH, count: 1 },
+      { name: SUBTITLE_NO_ZH, count: 0 },
     ]);
   });
 });
@@ -183,16 +232,24 @@ describe("pageValueOptions", () => {
 
 describe("buildFilterChips", () => {
   it("lists the conditions in the surface's order and names them", () => {
-    const chips = buildFilterChips(filters({ tags: ["剧情"], actors: ["A"], disks: ["d:\\"] }), [
-      { key: "d:\\", root: "D:\\", label: "D:", count: 3, offline: false },
-    ]);
+    const chips = buildFilterChips(
+      filters({
+        tags: ["剧情"],
+        actors: ["A"],
+        disks: ["d:\\"],
+        subtitles: [SUBTITLE_HAS_ZH],
+      }),
+      [{ key: "d:\\", root: "D:\\", label: "D:", count: 3, offline: false }],
+    );
 
     expect(chips).toEqual([
       { id: "tag:剧情", kind: "tag", value: "剧情", label: "剧情" },
       { id: "actor:A", kind: "actor", value: "A", label: "A" },
       { id: "disk:d:\\", kind: "disk", value: "d:\\", label: "D:" },
+      { id: `subtitle:${SUBTITLE_HAS_ZH}`, kind: "subtitle", value: SUBTITLE_HAS_ZH, label: SUBTITLE_HAS_ZH },
     ]);
     expect(chipKindLabel("tag")).toBe("标签");
+    expect(chipKindLabel("subtitle")).toBe("字幕");
   });
 
   it("still labels a selected disk that is not in the current options", () => {
@@ -208,6 +265,14 @@ describe("removeFilterChip", () => {
       { id: "tag:剧情", kind: "tag", value: "剧情", label: "剧情" },
     );
     expect(next).toEqual(filters({ tags: ["巨乳"], actors: ["A", "B"], disks: ["d:\\"] }));
+  });
+
+  it("removes a subtitle condition", () => {
+    const next = removeFilterChip(
+      filters({ tags: ["剧情"], subtitles: [SUBTITLE_HAS_ZH, SUBTITLE_NO_ZH] }),
+      { id: `subtitle:${SUBTITLE_HAS_ZH}`, kind: "subtitle", value: SUBTITLE_HAS_ZH, label: SUBTITLE_HAS_ZH },
+    );
+    expect(next).toEqual(filters({ tags: ["剧情"], subtitles: [SUBTITLE_NO_ZH] }));
   });
 });
 

@@ -57,7 +57,7 @@ describe("filterHighlightItems", () => {
 
   it("演员内部取并集，与标签之间取交集", () => {
     const res = filterHighlightItems(all, {
-      filters: { actors: ["演员甲", "演员乙"], tags: ["外景"], disks: [] },
+      filters: { actors: ["演员甲", "演员乙"], tags: ["外景"], disks: [], subtitles: [] },
       kind: "all",
       keyword: "",
     });

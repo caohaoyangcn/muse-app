@@ -6,21 +6,31 @@ import { diskKey, diskLabel, type DiskOption } from "./diskFilter";
  *
  * Every field is a multi-select: values inside one field are a union (any of
  * these tags), and fields combine with AND (a video must match the chosen tag,
- * actor and disk sets). Tags are the scraped genre labels projected onto
- * `Video.tags`; they replaced the old user-defined groups. Everything is
- * derived from the rows already loaded, so no transport call is involved.
+ * actor, disk and subtitle sets). Tags are the scraped genre labels projected
+ * onto `Video.tags`; they replaced the old user-defined groups. The subtitle
+ * field holds the two display labels below and reads the `hasZh` projection.
+ * Everything is derived from the rows already loaded, so no transport call is
+ * involved.
  */
 export interface LibraryFilters {
   tags: string[];
   actors: string[];
   /** Volume identity keys (`diskKey`), not display labels. */
   disks: string[];
+  /** Subtitle choices: `SUBTITLE_HAS_ZH` and/or `SUBTITLE_NO_ZH`. */
+  subtitles: string[];
 }
 
-export const NO_FILTERS: LibraryFilters = { tags: [], actors: [], disks: [] };
+/** Subtitle filter values. Both are stored as display labels like tags. */
+export const SUBTITLE_HAS_ZH = "有中文字幕";
+export const SUBTITLE_NO_ZH = "无中文字幕";
+
+export const NO_FILTERS: LibraryFilters = { tags: [], actors: [], disks: [], subtitles: [] };
 
 export function filterCount(filters: LibraryFilters): number {
-  return filters.tags.length + filters.actors.length + filters.disks.length;
+  return (
+    filters.tags.length + filters.actors.length + filters.disks.length + filters.subtitles.length
+  );
 }
 
 export function hasFilters(filters: LibraryFilters): boolean {
@@ -42,10 +52,16 @@ export function filterVideos(videos: Video[], filters: LibraryFilters): Video[] 
   const tags = new Set(filters.tags);
   const actors = new Set(filters.actors);
   const disks = new Set(filters.disks);
+  const subtitles = new Set(filters.subtitles);
+  const wantsZh = subtitles.has(SUBTITLE_HAS_ZH);
+  const wantsNoZh = subtitles.has(SUBTITLE_NO_ZH);
   return videos.filter((video) => {
     if (tags.size > 0 && !video.tags?.some((tag) => tags.has(tag))) return false;
     if (actors.size > 0 && !video.actors?.some((name) => actors.has(name))) return false;
     if (disks.size > 0 && !disks.has(diskKey(video.volumeRoot))) return false;
+    if (subtitles.size > 0 && !((wantsZh && video.hasZh) || (wantsNoZh && !video.hasZh))) {
+      return false;
+    }
     return true;
   });
 }
@@ -98,6 +114,22 @@ export function collectTagOptions(videos: readonly Video[]): ValueOption[] {
 /** Actor choices for the filter surface, derived from the rows currently loaded. */
 export function collectActorOptions(videos: readonly Video[]): ValueOption[] {
   return collectValueOptions(videos, (video) => video.actors);
+}
+
+/**
+ * Subtitle choices for the filter surface. Both options stay visible even when
+ * their count is zero so a user can always switch between them or select both
+ * (which, like any other field, means "no restriction").
+ */
+export function collectSubtitleOptions(videos: readonly Video[]): ValueOption[] {
+  let hasZh = 0;
+  for (const video of videos) {
+    if (video.hasZh) hasZh += 1;
+  }
+  return [
+    { name: SUBTITLE_HAS_ZH, count: hasZh },
+    { name: SUBTITLE_NO_ZH, count: videos.length - hasZh },
+  ];
 }
 
 /**
@@ -201,7 +233,7 @@ export function withSelectedDisks(
   }));
 }
 
-export type FilterChipKind = "tag" | "actor" | "disk";
+export type FilterChipKind = "tag" | "actor" | "disk" | "subtitle";
 
 /** One removable chip on the library home. */
 export interface FilterChip {
@@ -216,6 +248,7 @@ const KIND_LABELS: Record<FilterChipKind, string> = {
   tag: "标签",
   actor: "演员",
   disk: "硬盘",
+  subtitle: "字幕",
 };
 
 export function chipKindLabel(kind: FilterChipKind): string {
@@ -247,6 +280,12 @@ export function buildFilterChips(
       value: key,
       label: diskLabels.get(key) ?? diskLabel(key),
     })),
+    ...filters.subtitles.map((name) => ({
+      id: `subtitle:${name}`,
+      kind: "subtitle" as const,
+      value: name,
+      label: name,
+    })),
   ];
 }
 
@@ -259,5 +298,7 @@ export function removeFilterChip(filters: LibraryFilters, chip: FilterChip): Lib
       return { ...filters, actors: filters.actors.filter((name) => name !== chip.value) };
     case "disk":
       return { ...filters, disks: filters.disks.filter((key) => key !== chip.value) };
+    case "subtitle":
+      return { ...filters, subtitles: filters.subtitles.filter((name) => name !== chip.value) };
   }
 }
