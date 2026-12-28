@@ -144,7 +144,7 @@ func TestParseLLMBatch(t *testing.T) {
 	}
 }
 
-func TestApplyLLMBatchDropsEmptyAndKeepsTimestamps(t *testing.T) {
+func TestPolishStageDropsEmptyLinesAndKeepsTimestamps(t *testing.T) {
 	lines := []Line{
 		{Start: 1, End: 2, JA: "あっ"},
 		{Start: 2, End: 3, JA: "きょうは"},
@@ -152,21 +152,51 @@ func TestApplyLLMBatchDropsEmptyAndKeepsTimestamps(t *testing.T) {
 	}
 	items := []LLMItem{
 		{I: 1, JA: "", ZH: ""},
+		// The polish stage owns dropping and Japanese text; any zh field is ignored.
 		{I: 2, JA: "今日は", ZH: "今天"},
 		{I: 3, JA: "いい", ZH: ""},
 	}
-	out, dropped, missingZh := applyLLMBatch(lines, items, true)
-	if dropped != 1 || missingZh != 1 {
-		t.Fatalf("dropped=%d missingZh=%d", dropped, missingZh)
+	out, dropped := applyPolishBatch(lines, items)
+	if dropped != 1 || len(out) != 2 {
+		t.Fatalf("dropped=%d len=%d, want 1 and 2", dropped, len(out))
 	}
-	if len(out) != 2 {
-		t.Fatalf("got %d lines, want 2", len(out))
-	}
-	if out[0].Start != 2 || out[0].End != 3 || out[0].JA != "今日は" || out[0].ZH != "今天" {
-		t.Fatalf("unexpected first line: %+v", out[0])
+	if out[0].Start != 2 || out[0].End != 3 || out[0].JA != "今日は" || out[0].ZH != "" {
+		t.Fatalf("unexpected first polished line: %+v", out[0])
 	}
 	if out[1].JA != "いい" || out[1].ZH != "" {
-		t.Fatalf("unexpected second line: %+v", out[1])
+		t.Fatalf("unexpected second polished line: %+v", out[1])
+	}
+}
+
+func TestTranslateStageKeepsAlignmentAndReportsMissingZh(t *testing.T) {
+	lines := []Line{
+		{Start: 2, End: 3, JA: "今日は"},
+		{Start: 3, End: 4, JA: "いい"},
+	}
+	items := []LLMItem{
+		{I: 1, JA: "今日は", ZH: "今天"},
+		{I: 2, JA: "いい", ZH: ""},
+	}
+	out, missingZh := applyTranslateBatch(lines, items)
+	if missingZh != 1 || len(out) != 2 {
+		t.Fatalf("missingZh=%d len=%d, want 1 and 2", missingZh, len(out))
+	}
+	if out[0].Start != 2 || out[0].JA != "今日は" || out[0].ZH != "今天" {
+		t.Fatalf("unexpected first translated line: %+v", out[0])
+	}
+	if out[1].JA != "いい" || out[1].ZH != "" {
+		t.Fatalf("missing translation must keep polished Japanese: %+v", out[1])
+	}
+}
+
+func TestLLMBatchCacheKeyChangesWithInput(t *testing.T) {
+	a := batchCacheKey("translate", 0, "m", "system", "1. 今日は")
+	b := batchCacheKey("translate", 0, "m", "system", "1. 今日はいい")
+	if a == b {
+		t.Fatal("changing the ASR text must not reuse the previous LLM cache")
+	}
+	if c := batchCacheKey("polish", 0, "m", "system", "1. 今日は"); c == a {
+		t.Fatal("polish and translate stages must not share cache entries")
 	}
 }
 

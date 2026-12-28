@@ -37,7 +37,7 @@ const ASRVersion = "asr-v2"
 
 // PromptVersion is persisted with every generated subtitle so a future prompt
 // change can identify (and re-run) old results without touching the ASR cache.
-const PromptVersion = "subtitle-v1"
+const PromptVersion = "subtitle-v2"
 
 // Run outcomes reported back to the task executor.
 const (
