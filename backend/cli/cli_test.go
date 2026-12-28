@@ -17,6 +17,7 @@ import (
 	"muse-app/backend/javdb"
 	"muse-app/backend/playlist"
 	"muse-app/backend/settings"
+	"muse-app/backend/subtitle"
 	"muse-app/backend/tasks"
 	"muse-app/backend/video"
 )
@@ -198,6 +199,13 @@ func fixture(t *testing.T) (string, map[string]int64) {
 		IsUncensored: &uncensored, Provider: "avmoo",
 	}, jav.StatusFailed, jav.CoverNone, "")
 
+	subs := subtitle.NewStore(db)
+	if err := subs.Finish(ids["v1"], subtitle.FinishResult{Status: subtitle.StatusReady, HasJA: true, HasZh: true}, created(2024, time.January, 3)); err != nil {
+		t.Fatalf("finish zh subtitle fixture: %v", err)
+	}
+	if err := subs.Finish(ids["v2"], subtitle.FinishResult{Status: subtitle.StatusPartial, HasJA: true}, created(2023, time.December, 2)); err != nil {
+		t.Fatalf("finish ja-only subtitle fixture: %v", err)
+	}
 	if err := videos.SetWatchLaterAt(ids["v1"], created(2024, time.April, 2)); err != nil {
 		t.Fatalf("set watch later fixture: %v", err)
 	}
@@ -322,6 +330,9 @@ func TestListLocalMetadataFilters(t *testing.T) {
 		{"missing", []string{"--status", "missing"}, []int64{ids["v3"]}},
 		{"likes", []string{"--min-likes", "2"}, []int64{ids["v1"]}},
 		{"mosaic", []string{"--mosaic-restored"}, []int64{ids["v2"]}},
+		{"subtitle zh", []string{"--subtitle", "zh"}, []int64{ids["v1"]}},
+		{"subtitle none", []string{"--subtitle", "none"}, []int64{ids["v2"], ids["v3"]}},
+		{"subtitle any", []string{"--subtitle", "any"}, []int64{ids["v1"], ids["v2"], ids["v3"]}},
 		{"audio none", []string{"--audio-codec", "none"}, []int64{ids["v3"]}},
 		{"min bitrate", []string{"--min-bitrate", "10000"}, []int64{ids["v2"]}},
 		{"min fps", []string{"--min-fps", "50"}, []int64{ids["v2"]}},
@@ -339,6 +350,23 @@ func TestListLocalMetadataFilters(t *testing.T) {
 			response := decodeList(t, output)
 			assertIDs(t, listIDs(response), tt.want)
 		})
+	}
+}
+
+func TestSubtitleFilterValidation(t *testing.T) {
+	dbPath, ids := fixture(t)
+	code, output, stderr := runCLI(t, dbPath, "list", "--json", "--subtitle", "zh")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, stderr)
+	}
+	response := decodeList(t, output)
+	assertIDs(t, listIDs(response), []int64{ids["v1"]})
+	if !response.Items[0].HasZh {
+		t.Fatalf("list item hasZh = false, want true: %s", output)
+	}
+	code, _, stderr = runCLI(t, dbPath, "list", "--json", "--subtitle", "ja")
+	if code != exitUsage {
+		t.Fatalf("invalid subtitle state exit = %d, stderr = %s; want %d", code, stderr, exitUsage)
 	}
 }
 
@@ -816,7 +844,7 @@ func TestFacetsAndFields(t *testing.T) {
 	if !strings.Contains(output, `"name":"size"`) || !strings.Contains(output, `"name":"studio"`) {
 		t.Fatalf("fields = %s", output)
 	}
-	for _, field := range []string{"watchLaterAt", "javdbRating", "previewStatus", "playlist"} {
+	for _, field := range []string{"watchLaterAt", "javdbRating", "previewStatus", "playlist", "hasZh"} {
 		if !strings.Contains(output, `"name":"`+field+`"`) {
 			t.Fatalf("fields contract missing %q: %s", field, output)
 		}

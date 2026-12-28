@@ -41,6 +41,7 @@ func fieldSpecs() []fieldSpec {
 		{Name: "playlist", Group: "library", Type: "array<int>", Description: "所属片单 ID（0 为稍后再看）", Filters: []string{"--playlist"}},
 		{Name: "previewStatus", Group: "cache", Type: "enum", Values: []string{"ready", "failed", "none", "any"}, Description: "悬停 / 长按预览缓存状态（由持久化缓存表得出）", Filters: []string{"--preview"}},
 		{Name: "mosaicRestored", Group: "library", Type: "bool", Filters: []string{"--mosaic-restored"}},
+		{Name: "hasZh", Group: "library", Type: "bool", Description: "已生成简体中文字幕（字幕记录的只读投影）", Filters: []string{"--subtitle"}},
 		{Name: "unprobed", Group: "local", Type: "bool", Description: "视频编码为空", Filters: []string{"--unprobed"}},
 		{Name: "actors", Group: "scraped", Type: "array<string>", Filters: []string{"--actor"}},
 		{Name: "tags", Group: "scraped", Type: "array<string>", Filters: []string{"--tag"}},

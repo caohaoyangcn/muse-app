@@ -17,6 +17,7 @@ import (
 	"muse-app/backend/platform"
 	"muse-app/backend/playlist"
 	"muse-app/backend/settings"
+	"muse-app/backend/subtitle"
 	"muse-app/backend/tasks"
 	"muse-app/backend/video"
 )
@@ -90,12 +91,16 @@ func openLibrary(global globalOptions, stderr io.Writer) (*libraryHandle, error)
 	// durable tasks/task_attempts/task_work_items tables, so no worker can
 	// write to a read-only handle.
 	taskManager := tasks.NewManager(tasks.NewSQLiteStore(db), log)
+	// Only Availability() is read by the library projection; no model or task
+	// worker is touched, so the read-only guarantee holds.
+	subtitleSvc := subtitle.NewService(subtitle.NewStore(db), dataDir, "", nil, log)
 	lib := api.New(videoSvc, log)
 	lib.SetJavService(javSvc)
 	lib.SetCloudService(cloudSvc)
 	lib.SetPlaylistService(playlistSvc)
 	lib.SetJavDBService(javdbSvc)
 	lib.SetTaskManager(taskManager)
+	lib.SetSubtitleService(subtitleSvc)
 
 	return &libraryHandle{
 		lib:           lib,

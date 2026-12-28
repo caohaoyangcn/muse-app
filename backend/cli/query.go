@@ -184,6 +184,12 @@ func matchesLocal(v video.Video, f *filters) bool {
 	if f.WatchLater && v.WatchLaterAt <= 0 {
 		return false
 	}
+	if f.Subtitle == "zh" && !v.HasZh {
+		return false
+	}
+	if f.Subtitle == "none" && v.HasZh {
+		return false
+	}
 	return true
 }
 

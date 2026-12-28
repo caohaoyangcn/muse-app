@@ -222,6 +222,7 @@ func registerListFlags(fs *flag.FlagSet, f *filters) {
 	fs.BoolVar(&f.WatchLater, "watch-later", false, "只看稍后再看队列中的影片")
 	fs.StringVar(&f.Playlist, "playlist", "", "只看指定片单中的影片：ID（0 为稍后再看）或名称")
 	fs.StringVar(&f.Preview, "preview", "any", "悬停预览缓存状态：any、ready、failed、none")
+	fs.StringVar(&f.Subtitle, "subtitle", "any", "中文字幕状态：any、zh（有中文字幕）、none（无中文字幕）")
 
 	fs.Var(&f.Studios, "studio", "片商，精确匹配，可重复")
 	fs.Var(&f.Series, "series", "系列，精确匹配，可重复")

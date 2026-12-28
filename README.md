@@ -143,6 +143,7 @@ macOS:   ~/Library/Application Support/Muse/
 .\muse-cli.exe list --playlist 稍后再看 --json
 .\muse-cli.exe playlists --json
 .\muse-cli.exe list --min-rating 4 --preview ready --json
+.\muse-cli.exe list --subtitle zh --json
 .\muse-cli.exe tasks --retryable --json
 .\muse-cli.exe task 42 --json
 .\muse-cli.exe previews --json
@@ -151,7 +152,7 @@ macOS:   ~/Library/Application Support/Muse/
 .\muse-cli.exe fields --json
 ```
 
-- **本地文件元数据**：扩展名、大小、时长、宽高、帧率、码率、视频/音频编码、所在盘、文件状态、加入/播放时间、点赞数、是否破马、是否已探测。
+- **本地文件元数据**：扩展名、大小、时长、宽高、帧率、码率、视频/音频编码、所在盘、文件状态、加入/播放时间、点赞数、是否破马、是否已探测、是否已生成简体中文字幕（`--subtitle zh|none`，`hasZh` 为字幕记录的只读投影）。
 - **刮削元数据**：演员、标签、片商、系列、刮削来源、发行日期/年份、有码/无码、刮削状态、封面状态、中文译名状态；`--scraped` / `--unscraped` 可按是否刮削成功分流。
 - **稍后再看与片单**：`--watch-later`、`--playlist <ID|名称>`（ID `0` 为稍后再看）筛选，`--sort watch-later` 排序；`playlists` 列出内置与自定义片单，`show` 会返回影片所属片单。
 - **JavDB 数据**：`--min-rating` / `--max-rating` / `--rated` / `--unrated` 筛选，`--sort rating` 排序；`show` 带 JavDB 快照（评分、同步状态、热门评论），`--no-javdb` 可跳过。

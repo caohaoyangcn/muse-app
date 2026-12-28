@@ -269,6 +269,7 @@ type filters struct {
 	MaxLikes       optionalInt64
 	MosaicRestored bool
 	Unprobed       bool
+	Subtitle       string
 
 	MinRating optionalFloat
 	MaxRating optionalFloat
@@ -307,12 +308,13 @@ type filters struct {
 
 func newFilters() *filters {
 	f := &filters{
-		Status:  "any",
-		TitleZh: "any",
-		Preview: "any",
-		Sort:    "created",
-		Order:   "desc",
-		Limit:   50,
+		Status:   "any",
+		TitleZh:  "any",
+		Preview:  "any",
+		Subtitle: "any",
+		Sort:     "created",
+		Order:    "desc",
+		Limit:    50,
 	}
 	f.AddedAfter.loc = time.Local
 	f.AddedBefore.loc = time.Local
@@ -373,6 +375,11 @@ func (f *filters) validate() error {
 	case "any", "ready", "failed", "none":
 	default:
 		return usageError("--preview 只能是 any、ready、failed 或 none")
+	}
+	switch f.Subtitle {
+	case "any", "zh", "none":
+	default:
+		return usageError("--subtitle 只能是 any、zh 或 none")
 	}
 	switch f.Sort {
 	case "created", "opened", "title", "code", "name", "duration", "size", "width", "height", "resolution", "bitrate", "fps", "likes", "release", "studio", "watch-later", "rating":
