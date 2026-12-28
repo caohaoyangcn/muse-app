@@ -10,6 +10,7 @@ import {
   subtitlePipelineSummary,
   subtitleSidecarNames,
   subtitleSummary,
+  subtitleUsesCustomModelDir,
 } from "./subtitle";
 
 function state(overrides: Partial<VideoSubtitleState> = {}): VideoSubtitleState {
@@ -124,6 +125,15 @@ describe("sidecar names and summaries", () => {
 
 
 describe("subtitle setup helpers", () => {
+  it("detects when a custom model directory overrides catalog downloads", () => {
+    const base = {
+      config: { modelDir: "D:\\AI\\faster-whisper\\large-v3" },
+    } as unknown as SubtitleSetupState;
+    expect(subtitleUsesCustomModelDir(base)).toBe(true);
+    expect(subtitleUsesCustomModelDir({ ...base, config: { ...base.config, modelDir: "   " } })).toBe(false);
+    expect(subtitleUsesCustomModelDir(undefined)).toBe(false);
+  });
+
   it("formats model sizes in friendly units", () => {
     expect(formatSubtitleBytes(1617884929)).toBe("1.6 GB");
     expect(formatSubtitleBytes(483546902)).toBe("484 MB");

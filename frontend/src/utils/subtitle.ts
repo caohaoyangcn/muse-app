@@ -145,6 +145,13 @@ export function formatSubtitleBytes(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
 }
 
+/** True when the custom CTranslate2 directory overrides the catalog selection. */
+export function subtitleUsesCustomModelDir(
+  setup: SubtitleSetupState | null | undefined,
+): boolean {
+  return Boolean(setup?.config.modelDir.trim());
+}
+
 /** Selected model's active download state, if it is downloading or verifying. */
 export function activeSubtitleDownload(
   setup: SubtitleSetupState | null | undefined,

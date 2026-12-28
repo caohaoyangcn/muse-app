@@ -33,7 +33,7 @@ import { cn } from "../lib/utils";
 import { ArrowRight, Captions, Check, Cloud, Compass, FolderSearch, Globe, Keyboard, Languages, LayoutPanelLeft, Puzzle, Server, Sparkles, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { WORKSPACE_RAIL_WIDTH } from "../utils/workspacePrefs";
-import { formatSubtitleBytes, subtitleDownloadPercent } from "../utils/subtitle";
+import { formatSubtitleBytes, subtitleDownloadPercent, subtitleUsesCustomModelDir } from "../utils/subtitle";
 import { formatDateTime } from "../utils/datetime";
 import { lanAccessURL, mobileAccessURL } from "../utils/lan";
 
@@ -2245,6 +2245,9 @@ function SubtitleSettingsSection({ onOpenLLMConfig }: { onOpenLLMConfig: () => v
   const activeModel = setup.models.find(
     (model) => model.download.status === "downloading" || model.download.status === "verifying",
   );
+  const usingCustomModelDir = subtitleUsesCustomModelDir(setup);
+  const customModelOverride = (model: SubtitleModelStatus) =>
+    usingCustomModelDir && model.id === setup.config.modelId;
   const errorModel = setup.models.find((model) => model.download.status === "error");
   const downloadSource = draft.downloadSource || setup.config.downloadSource || "auto";
   const anyDownloading = Boolean(activeModel);
@@ -2260,6 +2263,11 @@ function SubtitleSettingsSection({ onOpenLLMConfig }: { onOpenLLMConfig: () => v
     }
     if (download.status === "verifying") return { label: "校验中", variant: "purple" };
     if (download.status === "error") return { label: "失败", variant: "error" };
+    if (customModelOverride(model)) {
+      return setup.modelReady
+        ? { label: "使用自定义目录", variant: "success" }
+        : { label: "自定义目录不可用", variant: "error" };
+    }
     if (model.installed) return { label: "已下载", variant: "success" };
     return { label: "未下载", variant: "neutral" };
   };
@@ -2298,9 +2306,19 @@ function SubtitleSettingsSection({ onOpenLLMConfig }: { onOpenLLMConfig: () => v
     />
   ) : setup.modelReady ? (
     <Banner
-      description={`${bundledEnv ? "内置运行环境" : "Python 环境"}与 ${activeModelLabel} 模型均已就绪，可以直接在影片详情页生成字幕。`}
+      description={
+        usingCustomModelDir
+          ? "Python 环境与自定义模型目录均已就绪，可以直接在影片详情页生成字幕。"
+          : `${bundledEnv ? "内置运行环境" : "Python 环境"}与 ${activeModelLabel} 模型均已就绪，可以直接在影片详情页生成字幕。`
+      }
       status="success"
       title="字幕环境已就绪"
+    />
+  ) : usingCustomModelDir ? (
+    <Banner
+      description={setup.modelProblem || "当前设置的「自定义模型目录」不可用，请在下方高级设置中检查路径。"}
+      status="warning"
+      title="自定义模型目录不可用"
     />
   ) : (
     <Banner
@@ -2409,6 +2427,16 @@ function SubtitleSettingsSection({ onOpenLLMConfig }: { onOpenLLMConfig: () => v
                         >
                           {busy === `download:${model.id}` ? "取消中…" : "取消"}
                         </Button>
+                      ) : customModelOverride(model) ? (
+                        <span
+                          className={cn(
+                            "px-1 py-1.5 text-[11px]",
+                            setup.modelReady ? "text-[var(--muted)]" : "text-[var(--danger)]",
+                          )}
+                          title="在高级设置中清除「自定义模型目录」后可下载数据目录模型"
+                        >
+                          {setup.modelReady ? "生效中" : "不可用"}
+                        </span>
                       ) : model.installed ? (
                         <Button
                           disabled={busy !== null}
@@ -2480,7 +2508,9 @@ function SubtitleSettingsSection({ onOpenLLMConfig }: { onOpenLLMConfig: () => v
 
           <p className="mb-0 mt-2.5 text-[11px] leading-[1.6] text-[var(--muted)]">
             模型文件很大，下载过程中请保持应用运行。切换模型或删除当前模型不会删除已生成的字幕与识别缓存。
-            {draft.modelDir.trim() ? ` 当前已设置自定义模型目录，实际使用：${setup.resolvedModelDir}` : ""}
+            {usingCustomModelDir
+              ? ` 当前使用自定义模型目录：${setup.resolvedModelDir}；它会覆盖上方模型选择与下载状态，清除后才会使用数据目录中的模型。`
+              : ""}
           </p>
         </section>
 
