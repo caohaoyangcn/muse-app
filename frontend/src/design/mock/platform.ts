@@ -33,6 +33,25 @@ const SERVER_IDLE = {
   urls: [],
   local: "",
   port: 8899,
+  key: "",
+  error: "not running",
+};
+
+const SERVER_RUNNING = {
+  running: true,
+  urls: ["http://localhost:8899", "http://192.168.1.23:8899"],
+  local: "http://192.168.1.23:8899",
+  port: 8899,
+  key: "muse-design-preview",
+};
+
+let mockServerState = { ...SERVER_RUNNING };
+let mockJavDBSettings = {
+  ratingsEnabled: true,
+  commentsEnabled: true,
+  backgroundSync: true,
+  ruleFilterEnabled: true,
+  llmReviewEnabled: true,
 };
 
 // The settings-page preview-batch panel reads its snapshot through Wails
@@ -186,8 +205,32 @@ const STUBS: Record<string, Stub> = {
   GetTourSeen: () => true, // the guided tour stays closed unless asked for
   GetHiddenTags: () => [],
   SetHiddenTags: noop,
-  GetJavBusCookieStatus: () => ({ configured: false }),
-  GetFC2CookieStatus: () => ({ configured: false }),
+  CheckScrapeConnectivity: () => ({
+    proxy: { kind: "system", address: "http://127.0.0.1:7890" },
+    sites: [
+      { id: "javbus", name: "JavBus", host: "javbus.com", reachable: true, statusCode: 200, latencyMs: 286, error: "" },
+      { id: "avmoo", name: "Avmoo", host: "avmoo.shop", reachable: true, statusCode: 412, latencyMs: 412, error: "" },
+      { id: "fc2cmadb", name: "FC2CMADB", host: "fc2cmadb.com", reachable: true, statusCode: 200, latencyMs: 348, error: "" },
+    ],
+  }),
+  GetJavDBExtensionInfo: () => ({
+    endpoint: "http://127.0.0.1:8899",
+    pairingToken: "muse_pk_design_preview",
+    paired: true,
+    connected: true,
+    loggedIn: true,
+    lastSeenAt: Date.now(),
+    version: "1.4.0",
+    ratedCount: 42,
+    totalCount: 128,
+    waitingCount: 12,
+  }),
+  GetJavDBSettings: () => ({ ...mockJavDBSettings }),
+  SetJavDBSettings: (value: unknown) => {
+    mockJavDBSettings = { ...mockJavDBSettings, ...(value as object) };
+  },
+  RotateJavDBPairingToken: () => "muse_pk_design_preview_rotated",
+  SyncJavDB: () => 0,
   GetLLMSettings: () => ({ ...mockLLMSettings }),
   SetLLMSettings: (value: unknown) => {
     const input = value as MockLLMSettingsInput;
@@ -212,7 +255,6 @@ const STUBS: Record<string, Stub> = {
   },
   TranslateMissingTitles: () => 0,
   RetranslateAllTitles: () => 0,
-  GetScrapeProxy: () => "",
   GetServerPort: () => 8899,
   GetLanAccessKey: () => "muse-design-preview",
   RotateLanAccessKey: () => "muse-design-preview",
@@ -251,9 +293,14 @@ const STUBS: Record<string, Stub> = {
     previewBatchState = previewBatchRunning();
     return previewBatchSnapshot();
   },
-  ServerStatus: () => SERVER_IDLE,
-  StartServer: () => ({ ...SERVER_IDLE, running: true, local: "http://127.0.0.1:8899" }),
-  StopServer: noop,
+  ServerStatus: () => ({ ...mockServerState }),
+  StartServer: () => {
+    mockServerState = { ...SERVER_RUNNING };
+    return { ...mockServerState };
+  },
+  StopServer: () => {
+    mockServerState = { ...SERVER_IDLE };
+  },
 
   // ---- library platform calls ----
   RefreshVolumes: () => [],

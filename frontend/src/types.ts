@@ -98,10 +98,6 @@ export type TaskCenterDetail = Omit<
   workItems: TaskWorkItem[];
 };
 
-export type JavBusCookieStatus = {
-  configured: boolean;
-};
-
 /** 统一 LLM 配置与用途；API Key 只以 hasApiKey 表示是否已保存，不回传明文。 */
 export type LLMSettings = main.LLMSettings;
 
@@ -110,8 +106,14 @@ export type LLMSettingsInput = main.LLMSettingsInput;
 export type JavDBSettings = main.JavDBSettings;
 export type JavDBExtensionInfo = Omit<main.JavDBExtensionInfo, "convertValues">;
 
-export type FC2CookieStatus = {
-  configured: boolean;
+/** 刮削当前使用的系统代理路由（凭证已由后端脱敏）。 */
+export type ScrapeProxyRoute = main.ScrapeProxyRoute;
+/** 单个刮削站点的连通测试结果。 */
+export type ScrapeSiteStatus = main.ScrapeSiteStatus;
+/** 设置 → 刮削与连通 的一次站点测试结果。 */
+export type ScrapeConnectivity = Omit<main.ScrapeConnectivity, "convertValues" | "proxy" | "sites"> & {
+  proxy: ScrapeProxyRoute;
+  sites: ScrapeSiteStatus[];
 };
 
 export type VideoStatus = "available" | "missing";

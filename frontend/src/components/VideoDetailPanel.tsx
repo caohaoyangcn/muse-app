@@ -1058,8 +1058,8 @@ export default function VideoDetailPanel({
                   </Button>
                 )}
                 {detail?.errorCode === "provider_auth" && (
-                  <Button onClick={() => onOpenSettings("javbus")} size="sm">
-                    前往 JavBus 设置
+                  <Button onClick={() => onOpenSettings("scrape")} size="sm">
+                    前往刮削与连通
                   </Button>
                 )}
                 {onAction && (

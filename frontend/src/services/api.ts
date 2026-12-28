@@ -23,7 +23,6 @@ import {
   SetPreviewBatchAuto,
   GetTrashRetentionDays,
   GetServerPort,
-  GetScrapeProxy,
   GetHiddenTags,
   GetTourSeen,
   ListCloudConnections,
@@ -58,7 +57,6 @@ import {
   ServerStatus,
   SetVideoWatchLater,
   SetServerPort,
-  SetScrapeProxy,
   SetHiddenTags,
   SetTourSeen,
   SetVideoCover,
@@ -116,10 +114,8 @@ import {
   ScrapeVideosJav,
   SetVideoJavOverride,
   SetTrashRetentionDays,
-  ClearJavBusCookie,
-  GetJavBusCookieStatus,
   GetLanAccessKey,
-  SetJavBusCookie,
+  CheckScrapeConnectivity,
   ClearLLMAPIKey,
   GetLLMSettings,
   SetLLMSettings,
@@ -127,9 +123,6 @@ import {
   TranslateMissingTitles,
   TranslateVideoTitle,
   RetranslateAllTitles,
-  ClearFC2Cookie,
-  GetFC2CookieStatus,
-  SetFC2Cookie,
   CheckJavCodes,
   ListPlaylists,
   PlaylistVideos as ListPlaylistVideos,
@@ -149,13 +142,12 @@ import type {
   Video,
   WatchedDir,
   JavDetail,
+  ScrapeConnectivity,
   JavDBSnapshot,
   JavDBSettings,
   JavDBExtensionInfo,
   JavTask,
   JavTaskOverview,
-  JavBusCookieStatus,
-  FC2CookieStatus,
   LLMSettings,
   LLMSettingsInput,
   CloudConnection,
@@ -539,25 +531,9 @@ export const getServerPort = (): Promise<number> => GetServerPort();
 
 export const setServerPort = (port: number): Promise<void> => SetServerPort(port);
 
-/** 刮削代理地址；空字符串表示直连（仍会读取 HTTP_PROXY/HTTPS_PROXY 环境变量）。 */
-export const getScrapeProxy = (): Promise<string> => GetScrapeProxy();
-
-export const setScrapeProxy = (url: string): Promise<void> => SetScrapeProxy(url);
-
-export const getJavBusCookieStatus = (): Promise<JavBusCookieStatus> =>
-  GetJavBusCookieStatus();
-
-export const setJavBusCookie = (cookie: string): Promise<void> =>
-  SetJavBusCookie(cookie);
-
-export const clearJavBusCookie = (): Promise<void> =>
-  ClearJavBusCookie();
-
-export const getFC2CookieStatus = (): Promise<FC2CookieStatus> => GetFC2CookieStatus();
-
-export const setFC2Cookie = (cookie: string): Promise<void> => SetFC2Cookie(cookie);
-
-export const clearFC2Cookie = (): Promise<void> => ClearFC2Cookie();
+/** 通过系统代理探测各刮削站点是否可连接；不保存任何代理设置。 */
+export const checkScrapeConnectivity = (): Promise<ScrapeConnectivity> =>
+  CheckScrapeConnectivity();
 
 // ---- LLM 配置 ----
 

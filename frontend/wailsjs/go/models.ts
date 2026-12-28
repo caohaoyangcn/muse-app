@@ -933,33 +933,10 @@ export namespace javdb {
 
 export namespace main {
 	
-	export class FC2CookieStatus {
-	    configured: boolean;
-	
-	    static createFrom(source: any = {}) {
-	        return new FC2CookieStatus(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.configured = source["configured"];
-	    }
-	}
-	export class JavBusCookieStatus {
-	    configured: boolean;
-	
-	    static createFrom(source: any = {}) {
-	        return new JavBusCookieStatus(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.configured = source["configured"];
-	    }
-	}
 	export class JavDBExtensionInfo {
 	    endpoint: string;
 	    pairingToken: string;
+	    paired: boolean;
 	    connected: boolean;
 	    loggedIn: boolean;
 	    lastSeenAt: number;
@@ -976,6 +953,7 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.endpoint = source["endpoint"];
 	        this.pairingToken = source["pairingToken"];
+	        this.paired = source["paired"];
 	        this.connected = source["connected"];
 	        this.loggedIn = source["loggedIn"];
 	        this.lastSeenAt = source["lastSeenAt"];
@@ -1053,6 +1031,77 @@ export namespace main {
 	        this.subtitlePolish = source["subtitlePolish"];
 	    }
 	}
+	export class ScrapeSiteStatus {
+	    id: string;
+	    name: string;
+	    host: string;
+	    reachable: boolean;
+	    statusCode: number;
+	    latencyMs: number;
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ScrapeSiteStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.host = source["host"];
+	        this.reachable = source["reachable"];
+	        this.statusCode = source["statusCode"];
+	        this.latencyMs = source["latencyMs"];
+	        this.error = source["error"];
+	    }
+	}
+	export class ScrapeProxyRoute {
+	    kind: string;
+	    address: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ScrapeProxyRoute(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.address = source["address"];
+	    }
+	}
+	export class ScrapeConnectivity {
+	    proxy: ScrapeProxyRoute;
+	    sites: ScrapeSiteStatus[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ScrapeConnectivity(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.proxy = this.convertValues(source["proxy"], ScrapeProxyRoute);
+	        this.sites = this.convertValues(source["sites"], ScrapeSiteStatus);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 
 }
 

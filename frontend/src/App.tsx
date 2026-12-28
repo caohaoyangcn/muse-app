@@ -45,8 +45,8 @@ export default function App() {
   const noticeTimer = useRef<number | null>(null);
   const gridNoticeTimer = useRef<number | null>(null);
   // Which Settings submenu is open. Owned here so the tour can take the user
-  // to 目录监控 / 网络代理 and leave the page usable afterwards. The gear keeps
-  // its old default (服务器); a first run lands on the orientation page and the
+  // to 目录监控 / 刮削与连通 and leave the page usable afterwards. The gear keeps
+  // its old default (局域网访问); a first run lands on the orientation page and the
   // `?` button is the way back to 新手引导.
   const [settingsSection, setSettingsSection] = useState("server");
 

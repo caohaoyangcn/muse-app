@@ -5,10 +5,10 @@ import {video} from '../models';
 import {watch} from '../models';
 import {cloud} from '../models';
 import {subtitle} from '../models';
+import {main} from '../models';
 import {playlist} from '../models';
 import {api} from '../models';
 import {context} from '../models';
-import {main} from '../models';
 import {javdb} from '../models';
 import {tasks} from '../models';
 import {server} from '../models';
@@ -42,13 +42,11 @@ export function CancelVideoSubtitle(arg1:number):Promise<void>;
 
 export function CheckJavCodes(arg1:Array<string>):Promise<Array<jav.JavCodeCheck>>;
 
+export function CheckScrapeConnectivity():Promise<main.ScrapeConnectivity>;
+
 export function ClearArchivedSource(arg1:number):Promise<number>;
 
 export function ClearArchivedVideos():Promise<number>;
-
-export function ClearFC2Cookie():Promise<void>;
-
-export function ClearJavBusCookie():Promise<void>;
 
 export function ClearLLMAPIKey():Promise<void>;
 
@@ -92,11 +90,7 @@ export function EventContext():Promise<context.Context>;
 
 export function FileScanStatus():Promise<video.FileScanStatus>;
 
-export function GetFC2CookieStatus():Promise<main.FC2CookieStatus>;
-
 export function GetHiddenTags():Promise<Array<string>>;
-
-export function GetJavBusCookieStatus():Promise<main.JavBusCookieStatus>;
 
 export function GetJavDBExtensionInfo():Promise<main.JavDBExtensionInfo>;
 
@@ -107,8 +101,6 @@ export function GetLLMSettings():Promise<main.LLMSettings>;
 export function GetLanAccessKey():Promise<string>;
 
 export function GetPreviewBatchState():Promise<video.PreviewBatchState>;
-
-export function GetScrapeProxy():Promise<string>;
 
 export function GetServerPort():Promise<number>;
 
@@ -230,11 +222,7 @@ export function SearchVideos(arg1:string):Promise<Array<video.Video>>;
 
 export function ServerStatus():Promise<server.StartInfo>;
 
-export function SetFC2Cookie(arg1:string):Promise<void>;
-
 export function SetHiddenTags(arg1:Array<string>):Promise<void>;
-
-export function SetJavBusCookie(arg1:string):Promise<void>;
 
 export function SetJavDBSettings(arg1:main.JavDBSettings):Promise<void>;
 
@@ -245,8 +233,6 @@ export function SetLibrary(arg1:api.Library):Promise<void>;
 export function SetPlaylistMembership(arg1:number,arg2:Array<number>,arg3:boolean):Promise<void>;
 
 export function SetPreviewBatchAuto(arg1:boolean):Promise<video.PreviewBatchState>;
-
-export function SetScrapeProxy(arg1:string):Promise<void>;
 
 export function SetServer(arg1:server.Server):Promise<void>;
 

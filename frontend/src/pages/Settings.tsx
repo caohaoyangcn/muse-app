@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { client, getSubtitleSetup, setSubtitleConfig, probeSubtitleEnvironment, startSubtitleModelDownload, cancelSubtitleModelDownload, deleteSubtitleModel, getJavDBExtensionInfo, getJavDBSettings, setJavDBSettings, rotateJavDBPairingToken, syncJavDB, getServerPort, serverStatus, setServerPort, listWatchDirs, addWatchDir, removeWatchDir, pickWatchDir, rescanWatchDirs, getJavBusCookieStatus, getLanAccessKey, rotateLanAccessKey, setJavBusCookie, clearJavBusCookie, getFC2CookieStatus, setFC2Cookie, clearFC2Cookie, getLLMSettings, setLLMSettings, clearLLMAPIKey, testLLMSettings, translateMissingTitles, retranslateAllTitles, getScrapeProxy, setScrapeProxy, getTrashRetentionDays, setTrashRetentionDays, purgeExpiredTrash, scrapeVideosJav, listCloudConnections, archiveCloudConnection, enableCloudConnection, saveCloudConnection, deleteCloudConnection, testCloudConnection, cloudStorageAvailable } from "../services/desktop";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { client, getSubtitleSetup, setSubtitleConfig, probeSubtitleEnvironment, startSubtitleModelDownload, cancelSubtitleModelDownload, deleteSubtitleModel, getJavDBExtensionInfo, getJavDBSettings, setJavDBSettings, rotateJavDBPairingToken, syncJavDB, getServerPort, serverStatus, stopServer, setServerPort, listWatchDirs, addWatchDir, removeWatchDir, pickWatchDir, rescanWatchDirs, getLanAccessKey, rotateLanAccessKey, getLLMSettings, setLLMSettings, clearLLMAPIKey, testLLMSettings, translateMissingTitles, retranslateAllTitles, getTrashRetentionDays, setTrashRetentionDays, purgeExpiredTrash, scrapeVideosJav, checkScrapeConnectivity, listCloudConnections, archiveCloudConnection, enableCloudConnection, saveCloudConnection, deleteCloudConnection, testCloudConnection, cloudStorageAvailable } from "../services/desktop";
 import type {
   CloudConnection,
   CloudConnectionInput,
@@ -11,9 +11,13 @@ import type {
   SubtitleEnvironmentStatus,
   SubtitleModelStatus,
   JavDBSettings,
+  ScrapeConnectivity,
+  ScrapeProxyRoute,
+  ServerStartInfo,
   WorkspaceTabsOrientation,
   WatchedDir,
 } from "../types";
+import qrcode from "qrcode-generator";
 import { BrowserOpenURL } from "../../wailsjs/runtime";
 import { invalidate } from "../services/live";
 import ConfirmDialog from "../components/ConfirmDialog";
@@ -26,12 +30,14 @@ import { Disclosure } from "../ui/disclosure";
 import { useHoverPreviewPref } from "../hooks/useHoverPreviewPref";
 import { writeHoverPreviewEnabled } from "../utils/hoverPreviewPref";
 import { cn } from "../lib/utils";
-import { ArrowRight, Captions, Check, Cloud, Compass, Cookie, FolderSearch, Globe, Keyboard, Languages, LayoutPanelLeft, Puzzle, Server, Sparkles, Trash2 } from "lucide-react";
+import { ArrowRight, Captions, Check, Cloud, Compass, FolderSearch, Globe, Keyboard, Languages, LayoutPanelLeft, Puzzle, Server, Sparkles, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { WORKSPACE_RAIL_WIDTH } from "../utils/workspacePrefs";
 import { formatSubtitleBytes, subtitleDownloadPercent } from "../utils/subtitle";
+import { formatDateTime } from "../utils/datetime";
+import { lanAccessURL, mobileAccessURL } from "../utils/lan";
 
-type SectionKey = "guide" | "appearance" | "server" | "watch" | "trash" | "cloud" | "proxy" | "javbus" | "fc2" | "llm" | "translation" | "subtitle" | "extension";
+type SectionKey = "guide" | "appearance" | "server" | "watch" | "trash" | "cloud" | "scrape" | "llm" | "translation" | "subtitle" | "extension";
 
 const DEFAULT_PORT = 8899;
 const DEFAULT_TRASH_RETENTION_DAYS = 14;
@@ -46,9 +52,7 @@ const NAV: { key: SectionKey; label: string; icon: LucideIcon }[] = [
   { key: "watch", label: "目录监控", icon: FolderSearch },
   { key: "trash", label: "回收站", icon: Trash2 },
   { key: "cloud", label: "网盘（可选）", icon: Cloud },
-  { key: "proxy", label: "网络代理", icon: Globe },
-  { key: "javbus", label: "JavBus", icon: Cookie },
-  { key: "fc2", label: "FC2CMADB", icon: Cookie },
+  { key: "scrape", label: "刮削与连通", icon: Globe },
   { key: "llm", label: "LLM 配置", icon: Sparkles },
   { key: "translation", label: "片名翻译", icon: Languages },
   { key: "subtitle", label: "字幕", icon: Captions },
@@ -61,7 +65,7 @@ const NAV: { key: SectionKey; label: string; icon: LucideIcon }[] = [
  * are auto-imported into the favorites.
  *
  * The active submenu is controlled by the shell so the guided tour can open
- * 目录监控 / 网络代理 itself, and leave the user on a usable page afterwards.
+ * 目录监控 / 刮削与连通 itself, and leave the user on a usable page afterwards.
  */
 export default function Settings({
   onClose,
@@ -133,9 +137,7 @@ export default function Settings({
           {active === "watch" && <WatchSection />}
           {active === "trash" && <TrashSection />}
           {active === "cloud" && <CloudSection />}
-          {active === "proxy" && <ProxySection />}
-          {active === "javbus" && <JavBusSection />}
-          {active === "fc2" && <FC2Section />}
+          {active === "scrape" && <ScrapeSection />}
           {active === "llm" && <LLMConfigSection />}
           {active === "translation" && (
             <TitleTranslationSection onOpenLLMConfig={() => onSectionChange("llm")} />
@@ -161,7 +163,7 @@ function GuideSection({ onStartTour }: { onStartTour: () => void }) {
       <h2 className="m-0 text-[17px] font-semibold leading-6">新手引导</h2>
       <p className="mb-5 mt-1 max-w-[560px] text-[12px] leading-5 text-[var(--muted)]">
         用一两分钟把界面和常用操作过一遍。引导会依次指给你看标签筛选、添加视频、刮削、手机访问，
-        以及目录监控和代理这两处新手最容易卡住的地方。
+        以及目录监控和刮削连通这两处新手最容易卡住的地方。
       </p>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -392,7 +394,10 @@ function ServerSection() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [running, setRunning] = useState(false);
+  const [status, setStatus] = useState<ServerStartInfo | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusError, setStatusError] = useState("");
 
@@ -406,14 +411,14 @@ function ServerSection() {
 
   const load = useCallback(async () => {
     try {
-      const [current, status, key] = await Promise.all([
+      const [current, nextStatus, key] = await Promise.all([
         getServerPort(),
         serverStatus(),
         getLanAccessKey(),
       ]);
       setPort(String(current));
-      setRunning(status?.running ?? false);
-      setStatusError(status?.error && status.error !== "not running" ? status.error : "");
+      setStatus(nextStatus);
+      setStatusError(nextStatus?.error && nextStatus.error !== "not running" ? nextStatus.error : "");
       setAccessKey(key ?? "");
     } catch (e) {
       setError(String(e));
@@ -425,6 +430,12 @@ function ServerSection() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const running = status?.running ?? false;
+  const lanURL = lanAccessURL(status?.urls);
+  const keyForURL = accessKey || status?.key || "";
+  const loginURL = useMemo(() => mobileAccessURL(lanURL, keyForURL), [lanURL, keyForURL]);
+  const qrValue = running && lanURL && keyForURL ? loginURL : "";
 
   const save = async () => {
     const value = Number.parseInt(port.trim(), 10);
@@ -445,6 +456,46 @@ function ServerSection() {
     }
   };
 
+  const refreshQr = async () => {
+    setLinkError(null);
+    setLinkCopied(false);
+    try {
+      const [nextStatus, key] = await Promise.all([serverStatus(), getLanAccessKey()]);
+      setStatus(nextStatus);
+      setStatusError(nextStatus?.error && nextStatus.error !== "not running" ? nextStatus.error : "");
+      setAccessKey(key ?? "");
+    } catch (e) {
+      setLinkError(String(e));
+    }
+  };
+
+  const stopLan = async () => {
+    setStopping(true);
+    setLinkError(null);
+    try {
+      await stopServer();
+      const nextStatus = await serverStatus();
+      setStatus(nextStatus);
+      setStatusError(nextStatus?.error && nextStatus.error !== "not running" ? nextStatus.error : "");
+    } catch (e) {
+      setLinkError(String(e));
+    } finally {
+      setStopping(false);
+    }
+  };
+
+  const copyLink = async (value: string) => {
+    if (!value) return;
+    setLinkError(null);
+    try {
+      await navigator.clipboard.writeText(value);
+      setLinkCopied(true);
+      window.setTimeout(() => setLinkCopied(false), 1500);
+    } catch {
+      setLinkError("复制链接失败，请手动选择文本复制。");
+    }
+  };
+
   const copyKey = async () => {
     try {
       await navigator.clipboard.writeText(accessKey);
@@ -460,6 +511,7 @@ function ServerSection() {
     setRotating(true);
     setKeyError(null);
     setKeyNotice(null);
+    setLinkCopied(false);
     try {
       const next = await rotateLanAccessKey();
       setAccessKey(next);
@@ -472,101 +524,199 @@ function ServerSection() {
     }
   };
 
+  const statusBanner = !running ? (
+    statusError ? (
+      <Banner description={statusError} status="error" title="局域网服务启动失败" />
+    ) : (
+      <Banner
+        description="点击应用顶部的「局域网访问」启动服务后，这里会显示二维码和访问链接。"
+        status="warning"
+        title="局域网服务当前未启动"
+      />
+    )
+  ) : !lanURL ? (
+    <Banner
+      description="请确认电脑已连接 Wi-Fi / 网线，并且没有只拿到 VPN 或 APIPA 地址（169.254.x.x）。修复后重新启动局域网访问。"
+      status="warning"
+      title="未找到可与手机互通的局域网 IP"
+    />
+  ) : statusError ? (
+    <Banner description={statusError} status="error" title="局域网服务异常" />
+  ) : null;
+
   return (
-    <section className="max-w-[640px]">
+    <section className="max-w-[760px]">
       <h2 className="m-0 text-[17px] font-semibold leading-6">局域网访问</h2>
-      <p className="mb-5 mt-1 max-w-[560px] text-[12px] leading-5 text-[var(--muted)]">
-        应用启动时会自动开启局域网 Web 服务器，顶部会显示手机可访问的地址（含访问口令）。服务器使用固定端口，方便你记住访问地址；修改端口后需重新启动服务器才生效。
+      <p className="mb-5 mt-1 max-w-[680px] text-[12px] leading-5 text-[var(--muted)]">
+        应用启动时会自动开启局域网 Web 服务器。手机与电脑连接同一个 Wi-Fi 后，扫描二维码或打开带口令的链接即可浏览收藏。
+        服务器使用固定端口，修改端口后需重新启动服务器才生效。
       </p>
 
       {loading ? (
-        <div className="flex min-h-[320px] h-full items-center justify-center text-[var(--muted)]">加载中…</div>
+        <div className="flex min-h-[320px] items-center justify-center gap-2.5 text-[var(--muted)]">
+          <Spinner label="读取局域网服务状态中…" size="sm" />
+          正在读取局域网服务状态…
+        </div>
       ) : (
-        <div className="flex max-w-[560px] flex-col gap-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-5">
-          <label className="mb-2 block text-[12px] text-[var(--muted)]" htmlFor="server-port">
-            固定端口
-          </label>
-          <div className="flex items-center gap-2.5">
-            <Input
-              id="server-port"
-              className="w-[150px]"
-              type="number"
-              min={1}
-              max={65535}
-              inputMode="numeric"
-              value={port}
-              onChange={(e) => {
-                setPort(e.target.value);
-                setSaved(false);
-              }}
-              placeholder="例：8899"
-              disabled={running}
-            />
-            <Button
-              className="shrink-0 whitespace-nowrap"
-              variant="primary"
-              onClick={() => void save()}
-              disabled={saving || running}
-            >
-              {saving ? "保存中…" : "保存"}
-            </Button>
-            <Button
-              className="shrink-0 whitespace-nowrap"
-              onClick={() => {
-                setPort(String(DEFAULT_PORT));
-                setSaved(false);
-              }}
-              disabled={running}
-            >
-              恢复默认
-            </Button>
-          </div>
-          {running ? (
-            <p className="mt-2.5 text-[13px] text-[#e0b64f]">
-              服务器正在运行，请先停止后再修改端口。
-            </p>
-          ) : (
-            <p className="mt-2.5 text-[13px] text-[var(--muted)]">默认端口为 8899。</p>
-          )}
-          {saved && <p className="mt-2.5 text-[13px] text-[#7ad9a2]">已保存 ✓</p>}
-          {error && <p className="mt-2.5 text-[13px] text-[var(--danger)]">{error}</p>}
-          {statusError && (
-            <p className="mt-2.5 text-[13px] leading-5 text-[var(--danger)]">{statusError}</p>
-          )}
+        <div className="flex max-w-[760px] flex-col gap-3.5">
+          {statusBanner}
 
-          <div className="border-t border-[var(--border)] pt-5">
-            <h3 className="m-0 mb-1.5 text-[14px] font-semibold leading-5">访问口令</h3>
-            <p className="mb-3 max-w-[520px] text-[12px] leading-5 text-[var(--muted)]">
-              浏览、串流、缩略图和所有写操作都需要这个口令。手机首次打开时输入一次，之后由浏览器记住；口令只在这台电脑上显示。
+          <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
+            <h3 className="m-0 text-[13px] font-semibold">手机扫码打开</h3>
+            <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">
+              二维码里包含当前局域网地址和访问口令，手机扫码后自动登录；也可以复制链接发到手机。
             </p>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <code className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel-2)] px-3 py-2 font-mono text-sm tracking-[0.08em]">
-                {accessKey
-                  ? revealKey
-                    ? groupedKey(accessKey)
-                    : "••••-••••-••••-••••"
-                  : "加载中…"}
-              </code>
-              <Button onClick={() => setRevealKey((value) => !value)} disabled={!accessKey}>
-                {revealKey ? "隐藏" : "显示"}
-              </Button>
-              <Button onClick={() => void copyKey()} disabled={!accessKey}>
-                {keyCopied ? "已复制 ✓" : "复制"}
-              </Button>
-              <Button
-                variant="danger"
-                onClick={() => setConfirmRotate(true)}
-                disabled={!accessKey || rotating}
-              >
-                {rotating ? "更换中…" : "更换口令"}
-              </Button>
+            <div className="mt-3 flex flex-wrap items-start gap-[18px]">
+              {qrValue ? (
+                <>
+                  <AccessQrCode value={qrValue} />
+                  <div className="min-w-[220px] flex-1">
+                    <div className="text-[12px] font-medium">手机访问链接</div>
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <code className="min-w-0 flex-1 truncate rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel-2)] px-2.5 py-2 font-mono text-[11px] text-[var(--text)]">
+                        {qrValue}
+                      </code>
+                      <Button
+                        className="shrink-0 whitespace-nowrap"
+                        onClick={() => void copyLink(qrValue)}
+                        size="sm"
+                      >
+                        {linkCopied ? "已复制 ✓" : "复制链接"}
+                      </Button>
+                    </div>
+                    <p className="mb-0 mt-2 text-[11px] leading-[1.6] text-[var(--faint)]">
+                      链接中的口令与下方「访问口令」相同；更换口令后二维码和旧链接都会失效。
+                    </p>
+                    {linkError && <p className="mb-0 mt-2 text-[11px] leading-[1.6] text-[var(--danger)]">{linkError}</p>}
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      <Button onClick={() => void refreshQr()} size="sm">
+                        刷新二维码
+                      </Button>
+                      <Button disabled={stopping} onClick={() => void stopLan()} size="sm">
+                        {stopping ? "停止中…" : "停止局域网访问"}
+                      </Button>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="flex size-[164px] shrink-0 items-center justify-center rounded-[10px] border border-dashed border-[var(--border)] bg-[var(--panel-2)] p-5 text-center text-[11px] leading-5 text-[var(--faint)]">
+                  {running
+                    ? lanURL
+                      ? "正在读取访问口令…"
+                      : "未找到可用局域网地址"
+                    : "启动局域网服务后生成二维码"}
+                </div>
+              )}
             </div>
-            {keyNotice && <p className="mt-2.5 text-[13px] text-[#7ad9a2]">{keyNotice}</p>}
-            {keyError && <p className="mt-2.5 text-[13px] text-[var(--danger)]">{keyError}</p>}
-            <p className="mt-2.5 text-[13px] text-[var(--muted)]">
-              轮换后所有设备与已复制的播放地址立即失效，适合怀疑口令外泄时使用。
-            </p>
-          </div>
+          </section>
+
+          <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
+            <h3 className="m-0 text-[13px] font-semibold">手机打不开时的 3 个检查项</h3>
+            <ol className="mb-0 mt-2 list-decimal space-y-1 pl-5 text-[12px] leading-[1.85] text-[var(--muted)] marker:text-[var(--warning)]">
+              <li>
+                <strong className="font-medium text-[var(--text)]">Windows 防火墙是否放行</strong>
+                ：右键 Muse.exe →「以管理员身份运行」一次，让应用自动添加放行规则；也可以在 Windows 安全中心手动允许 Muse。
+              </li>
+              <li>
+                <strong className="font-medium text-[var(--text)]">手机和电脑是否在同一 Wi-Fi</strong>
+                ：确认路由器没有开启「访客网络」或「AP 隔离」。
+              </li>
+              <li>
+                <strong className="font-medium text-[var(--text)]">手机侧代理 / VPN</strong>
+                ：关闭手机 VPN、私有 DNS 和代理；并确认浏览器打开的是当前顶部显示的地址与端口。
+              </li>
+            </ol>
+          </section>
+
+          <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
+            <h3 className="m-0 text-[13px] font-semibold">固定端口与访问口令</h3>
+
+            <div className="mt-3.5">
+              <label className="mb-1.5 block text-[12px] font-medium" htmlFor="server-port">
+                固定端口
+              </label>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="w-[150px] shrink-0">
+                  <Input
+                    id="server-port"
+                    className="w-full"
+                    type="number"
+                    min={1}
+                    max={65535}
+                    inputMode="numeric"
+                    value={port}
+                    onChange={(e) => {
+                      setPort(e.target.value);
+                      setSaved(false);
+                    }}
+                    placeholder="例：8899"
+                    disabled={running}
+                  />
+                </div>
+                <Button
+                  className="shrink-0 whitespace-nowrap"
+                  variant="primary"
+                  onClick={() => void save()}
+                  disabled={saving || running}
+                >
+                  {saving ? "保存中…" : "保存"}
+                </Button>
+                <Button
+                  className="shrink-0 whitespace-nowrap"
+                  onClick={() => {
+                    setPort(String(DEFAULT_PORT));
+                    setSaved(false);
+                  }}
+                  disabled={running}
+                >
+                  恢复默认
+                </Button>
+              </div>
+              {running ? (
+                <p className="mb-0 mt-2 text-[12px] leading-5 text-[#e0b64f]">
+                  服务器正在运行，请先停止后再修改端口。
+                </p>
+              ) : (
+                <p className="mb-0 mt-2 text-[12px] leading-5 text-[var(--muted)]">默认端口为 8899。</p>
+              )}
+              {saved && <p className="mb-0 mt-2 text-[12px] text-[#7ad9a2]">已保存 ✓</p>}
+              {error && <p className="mb-0 mt-2 break-words text-[12px] text-[var(--danger)]">{error}</p>}
+            </div>
+
+            <div className="mt-4 border-t border-[var(--border)] pt-4">
+              <div className="text-[12px] font-medium">访问口令</div>
+              <p className="mb-3 mt-1 max-w-[520px] text-[12px] leading-5 text-[var(--muted)]">
+                浏览、串流、缩略图和所有写操作都需要这个口令。手机首次打开时输入一次，之后由浏览器记住；口令只在这台电脑上显示。
+              </p>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <code className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel-2)] px-3 py-2 font-mono text-sm tracking-[0.08em]">
+                  {accessKey
+                    ? revealKey
+                      ? groupedKey(accessKey)
+                      : "••••-••••-••••-••••"
+                    : "加载中…"}
+                </code>
+                <Button onClick={() => setRevealKey((value) => !value)} disabled={!accessKey}>
+                  {revealKey ? "隐藏" : "显示"}
+                </Button>
+                <Button onClick={() => void copyKey()} disabled={!accessKey}>
+                  {keyCopied ? "已复制 ✓" : "复制"}
+                </Button>
+                <Button
+                  variant="danger"
+                  onClick={() => setConfirmRotate(true)}
+                  disabled={!accessKey || rotating}
+                >
+                  {rotating ? "更换中…" : "更换口令"}
+                </Button>
+              </div>
+              {keyNotice && <p className="mb-0 mt-2.5 text-[13px] text-[#7ad9a2]">{keyNotice}</p>}
+              {keyError && <p className="mb-0 mt-2.5 text-[13px] text-[var(--danger)]">{keyError}</p>}
+              <p className="mb-0 mt-2.5 text-[12px] leading-5 text-[var(--muted)]">
+                轮换后所有设备与已复制的播放地址立即失效，适合怀疑口令外泄时使用。
+              </p>
+            </div>
+          </section>
         </div>
       )}
 
@@ -582,6 +732,24 @@ function ServerSection() {
         />
       )}
     </section>
+  );
+}
+
+/** Renders the LAN login URL as a scannable QR code (white quiet zone for dark UI). */
+function AccessQrCode({ value }: { value: string }) {
+  const svg = useMemo(() => {
+    const qr = qrcode(0, "M");
+    qr.addData(value);
+    qr.make();
+    return qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+  }, [value]);
+  return (
+    <div
+      aria-label="手机访问二维码"
+      className="size-[164px] shrink-0 rounded-[10px] bg-white p-2.5 [&_svg]:block [&_svg]:size-full"
+      dangerouslySetInnerHTML={{ __html: svg }}
+      role="img"
+    />
   );
 }
 
@@ -732,279 +900,232 @@ function TrashSection() {
   );
 }
 
-function ProxySection() {
-  const [proxy, setProxy] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+const SCRAPE_SITE_PREVIEW = [
+  { id: "javbus", name: "JavBus", host: "javbus.com" },
+  { id: "avmoo", name: "Avmoo", host: "avmoo.shop" },
+  { id: "fc2cmadb", name: "FC2CMADB", host: "fc2cmadb.com" },
+];
 
-  const load = useCallback(async () => {
-    try {
-      setProxy(await getScrapeProxy());
-      setError(null);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const save = async () => {
-    const value = proxy.trim();
-    setError(null);
-    setSaved(false);
-    setSaving(true);
-    try {
-      await setScrapeProxy(value);
-      // Show the canonical form the backend stored (e.g. scheme added).
-      setProxy(await getScrapeProxy());
-      setSaved(true);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const clear = async () => {
-    setError(null);
-    setSaved(false);
-    setSaving(true);
-    try {
-      await setScrapeProxy("");
-      setProxy("");
-      setSaved(true);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <section data-tour="settings-panel-proxy" className="max-w-[640px]">
-      <h2 className="m-0 text-[17px] font-semibold leading-6">网络代理</h2>
-      <p className="mb-5 mt-1 max-w-[560px] text-[12px] leading-5 text-[var(--muted)]">
-        刮削请求（JavBus、FC2CMADB 及封面下载）默认直连。Muse 不会读取系统代理设置，
-        需要在这里单独填写代理地址。保存后立即生效，无需重启应用。
-      </p>
-
-      {loading ? (
-        <div className="flex min-h-[320px] h-full items-center justify-center text-[var(--muted)]">加载中…</div>
-      ) : (
-        <div className="flex max-w-[560px] flex-col gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-5">
-          <label className="mb-2 block text-[12px] text-[var(--muted)]" htmlFor="scrape-proxy">
-            代理地址
-          </label>
-          <Input
-            id="scrape-proxy"
-            className="w-full"
-            value={proxy}
-            onChange={(e) => {
-              setProxy(e.target.value);
-              setSaved(false);
-              setError(null);
-            }}
-            placeholder="例：http://127.0.0.1:7890"
-            autoComplete="off"
-            spellCheck={false}
-            aria-describedby="scrape-proxy-help"
-          />
-          <p id="scrape-proxy-help" className="m-0 text-[12px] leading-5 text-[var(--muted)]">
-            支持 <code>http</code>、<code>https</code>、<code>socks5</code>，端口必填；地址中可包含
-            <code>用户名:密码@</code>。留空并保存即恢复直连（此时仍读取
-            <code>HTTP_PROXY</code>/<code>HTTPS_PROXY</code> 环境变量）。
-          </p>
-          {proxy.trim() ? (
-            <p className="m-0 text-[12px] leading-5 text-[var(--muted)]">
-              当前为代理模式：若代理不可用，刮削任务会以 network 错误结束。
-            </p>
-          ) : (
-            <p className="m-0 text-[12px] leading-5 text-[var(--muted)]">当前为直连模式。</p>
-          )}
-
-          <div className="mt-1 flex flex-wrap gap-2.5">
-            <Button className="whitespace-nowrap" variant="primary" onClick={() => void save()} disabled={saving}>
-              {saving ? "保存中…" : "保存"}
-            </Button>
-            <Button className="whitespace-nowrap" onClick={() => void clear()} disabled={saving || !proxy.trim()}>
-              恢复直连
-            </Button>
-          </div>
-          {saved && !error && <p className="m-0 text-[12px] text-[#7ad9a2]">已保存 ✓</p>}
-          {error && <p className="m-0 text-[12px] text-[var(--danger)]">{error}</p>}
-        </div>
-      )}
-    </section>
-  );
+function proxyRouteLabel(route?: ScrapeProxyRoute | null): string {
+  if (!route) return "跟随系统代理（尚未测试）";
+  if (route.kind === "system") {
+    return route.address ? `系统代理 · ${route.address}` : "系统代理";
+  }
+  if (route.kind === "environment") {
+    return route.address ? `环境变量代理 · ${route.address}` : "环境变量代理";
+  }
+  return "未检测到系统代理（当前直连）";
 }
 
-function JavBusSection() {
-  const [cookie, setCookie] = useState("");
-  const [configured, setConfigured] = useState(false);
-  const [showCookie, setShowCookie] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [clearing, setClearing] = useState(false);
+/**
+ * 刮削与连通：Muse has no proxy setting of its own; scraping follows the
+ * system proxy. This page tests the metadata sites through that same route and
+ * keeps the batch-scrape actions that used to live under JavBus.
+ */
+function ScrapeSection() {
+  const [report, setReport] = useState<ScrapeConnectivity | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [testError, setTestError] = useState<string | null>(null);
   const [batchMode, setBatchMode] = useState<"pending" | "force" | null>(null);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [batchNotice, setBatchNotice] = useState<{
+    tone: "success" | "muted" | "danger";
+    text: string;
+  } | null>(null);
 
-  const load = useCallback(async () => {
+  const testScrape = async () => {
+    setTesting(true);
+    setTestError(null);
+    setReport(null);
     try {
-      const status = await getJavBusCookieStatus();
-      setConfigured(status.configured);
-      setError(null);
+      setReport(await checkScrapeConnectivity());
     } catch (e) {
-      setError(String(e));
+      setTestError(String(e));
     } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const save = async () => {
-    const value = cookie.trim();
-    if (!value) {
-      setError("请输入完整的 Cookie 请求头内容");
-      return;
-    }
-
-    setError(null);
-    setSaved(false);
-    setSaving(true);
-    try {
-      await setJavBusCookie(value);
-      setConfigured(true);
-      setCookie("");
-      setShowCookie(false);
-      setSaved(true);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const clear = async () => {
-    setError(null);
-    setSaved(false);
-    setClearing(true);
-    try {
-      await clearJavBusCookie();
-      setConfigured(false);
-      setCookie("");
-      setShowCookie(false);
-      setSaved(true);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setClearing(false);
+      setTesting(false);
     }
   };
 
   const scrapeLibrary = async (force: boolean) => {
-    setError(null);
-    setSaved(false);
+    setBatchNotice(null);
     setBatchMode(force ? "force" : "pending");
     try {
       const queued = await scrapeVideosJav(force);
-      setSaved(true);
-      setError(queued > 0 ? `已将 ${queued} 个视频加入刮削队列，任务将在后台处理。` : "没有需要加入队列的视频。 ");
+      setBatchNotice(
+        queued > 0
+          ? {
+              tone: "success",
+              text: `已将 ${queued} 个视频加入刮削队列，任务将在后台处理。`,
+            }
+          : { tone: "muted", text: "没有需要加入队列的视频。" },
+      );
     } catch (e) {
-      setError(String(e));
+      setBatchNotice({ tone: "danger", text: String(e) });
     } finally {
       setBatchMode(null);
     }
   };
 
+  const siteCount = report?.sites.length ?? 0;
+  const anyReachable = report?.sites.some((site) => site.reachable) ?? false;
+  const allReachable = siteCount > 0 && (report?.sites.every((site) => site.reachable) ?? false);
+  const routeText = proxyRouteLabel(report?.proxy);
+
+  const banner = testError ? (
+    <Banner description={testError} status="error" title="连通性测试失败" />
+  ) : testing ? (
+    <Banner
+      description="正在通过系统代理依次连接 JavBus、Avmoo 与 FC2CMADB，请稍候…"
+      status="info"
+      title="正在测试站点连通性"
+    />
+  ) : report && siteCount === 0 ? (
+    <Banner description="后端没有返回可测试的刮削站点。" status="error" title="没有可测试的站点" />
+  ) : allReachable ? (
+    <Banner
+      description="Muse 会自动跟随系统代理，无需在应用内另行填写代理地址。"
+      status="success"
+      title={`${siteCount} 个刮削站点均可连接`}
+    />
+  ) : report ? (
+    <Banner
+      description="Muse 会自动跟随系统代理。请先确认你的代理软件已启动、系统代理已开启，并且没有把 Muse 加入绕过列表；再检查网络、防火墙或稍后重试。"
+      status="warning"
+      title={anyReachable ? "部分站点无法连接" : "刮削站点均无法连接"}
+    />
+  ) : (
+    <Banner
+      description="Muse 会自动跟随 Windows / macOS 的系统代理；如果站点打不开，通常是代理未开启或被防火墙拦截。"
+      status="info"
+      title="先测一下能否连上刮削站点"
+    />
+  );
+
+  const siteRowClass =
+    "flex items-center gap-3 border-t border-[var(--border)] py-2.5 first:border-t-0 first:pt-1";
+
   return (
-    <section className="max-w-[640px]">
-      <h2 className="m-0 text-[17px] font-semibold leading-6">JavBus</h2>
-      <p className="mb-5 mt-1 max-w-[560px] text-[12px] leading-5 text-[var(--muted)]">
-        配置 JavBus 刮削使用的 Cookie。请粘贴浏览器请求中的完整 Cookie 头内容，Cookie 只用于刮削请求，页面不会回填或显示已保存的真实值，也不会写入日志。
+    <section data-tour="settings-panel-scrape" className="max-w-[760px]">
+      <h2 className="m-0 text-[17px] font-semibold leading-6">刮削与连通</h2>
+      <p className="mb-5 mt-1 max-w-[680px] text-[12px] leading-5 text-[var(--muted)]">
+        刮削会自动跟随系统代理与系统网络设置，无需在 Muse 里单独配置代理或 Cookie。这里可以检查各刮削站点是否可连接，并执行批量刮削。
       </p>
 
-      {loading ? (
-        <div className="flex min-h-[320px] h-full items-center justify-center text-[var(--muted)]">加载中…</div>
-      ) : (
-        <div className="flex max-w-[560px] flex-col gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-5">
-          <div className="flex items-center gap-2 text-[12px]">
-            <span className="text-[var(--muted)]">当前状态：</span>
-            <span className={configured ? "text-[#7ad9a2]" : "text-[var(--muted)]"}>
-              {configured ? "已配置" : "未配置"}
-            </span>
-          </div>
+      <div className="flex max-w-[760px] flex-col gap-3.5">
+        {banner}
 
-          <label className="mb-2 block text-[12px] text-[var(--muted)]" htmlFor="javbus-cookie">
-            Cookie
-          </label>
-          <div className="flex items-center gap-2.5">
-            <Input
-              id="javbus-cookie"
-              className="min-w-0 flex-1"
-              type={showCookie ? "text" : "password"}
-              value={cookie}
-              onChange={(e) => {
-                setCookie(e.target.value);
-                setSaved(false);
-                setError(null);
-              }}
-              placeholder="粘贴完整 Cookie 头内容"
-              autoComplete="off"
-              spellCheck={false}
-              aria-describedby="javbus-cookie-help"
-            />
+        <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
+          <div className="flex flex-wrap items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <h3 className="m-0 text-[13px] font-semibold">站点连通性</h3>
+              <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">
+                当前路由：
+                <strong className="font-medium text-[var(--text)]">{routeText}</strong>
+              </p>
+            </div>
             <Button
               className="shrink-0 whitespace-nowrap"
-              onClick={() => setShowCookie((visible) => !visible)}
-              disabled={!cookie}
-              aria-label={showCookie ? "隐藏 Cookie" : "显示 Cookie"}
-              tooltip={showCookie ? "隐藏 Cookie" : "显示 Cookie"}
+              disabled={testing}
+              onClick={() => void testScrape()}
+              size="sm"
+              variant="primary"
             >
-              {showCookie ? "隐藏" : "显示"}
+              {testing ? "测试中…" : "测试全部站点"}
             </Button>
           </div>
-          <p id="javbus-cookie-help" className="m-0 text-[12px] leading-5 text-[var(--muted)]">
-            只粘贴请求头中 <code>Cookie:</code> 后面的完整内容，例如 <code>PHPSESSID=…; existmag=…</code>。保存后输入框会清空，仅保留“已配置”状态。
+
+          <div className="mt-3">
+            {report ? (
+              report.sites.map((site) => (
+                <div className={siteRowClass} key={site.id}>
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "size-2 shrink-0 rounded-full",
+                      site.reachable ? "bg-[var(--success)]" : "bg-[var(--danger)]",
+                    )}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[12px] font-medium">{site.name}</div>
+                    <div className="break-words text-[11px] leading-[1.55] text-[var(--muted)]">
+                      {site.host} ·{" "}
+                      {site.reachable
+                        ? `站点已响应${site.statusCode ? `（HTTP ${site.statusCode}）` : ""}`
+                        : `无法连接：${site.error || "未知错误"}`}
+                    </div>
+                  </div>
+                  <div
+                    className={cn(
+                      "shrink-0 whitespace-nowrap text-right text-[11px]",
+                      site.reachable ? "text-[var(--success)]" : "text-[var(--danger)]",
+                    )}
+                  >
+                    {site.reachable ? `可连接 · ${site.latencyMs} ms` : "失败"}
+                  </div>
+                </div>
+              ))
+            ) : SCRAPE_SITE_PREVIEW.map((site) => (
+              <div className={siteRowClass} key={site.id}>
+                {testing ? (
+                  <Spinner label={`正在测试 ${site.name}`} size="sm" />
+                ) : (
+                  <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-[var(--faint)]" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="text-[12px] font-medium">{site.name}</div>
+                  <div className="break-words text-[11px] leading-[1.55] text-[var(--muted)]">
+                    {site.host} · {testing ? `正在连接 ${site.host}…` : "尚未测试"}
+                  </div>
+                </div>
+                <div className="shrink-0 whitespace-nowrap text-right text-[11px] text-[var(--faint)]">
+                  {testing ? "测试中" : "—"}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <p className="mb-0 mt-2.5 text-[11px] leading-[1.6] text-[var(--faint)]">
+            如果全部失败且当前未检测到系统代理，请在系统的「代理 / 网络」设置里确认已启用代理（如 Clash / v2ray / 系统手动代理）。使用 PAC 自动代理脚本时，请改为系统手动代理或设置 HTTP_PROXY / HTTPS_PROXY 环境变量。
           </p>
+        </section>
 
-          <div className="flex flex-wrap gap-2.5">
-            <Button className="whitespace-nowrap" variant="primary" onClick={() => void save()} disabled={saving || clearing || batchMode !== null || !cookie.trim()}>
-              {saving ? "保存中…" : "保存 Cookie"}
+        <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
+          <h3 className="m-0 text-[13px] font-semibold">批量刮削</h3>
+          <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">
+            任务会异步加入后台队列。未刮削模式跳过已成功和已设置为跳过的视频，其他失败状态会重新尝试；强制模式会重新处理整个影片库。
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2.5">
+            <Button
+              className="whitespace-nowrap"
+              onClick={() => void scrapeLibrary(false)}
+              disabled={batchMode !== null}
+            >
+              {batchMode === "pending" ? "入队中…" : "刮削未处理视频"}
             </Button>
-            <Button className="whitespace-nowrap" onClick={() => void clear()} disabled={saving || clearing || batchMode !== null || !configured}>
-              {clearing ? "清除中…" : "清除 Cookie"}
+            <Button
+              className="whitespace-nowrap"
+              onClick={() => void scrapeLibrary(true)}
+              disabled={batchMode !== null}
+              variant="primary"
+            >
+              {batchMode === "force" ? "入队中…" : "全库强制重刮削"}
             </Button>
           </div>
-
-          <div className="border-t border-[var(--border)] pt-5">
-            <h3 className="m-0 text-[14px] font-semibold leading-5">批量刮削</h3>
-            <p className="mb-0 mt-1.5 text-[12px] leading-5 text-[var(--muted)]">
-              任务会异步加入后台队列。未刮削模式跳过已成功和已设置为跳过的视频，其他失败状态会重新尝试；强制模式会重新处理整个影片库。
+          {batchNotice && (
+            <p
+              className={cn(
+                "mb-0 mt-2.5 text-[12px] leading-5",
+                batchNotice.tone === "success"
+                  ? "text-[var(--success)]"
+                  : batchNotice.tone === "danger"
+                    ? "text-[var(--danger)]"
+                    : "text-[var(--muted)]",
+              )}
+            >
+              {batchNotice.text}
             </p>
-            <div className="mt-3 flex flex-wrap gap-2.5">
-              <Button className="whitespace-nowrap" onClick={() => void scrapeLibrary(false)} disabled={saving || clearing || batchMode !== null}>
-                {batchMode === "pending" ? "入队中…" : "刮削未处理视频"}
-              </Button>
-              <Button className="whitespace-nowrap" variant="primary" onClick={() => void scrapeLibrary(true)} disabled={saving || clearing || batchMode !== null}>
-                {batchMode === "force" ? "入队中…" : "全库强制重刮削"}
-              </Button>
-            </div>
-          </div>
-
-          {saved && !error && <p className="mt-2.5 text-[13px] text-[#7ad9a2]">操作成功 ✓</p>}
-          {error && <p className={cn("mt-2.5 text-[13px]", error.includes("没有需要") ? "text-[var(--muted)]" : "text-[var(--danger)]")}>{error}</p>}
-        </div>
-      )}
+          )}
+        </section>
+      </div>
     </section>
   );
 }
@@ -1031,23 +1152,65 @@ function ExtensionSection() {
   }, [settingsQuery.data]);
 
   const info = infoQuery.data;
-  const connected = info?.connected ?? false;
+  const paired = Boolean(info?.paired);
+  const connected = Boolean(info?.connected);
   const loggedIn = connected && Boolean(info?.loggedIn);
-  const statusTone = !connected ? "muted" : loggedIn ? "good" : "warn";
-  const statusTitle = !info
-    ? "正在读取扩展状态…"
-    : !connected
-      ? "未检测到浏览器扩展"
-      : !loggedIn
-        ? "已连接，但浏览器尚未登录 JavDB"
-        : "扩展已连接";
-  const statusText = !info
-    ? ""
-    : !connected
-      ? "安装并启用 Muse JavDB 扩展后，打开 JavDB 详情页时会自动采集评分和热评。"
-      : !loggedIn
-        ? "请在浏览器中登录 JavDB；打开详情页时扩展会采集评论。"
-        : "浏览器扩展在线，且已登录 JavDB。打开 JavDB 详情页时会自动采集当前作品；扩展不会在后台搜索或请求 JavDB。";
+  const readError = !info && infoQuery.error;
+  const extensionState = readError
+    ? "error"
+    : loggedIn
+      ? "connected"
+      : connected
+        ? "nologin"
+        : paired
+          ? "offline"
+          : "unpaired";
+  const online = extensionState === "connected" || extensionState === "nologin";
+  const statusTone =
+    extensionState === "connected"
+      ? "good"
+      : extensionState === "nologin" || extensionState === "offline"
+        ? "warn"
+        : extensionState === "error"
+          ? "error"
+          : "muted";
+  const statusTitle =
+    extensionState === "connected"
+      ? "已配对 · 扩展在线"
+      : extensionState === "nologin"
+        ? "已配对 · 扩展在线（未登录 JavDB）"
+        : extensionState === "offline"
+          ? "已配对，但当前未连接"
+          : extensionState === "error"
+            ? "读取扩展状态失败"
+            : "尚未配对浏览器扩展";
+  const statusText =
+    extensionState === "connected"
+      ? "浏览器扩展已连接，且已登录 JavDB。打开 JavDB 详情页时会自动采集评分与热评；扩展不会在后台搜索或请求 JavDB。"
+      : extensionState === "nologin"
+        ? "扩展已连接到 Muse，但浏览器尚未登录 JavDB。登录 JavDB 后重新打开详情页即可采集评论。"
+        : extensionState === "offline"
+          ? `上次收到扩展心跳：${info?.lastSeenAt ? formatDateTime(info.lastSeenAt) : "未知时间"}。请确认 Muse 正在运行、浏览器已打开，且端口与配对令牌没有变化。`
+          : extensionState === "error"
+            ? `无法读取扩展配对状态：${infoQuery.error}。请稍后刷新重试；如果问题持续，请重启 Muse。`
+            : "还没有收到扩展的配对请求。按下方「安装与配对」步骤加载扩展，并填入 Muse 地址与配对令牌。";
+  const badgeLabel =
+    extensionState === "connected" || extensionState === "nologin"
+      ? "在线"
+      : extensionState === "offline"
+        ? "离线"
+        : "未配对";
+  const badgeVariant =
+    extensionState === "connected"
+      ? "success"
+      : extensionState === "nologin" || extensionState === "offline"
+        ? "warning"
+        : "neutral";
+  const presenceLine = online
+    ? `已同步 ${info?.ratedCount ?? 0} / ${info?.totalCount ?? 0} 部 · ${info?.waitingCount ?? 0} 部等待打开 JavDB 页面${info?.version ? ` · 扩展 v${info.version}` : ""}`
+    : extensionState === "offline"
+      ? `上次在线 ${info?.lastSeenAt ? formatDateTime(info.lastSeenAt) : "未知时间"}${info?.version ? ` · 扩展 v${info.version}` : ""}`
+      : "尚未收到过扩展心跳 · 扩展 v—";
 
   const copyValue = async (field: "endpoint" | "token", value: string) => {
     if (!value) return;
@@ -1111,49 +1274,112 @@ function ExtensionSection() {
     document.getElementById("javdb-extension-install")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
+  if (infoQuery.loading && !info) {
+    return (
+      <section className="max-w-[760px]">
+        <h2 className="m-0 text-[17px] font-semibold leading-6">JavDB 与评论</h2>
+        <div className="flex min-h-[320px] items-center justify-center gap-2.5 text-[var(--muted)]">
+          <Spinner label="读取扩展配对状态中…" size="sm" />
+          正在读取扩展配对状态…
+        </div>
+      </section>
+    );
+  }
+
   return (
-    <section className="max-w-[720px]">
+    <section className="max-w-[760px]">
       <h2 className="m-0 text-[17px] font-semibold leading-6">JavDB 与评论</h2>
-      <p className="mb-5 mt-1 max-w-[620px] text-[12px] leading-5 text-[var(--muted)]">
-        连接浏览器扩展，统一管理 JavDB 评分、热门评论与随浏览采集。扩展使用浏览器现有的 JavDB 登录态；Muse 不保存账号或 Cookie。
+      <p className="mb-5 mt-1 max-w-[680px] text-[12px] leading-5 text-[var(--muted)]">
+        安装浏览器扩展后，在 JavDB 页面直接看到收藏角标，并把评分、热门评论同步到 Muse。扩展只读，Cookie 只留在浏览器中。
       </p>
 
-      <div className="flex flex-col gap-3">
-        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
-          <div className="flex flex-wrap items-start gap-3">
-            <span
-              aria-hidden="true"
-              className={cn(
-                "mt-1.5 size-2 shrink-0 rounded-full",
-                statusTone === "good"
-                  ? "bg-[#7ad9a2]"
-                  : statusTone === "warn"
-                    ? "bg-[#e0b64f]"
-                    : "bg-[var(--faint)]",
-              )}
-            />
-            <div className="min-w-0 flex-1">
-              <h3 className="m-0 text-[13px] font-semibold">{statusTitle}</h3>
-              {statusText ? <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">{statusText}</p> : null}
-              {info ? (
-                <p className="mb-0 mt-1.5 text-[11px] leading-4 text-[var(--faint)]">
-                  已同步 {info.ratedCount} / {info.totalCount} 部 · {info.waitingCount} 部等待打开 JavDB 页面
-                  {info.version ? ` · 扩展 v${info.version}` : ""}
-                </p>
-              ) : null}
+      <div className="flex max-w-[760px] flex-col gap-3.5">
+        {readError ? (
+          <Banner description={statusText} status="error" title={statusTitle} />
+        ) : (
+          <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
+            <div className="flex flex-wrap items-start gap-3">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "mt-1.5 size-2 shrink-0 rounded-full",
+                  statusTone === "good"
+                    ? "bg-[#7ad9a2]"
+                    : statusTone === "warn"
+                      ? "bg-[#e0b64f]"
+                      : statusTone === "error"
+                        ? "bg-[var(--danger)]"
+                        : "bg-[var(--faint)]",
+                )}
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="m-0 text-[13px] font-semibold">{statusTitle}</h3>
+                  <Badge label={badgeLabel} variant={badgeVariant} />
+                </div>
+                <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">{statusText}</p>
+                <p className="mb-0 mt-1 text-[11px] leading-4 text-[var(--faint)]">{presenceLine}</p>
+              </div>
+              <div className="flex flex-none flex-wrap gap-2">
+                <Button disabled={syncing} onClick={() => void syncNow()} size="sm" variant="primary">
+                  {syncing ? "入队中…" : "全部加入待办"}
+                </Button>
+                <Button onClick={() => { invalidate(); infoQuery.reload(); }} size="sm">
+                  刷新状态
+                </Button>
+              </div>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <Button disabled={syncing} onClick={() => void syncNow()} size="sm" variant="primary">
-                {syncing ? "入队中…" : "全部加入待办"}
-              </Button>
-              <Button onClick={() => { invalidate(); infoQuery.reload(); }} size="sm">刷新状态</Button>
+            {extensionState === "unpaired" ? (
+              <div className="mt-3">
+                <Banner
+                  description="安装步骤在下方「安装与配对」；填入地址和令牌后，这里会自动变为「已配对 · 扩展在线」。"
+                  status="warning"
+                  title="从第 1 步开始配对"
+                />
+              </div>
+            ) : null}
+          </section>
+        )}
+
+        <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
+          <h3 className="m-0 text-[13px] font-semibold">扩展能做什么</h3>
+          <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+            <div className="rounded-[8px] border border-[var(--border)] bg-[var(--panel-2)] px-3 py-2.5">
+              <strong className="block text-[12px] font-semibold">收藏角标</strong>
+              <span className="mt-0.5 block text-[11px] leading-[1.6] text-[var(--muted)]">
+                在 JavDB 列表卡片右上角显示 ✓ 已收藏 / ✗ 未收藏 / 🗑 仅在回收站；点角标可展开命中的收藏。
+              </span>
+            </div>
+            <div className="rounded-[8px] border border-[var(--border)] bg-[var(--panel-2)] px-3 py-2.5">
+              <strong className="block text-[12px] font-semibold">评分与热门评论</strong>
+              <span className="mt-0.5 block text-[11px] leading-[1.6] text-[var(--muted)]">
+                打开 JavDB 详情页时读取页面已渲染的评分、评价人数与最多 5 条影片内容短评，覆盖更新到 Muse。
+              </span>
+            </div>
+            <div className="rounded-[8px] border border-[var(--border)] bg-[var(--panel-2)] px-3 py-2.5">
+              <strong className="block text-[12px] font-semibold">随浏览自动采集</strong>
+              <span className="mt-0.5 block text-[11px] leading-[1.6] text-[var(--muted)]">
+                只在你真实打开 JavDB 详情页时提交当前作品；不会在后台搜索或轮询 JavDB。
+              </span>
+            </div>
+            <div className="rounded-[8px] border border-[var(--border)] bg-[var(--panel-2)] px-3 py-2.5">
+              <strong className="block text-[12px] font-semibold">只读与隐私</strong>
+              <span className="mt-0.5 block text-[11px] leading-[1.6] text-[var(--muted)]">
+                不评分、不评论、不改收藏；JavDB Cookie 不离开浏览器，只向本机 127.0.0.1 发送配对数据。
+              </span>
             </div>
           </div>
+        </section>
 
-          <div className="mt-4 grid gap-2 border-t border-[var(--border)] pt-4">
-            <div className="grid items-center gap-1.5 sm:grid-cols-[88px_minmax(0,1fr)_auto]">
-              <span className="text-[11px] text-[var(--faint)]">Muse 地址</span>
-              <code className="min-w-0 truncate rounded bg-[var(--panel-2)] px-2 py-1 text-[12px] text-[var(--text)]">
+        <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
+          <h3 className="m-0 text-[13px] font-semibold">配对信息</h3>
+          <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">
+            把下面两项填入浏览器扩展的「选项」页，保存后状态会变成已配对。
+          </p>
+          <div className="mt-3 grid gap-2">
+            <div className="grid items-center gap-1.5 sm:grid-cols-[86px_minmax(0,1fr)_auto]">
+              <span className="text-[11px] text-[var(--faint)]">① Muse 地址</span>
+              <code className="min-w-0 truncate rounded bg-[var(--panel-2)] px-2 py-1.5 text-[11px] text-[var(--text)]">
                 {info?.endpoint || "—"}
               </code>
               <Button
@@ -1164,9 +1390,9 @@ function ExtensionSection() {
                 {copied === "endpoint" ? "已复制" : "复制"}
               </Button>
             </div>
-            <div className="grid items-center gap-1.5 sm:grid-cols-[88px_minmax(0,1fr)_auto]">
-              <span className="text-[11px] text-[var(--faint)]">配对令牌</span>
-              <code className="min-w-0 break-all rounded bg-[var(--panel-2)] px-2 py-1 text-[12px] text-[var(--text)]">
+            <div className="grid items-center gap-1.5 sm:grid-cols-[86px_minmax(0,1fr)_auto]">
+              <span className="text-[11px] text-[var(--faint)]">② 配对令牌</span>
+              <code className="min-w-0 break-all rounded bg-[var(--panel-2)] px-2 py-1.5 text-[11px] text-[var(--text)]">
                 {info?.pairingToken || "—"}
               </code>
               <Button
@@ -1177,122 +1403,111 @@ function ExtensionSection() {
                 {copied === "token" ? "已复制" : "复制"}
               </Button>
             </div>
-            <p className="m-0 text-[11px] leading-4 text-[var(--faint)]">
-              在浏览器工具栏打开 Muse JavDB 扩展的「选项」，填入上面的地址和令牌。更换令牌会让旧配对立即失效。
-            </p>
           </div>
-
-          <div className="mt-4 flex flex-wrap gap-2">
+          <p className="mb-0 mt-2 text-[11px] leading-4 text-[var(--faint)]">
+            更换令牌会让旧配对立即失效，需要在扩展选项里重新填入。
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
             <Button onClick={scrollToInstall} size="sm">查看安装说明</Button>
-            <Button onClick={() => setConfirmRotate(true)} size="sm">更换配对令牌</Button>
+            <Button disabled={!paired} onClick={() => setConfirmRotate(true)} size="sm">更换配对令牌</Button>
           </div>
-        </div>
+        </section>
+
+        <section
+          className="scroll-mt-6 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4"
+          id="javdb-extension-install"
+        >
+          <h3 className="m-0 text-[13px] font-semibold">安装与配对</h3>
+          <ol className="mb-0 mt-2 list-decimal space-y-1.5 pl-5 text-[12px] leading-[1.8] text-[var(--muted)] marker:text-[var(--faint)]">
+            <li>
+              找到 Muse 安装目录下的 <code className="rounded bg-[var(--panel-2)] px-1 py-0.5">browser-extension</code>{" "}
+              文件夹（与 <code className="rounded bg-[var(--panel-2)] px-1 py-0.5">Muse.exe</code> 同级）。
+            </li>
+            <li>
+              打开 <code>chrome://extensions</code>（Edge 为 <code>edge://extensions</code>），开启「开发者模式」，点「加载已解压的扩展程序」，选中该文件夹。
+            </li>
+            <li>
+              打开扩展「选项」，确认主机为 <code>127.0.0.1</code>、端口与上面的 Muse 地址一致（默认 <code>8899</code>），粘贴「配对令牌」，点「保存并连接」。
+            </li>
+            <li>在同一个浏览器中登录 JavDB，再打开任意 JavDB 详情页；扩展会自动采集当前作品。</li>
+          </ol>
+          <p className="mb-0 mt-2 text-[11px] leading-4 text-[var(--faint)]">
+            支持桌面 Chrome / Edge（Manifest V3），手机浏览器无法安装扩展。若改过局域网端口，请同步修改扩展选项里的端口。
+          </p>
+        </section>
 
         {settings ? (
-          <>
-            <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
-              <h3 className="m-0 text-[13px] font-semibold">抓取内容</h3>
-              <div className="mt-3 flex flex-col gap-3">
-                <Switch
-                  className="w-full"
-                  description="为单影片同步评分与评价人数；合集不显示评分。"
-                  isDisabled={savingSettings}
-                  label="JavDB 评分"
-                  labelPosition="start"
-                  labelSpacing="spread"
-                  onChange={(checked) => void updateSettings({ ratingsEnabled: checked })}
-                  value={settings.ratingsEnabled}
-                />
-                <Switch
-                  className="w-full"
-                  description="按有用数取最多 30 条候选，过滤后保留最多 5 条影片内容评价。"
-                  isDisabled={savingSettings}
-                  label="最热评论"
-                  labelPosition="start"
-                  labelSpacing="spread"
-                  onChange={(checked) => void updateSettings({ commentsEnabled: checked })}
-                  value={settings.commentsEnabled}
-                />
-                <Switch
-                  className="w-full"
-                  description="打开 JavDB 详情页时自动采集当前作品；关闭后扩展只显示收藏角标，不再提交评分与评论。"
-                  isDisabled={savingSettings}
-                  label="随浏览自动采集"
-                  labelPosition="start"
-                  labelSpacing="spread"
-                  onChange={(checked) => void updateSettings({ backgroundSync: checked })}
-                  value={settings.backgroundSync}
-                />
-              </div>
+          <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
+            <h3 className="m-0 text-[13px] font-semibold">抓取内容与评论筛选</h3>
+            <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">
+              JavDB 评分、最热评论、随浏览自动采集；评论先经过规则过滤，可选用现有 LLM 配置辅助判断。
+            </p>
+            <div className="mt-3 flex flex-col gap-3">
+              <Switch
+                className="w-full"
+                description="为单影片同步评分与评价人数；合集不显示评分。"
+                isDisabled={savingSettings}
+                label="JavDB 评分"
+                labelPosition="start"
+                labelSpacing="spread"
+                onChange={(checked) => void updateSettings({ ratingsEnabled: checked })}
+                value={settings.ratingsEnabled}
+              />
+              <Switch
+                className="w-full"
+                description="按有用数取最多 30 条候选，过滤后保留最多 5 条影片内容评价。"
+                isDisabled={savingSettings}
+                label="最热评论"
+                labelPosition="start"
+                labelSpacing="spread"
+                onChange={(checked) => void updateSettings({ commentsEnabled: checked })}
+                value={settings.commentsEnabled}
+              />
+              <Switch
+                className="w-full"
+                description="打开 JavDB 详情页时自动采集当前作品；关闭后扩展只显示收藏角标，不再提交评分与评论。"
+                isDisabled={savingSettings}
+                label="随浏览自动采集"
+                labelPosition="start"
+                labelSpacing="spread"
+                onChange={(checked) => void updateSettings({ backgroundSync: checked })}
+                value={settings.backgroundSync}
+              />
+              <Switch
+                className="w-full"
+                description="先过滤灌水、求资源、无意义符号等明显无关评论。"
+                isDisabled={savingSettings}
+                label="规则过滤"
+                labelPosition="start"
+                labelSpacing="spread"
+                onChange={(checked) => void updateSettings({ ruleFilterEnabled: checked })}
+                value={settings.ruleFilterEnabled}
+              />
+              <Switch
+                className="w-full"
+                description="使用现有 LLM 配置复核是否为影片内容评价；关闭或失败时自动退回规则过滤。评论保持原文，不翻译。"
+                isDisabled={savingSettings}
+                label="LLM 辅助判断"
+                labelPosition="start"
+                labelSpacing="spread"
+                onChange={(checked) => void updateSettings({ llmReviewEnabled: checked })}
+                value={settings.llmReviewEnabled}
+              />
             </div>
-
-            <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
-              <h3 className="m-0 text-[13px] font-semibold">评论筛选</h3>
-              <div className="mt-3 flex flex-col gap-3">
-                <Switch
-                  className="w-full"
-                  description="先过滤灌水、求资源、无意义符号等明显无关评论。"
-                  isDisabled={savingSettings}
-                  label="规则过滤"
-                  labelPosition="start"
-                  labelSpacing="spread"
-                  onChange={(checked) => void updateSettings({ ruleFilterEnabled: checked })}
-                  value={settings.ruleFilterEnabled}
-                />
-                <Switch
-                  className="w-full"
-                  description="使用现有 LLM 配置复核是否为影片内容评价；关闭或失败时自动退回规则过滤。评论保持原文，不翻译。"
-                  isDisabled={savingSettings}
-                  label="LLM 辅助判断"
-                  labelPosition="start"
-                  labelSpacing="spread"
-                  onChange={(checked) => void updateSettings({ llmReviewEnabled: checked })}
-                  value={settings.llmReviewEnabled}
-                />
-              </div>
-              <p className="mb-0 mt-3 text-[11px] leading-4 text-[var(--faint)]">
-                LLM 复用「LLM 配置」中的服务；未配置或请求失败时，规则过滤仍会继续工作。
-              </p>
-            </div>
-          </>
+            <p className="mb-0 mt-3 text-[11px] leading-4 text-[var(--faint)]">
+              LLM 复用「LLM 配置」中的服务；未配置或请求失败时，规则过滤仍会继续工作。
+            </p>
+          </section>
         ) : (
           <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4 text-[12px] text-[var(--muted)]">
             {settingsQuery.error ?? "正在读取 JavDB 同步设置…"}
           </div>
         )}
-
-        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
-          <h3 className="m-0 text-[13px] font-semibold">隐私与权限</h3>
-          <div className="mt-3 flex flex-col gap-2 text-[12px] leading-5 text-[var(--muted)]">
-            <p className="m-0"><strong className="text-[var(--text)]">Cookie 只保存在浏览器中</strong>，不会上传到 Muse 后端。</p>
-            <p className="m-0">扩展只读取 JavDB 页面与评论，不评分、不评论，也不修改 JavDB 收藏；本机结果接口仅接受回环连接和配对令牌。</p>
-            <p className="m-0">采集只在浏览器打开 JavDB 详情页时发生：扩展读取页面已渲染的数据，并用页面同源请求获取短评首页和下一页，请求之间随机等待。扩展不会在后台搜索或轮询 JavDB。</p>
-          </div>
-        </div>
-
-        <div
-          className="scroll-mt-6 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4"
-          id="javdb-extension-install"
-        >
-          <h3 className="m-0 text-[13px] font-semibold">安装与配对</h3>
-          <ol className="mb-0 mt-2 list-decimal space-y-1.5 pl-5 text-[12px] leading-5 text-[var(--muted)]">
-            <li>
-              找到 Muse 目录下的 <code className="rounded bg-[var(--panel-2)] px-1 py-0.5">browser-extension</code>{" "}
-              文件夹（便携版解压目录里与 <code>Muse.exe</code> 同级）。
-            </li>
-            <li>
-              打开 <code>chrome://extensions</code>（Edge 为 <code>edge://extensions</code>），开启「开发者模式」，再点「加载已解压的扩展程序」选中该文件夹。
-            </li>
-            <li>在浏览器工具栏打开扩展「选项」，粘贴上面的 Muse 地址与配对令牌并保存。</li>
-            <li>在浏览器中登录 JavDB；扩展会复用现有登录态。</li>
-            <li>在浏览器中打开 JavDB 详情页时会自动采集并覆盖更新当前作品；在 Muse 详情页点「重新同步」也可标记待刷新。</li>
-          </ol>
-        </div>
       </div>
 
       {notice ? <p className="mt-3 text-[12px] text-[#7ad9a2]">{notice}</p> : null}
       {error ? <p className="mt-3 text-[12px] text-[var(--danger)]">{error}</p> : null}
-      {infoQuery.error ? <p className="mt-3 text-[12px] text-[var(--danger)]">读取扩展状态失败：{infoQuery.error}</p> : null}
+      {infoQuery.error && info ? <p className="mt-3 text-[12px] text-[var(--danger)]">读取扩展状态失败：{infoQuery.error}</p> : null}
 
       {confirmRotate ? (
         <ConfirmDialog
@@ -1305,126 +1520,6 @@ function ExtensionSection() {
           title="更换配对令牌"
         />
       ) : null}
-    </section>
-  );
-}
-
-function FC2Section() {
-  const [cookie, setCookie] = useState("");
-  const [configured, setConfigured] = useState(false);
-  const [showCookie, setShowCookie] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [clearing, setClearing] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      const status = await getFC2CookieStatus();
-      setConfigured(status.configured);
-      setError(null);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const save = async () => {
-    const value = cookie.trim();
-    if (!value) {
-      setError("请输入完整的 Cookie 请求头内容");
-      return;
-    }
-    setError(null);
-    setSaved(false);
-    setSaving(true);
-    try {
-      await setFC2Cookie(value);
-      setConfigured(true);
-      setCookie("");
-      setShowCookie(false);
-      setSaved(true);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const clear = async () => {
-    setError(null);
-    setSaved(false);
-    setClearing(true);
-    try {
-      await clearFC2Cookie();
-      setConfigured(false);
-      setCookie("");
-      setShowCookie(false);
-      setSaved(true);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setClearing(false);
-    }
-  };
-
-  return (
-    <section className="max-w-[640px]">
-      <h2 className="m-0 text-[17px] font-semibold leading-6">FC2CMADB</h2>
-      <p className="mb-5 mt-1 max-w-[560px] text-[12px] leading-5 text-[var(--muted)]">
-        FC2 文件名中的数字会自动查询 FC2CMADB 文章页。请粘贴已登录且完成年龄确认的浏览器请求中的完整 Cookie；Cookie 只在系统安全存储（Windows DPAPI / macOS 钥匙串）保护后保存，不会回显或写入普通日志。
-      </p>
-      {loading ? (
-        <div className="flex min-h-[320px] h-full items-center justify-center text-[var(--muted)]">加载中…</div>
-      ) : (
-        <div className="flex max-w-[560px] flex-col gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-5">
-          <div className="flex items-center gap-2 text-[12px]">
-            <span className="text-[var(--muted)]">当前状态：</span>
-            <span className={configured ? "text-[#7ad9a2]" : "text-[var(--muted)]"}>
-              {configured ? "已配置" : "未配置"}
-            </span>
-          </div>
-          <label className="mb-2 block text-[12px] text-[var(--muted)]" htmlFor="fc2-cookie">Cookie</label>
-          <div className="flex items-center gap-2.5">
-            <Input
-              id="fc2-cookie"
-              className="min-w-0 flex-1"
-              type={showCookie ? "text" : "password"}
-              value={cookie}
-              onChange={(e) => {
-                setCookie(e.target.value);
-                setSaved(false);
-                setError(null);
-              }}
-              placeholder="粘贴完整 Cookie 头内容"
-              autoComplete="off"
-              spellCheck={false}
-            />
-            <Button className="shrink-0 whitespace-nowrap" onClick={() => setShowCookie((visible) => !visible)} disabled={!cookie} aria-label={showCookie ? "隐藏 Cookie" : "显示 Cookie"} tooltip={showCookie ? "隐藏 Cookie" : "显示 Cookie"}>
-              {showCookie ? "隐藏" : "显示"}
-            </Button>
-          </div>
-          <p className="mt-2.5 text-[13px] leading-relaxed text-[var(--muted)]">
-            至少包含浏览器中 fc2cmadb.com 请求使用的会话 Cookie 和 <code>ageVerified=true</code>。Cloudflare 会话过期后请重新复制 Cookie。
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2.5">
-            <Button variant="primary" onClick={() => void save()} disabled={saving || clearing || !cookie.trim()}>
-              {saving ? "保存中…" : "保存 Cookie"}
-            </Button>
-            <Button onClick={() => void clear()} disabled={saving || clearing || !configured}>
-              {clearing ? "清除中…" : "清除 Cookie"}
-            </Button>
-          </div>
-          {saved && !error && <p className="mt-2.5 text-[13px] text-[#7ad9a2]">操作成功 ✓</p>}
-          {error && <p className="mt-2.5 text-[13px] text-[var(--danger)]">{error}</p>}
-        </div>
-      )}
     </section>
   );
 }
@@ -1448,6 +1543,7 @@ function LLMConfigSection() {
   const [subtitlePolish, setSubtitlePolish] = useState(true);
   const [resumeMissing, setResumeMissing] = useState(false);
   const [showKey, setShowKey] = useState(false);
+  const [helpOpen, setHelpOpen] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -1485,6 +1581,7 @@ function LLMConfigSection() {
   }, [load]);
 
   const custom = provider === "custom";
+  const showDeepSeekHelp = !custom && (helpOpen ?? !hasKey);
   const effectiveBaseURL = custom ? baseURL.trim() : LLM_DEEPSEEK_BASE_URL;
   const effectiveModel = custom ? model.trim() : LLM_DEEPSEEK_MODEL;
 
@@ -1686,9 +1783,24 @@ function LLMConfigSection() {
             )}
 
             <div className="mt-3.5">
-              <label className="mb-1.5 block text-[12px] font-medium" htmlFor="llm-api-key">
-                {custom ? "API Key" : "DeepSeek API Key"}
-              </label>
+              <div className="mb-1.5 flex items-center gap-1.5">
+                <label className="text-[12px] font-medium" htmlFor="llm-api-key">
+                  {custom ? "API Key" : "DeepSeek API Key"}
+                </label>
+                {!custom && (
+                  <Button
+                    aria-expanded={showDeepSeekHelp}
+                    aria-label="如何获取 DeepSeek API Key"
+                    className="size-5 min-h-0 shrink-0 rounded-full border border-[var(--border)] bg-[var(--panel-2)] px-0 text-[11px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                    onClick={() => setHelpOpen(!showDeepSeekHelp)}
+                    size="sm"
+                    tooltip="如何获取 DeepSeek API Key"
+                    variant="ghost"
+                  >
+                    ?
+                  </Button>
+                )}
+              </div>
               <div className="flex items-center gap-2.5">
                 <Input
                   id="llm-api-key"
@@ -1720,6 +1832,23 @@ function LLMConfigSection() {
                   {showKey ? "隐藏" : "显示"}
                 </Button>
               </div>
+              {showDeepSeekHelp && (
+                <div className="mt-1.5 rounded-[10px] border border-[var(--border)] bg-[var(--panel-2)] px-3 py-2.5 text-[11px] leading-[1.7] text-[var(--muted)]">
+                  <strong className="font-semibold text-[var(--text)]">还没有 API Key？</strong>
+                  <ol className="mb-2 mt-1 list-decimal space-y-0.5 pl-[18px] marker:text-[var(--faint)]">
+                    <li>打开 DeepSeek 开放平台，注册并登录账号。</li>
+                    <li>进入「API Keys」页面，点击「创建 API Key」。</li>
+                    <li>复制生成的 Key（只显示一次），回到这里粘贴并保存。</li>
+                  </ol>
+                  <Button
+                    onClick={() => BrowserOpenURL("https://platform.deepseek.com/api_keys")}
+                    size="sm"
+                    variant="primary"
+                  >
+                    前往 DeepSeek 平台获取 API Key ↗
+                  </Button>
+                </div>
+              )}
               <p id="llm-api-key-help" className="mb-0 mt-1.5 text-[11px] leading-[1.6] text-[var(--muted)]">
                 {hasKey && "已保存 API Key（出于安全考虑不会回显）；留空保存会保留它，可点「测试连接」验证。"}
                 Key 只用于 LLM 请求，保存后以系统安全存储（Windows DPAPI / macOS 钥匙串）加密存放，也不会写入日志。

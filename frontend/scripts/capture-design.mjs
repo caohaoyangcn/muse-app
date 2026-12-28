@@ -304,7 +304,10 @@ async function main() {
       for (const [label, name] of [
         ["界面", "31-settings-appearance"],
         ["网盘（可选）", "16-settings-cloud"],
+        ["刮削与连通", "35-settings-scrape"],
+        ["LLM 配置", "37-settings-llm-config"],
         ["片名翻译", "17-settings-llm"],
+        ["JavDB 与评论", "36-settings-extension"],
         ["新手引导", "18-settings-guide"],
         ["目录监控", "19-settings-watch"],
       ]) {

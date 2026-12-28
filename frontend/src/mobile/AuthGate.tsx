@@ -123,7 +123,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       >
         <h1 className="text-lg font-semibold">Muse Video</h1>
         <p className="mt-2 text-sm leading-relaxed text-[var(--muted)]">
-          局域网收藏需要访问口令。口令显示在桌面端顶部的「局域网访问」或「设置 → 服务器」。
+          局域网收藏需要访问口令。口令显示在桌面端顶部的「局域网访问」或「设置 → 局域网访问」。
         </p>
         <label className="mt-5 block text-xs text-[var(--muted)]" htmlFor="lan-access-key">
           访问口令

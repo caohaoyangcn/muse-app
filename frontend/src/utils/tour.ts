@@ -37,7 +37,7 @@ export interface TourStep {
 /**
  * The tour in reading order. It follows the path a new user actually takes:
  * understand the idea, find your way around, add files, get information in,
- * then the two settings screens that trip people up (目录与代理).
+ * then the two settings screens that trip people up (目录与刮削连通).
  */
 export const TOUR_STEPS: TourStep[] = [
   {
@@ -87,7 +87,7 @@ export const TOUR_STEPS: TourStep[] = [
     title: "刮削：补齐资料和封面",
     body:
       "「刮削」就是让 Muse 按番号去 JavBus 或 FC2CMADB 取回封面、标题、演员这些资料。\n" +
-      "单部：点开卡片，在详情页点「重新刮削」；批量：设置 → JavBus → 批量刮削。任务在后台跑，这里能看到进度和失败原因。",
+      "单部：点开卡片，在详情页点「重新刮削」；批量：设置 → 刮削与连通 → 批量刮削。任务在后台跑，这里能看到进度和失败原因。",
     hint: "识别不到番号或网络不通都会失败，失败的任务会自动重试，不影响播放。",
   },
   {
@@ -106,7 +106,7 @@ export const TOUR_STEPS: TourStep[] = [
     target: "settings-nav",
     title: "设置里有什么",
     body:
-      "「服务器」改端口（默认 8899，不用动）；「目录监控」让整个文件夹自动入库；「网络代理」给刮削配代理；最后两项填刮削站点的 Cookie。\n" +
+      "「局域网访问」改端口（默认 8899，不用动）；「目录监控」让整个文件夹自动入库；「刮削与连通」测试站点并批量刮削。\n" +
       "接下来两页，就是新手最常卡住的两件事。",
     hint: "后续任何时候都能在这里重新看一遍引导。",
   },
@@ -122,15 +122,15 @@ export const TOUR_STEPS: TourStep[] = [
     hint: "第一次扫描大目录需要一点时间，扫完会自动出现在库里。",
   },
   {
-    id: "proxy",
+    id: "scrape",
     view: "settings",
-    section: "proxy",
-    target: "settings-panel-proxy",
-    title: "代理：刮削连不上时用",
+    section: "scrape",
+    target: "settings-panel-scrape",
+    title: "刮削与连通：连不上时先测一下",
     body:
-      "如果刮削一直失败，多半是连不上 JavBus / FC2CMADB。在「网络代理」里填上你的代理地址，保存后立刻生效。\n" +
-      "支持 http、https、socks5，例如 http://127.0.0.1:7890；留空保存就是直连。",
-    hint: "Muse 不会自动使用系统代理，需要在这里单独填一次。",
+      "如果刮削一直失败，先去「刮削与连通」点「测试全部站点」。Muse 会自动跟随 Windows / macOS 的系统代理，不需要在这里填写代理地址。\n" +
+      "测试失败时，先确认代理软件和系统代理已开启、Muse 没有被加入绕过列表。",
+    hint: "使用 PAC 自动代理脚本时无法自动识别，请改用系统手动代理或 HTTP_PROXY / HTTPS_PROXY 环境变量。",
   },
   {
     id: "done",

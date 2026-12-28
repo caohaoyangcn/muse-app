@@ -45,8 +45,8 @@ export function scrapeStatusTone(status?: string | null): ScrapeTone {
 const ERROR_HINTS: Record<string, { label: string; hint: string }> = {
   no_code: { label: "未识别到番号", hint: "文件名里没有识别到番号，可以改成手动番号再刮。" },
   not_found: { label: "未找到作品", hint: "数据源里没有这部作品，换一个数据源或手动填番号。" },
-  provider_auth: { label: "数据源鉴权失败", hint: "JavBus 需要有效 Cookie，或 Cookie 已经过期。" },
-  blocked: { label: "请求被拦截", hint: "数据源拒绝了请求，检查 Cookie 或稍后重试。" },
+  provider_auth: { label: "数据源鉴权失败", hint: "数据源要求验证或鉴权，可在「设置 → 刮削与连通」测试站点并重试。" },
+  blocked: { label: "请求被拦截", hint: "数据源拒绝了请求，可在「设置 → 刮削与连通」测试站点，或稍后重试。" },
   rate_limited: { label: "请求过于频繁", hint: "数据源限流了，稍后会自动重试。" },
   network: { label: "网络错误", hint: "网络请求失败，稍后会自动重试。" },
   parse: { label: "解析失败", hint: "数据源返回的内容无法解析，可能是站点改版。" },

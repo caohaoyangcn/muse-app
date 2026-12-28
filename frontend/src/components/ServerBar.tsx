@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Monitor, Square } from "lucide-react";
 import { serverStatus, startServer, stopServer } from "../services/desktop";
 import type { ServerStartInfo } from "../types";
+import { lanAccessURL, mobileAccessURL } from "../utils/lan";
 import { Button } from "../ui/button";
 import { IconButton } from "../ui/astryx";
 
@@ -64,21 +65,12 @@ export default function ServerBar() {
     }
   };
 
-  const url = info?.urls?.find((u) => !u.startsWith("http://localhost:"));
+  const url = lanAccessURL(info?.urls);
   // The address the phone should open carries the key: the mobile shell logs in
   // on arrival and then drops the parameter from the address bar, so the user
   // never has to type the 16 characters. The bare IP still works, but lands on
   // the login form.
-  const loginURL = (() => {
-    if (!url) return "";
-    try {
-      const target = new URL(`${url}/`);
-      if (info?.key) target.searchParams.set("key", info.key);
-      return target.toString();
-    } catch {
-      return url;
-    }
-  })();
+  const loginURL = mobileAccessURL(url, info?.key);
   const noLanAddress = info?.running && !url;
   const startError = info?.error && info.error !== "not running" ? info.error : "";
 

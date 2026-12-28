@@ -58,20 +58,16 @@ export function CheckJavCodes(arg1) {
   return window['go']['main']['App']['CheckJavCodes'](arg1);
 }
 
+export function CheckScrapeConnectivity() {
+  return window['go']['main']['App']['CheckScrapeConnectivity']();
+}
+
 export function ClearArchivedSource(arg1) {
   return window['go']['main']['App']['ClearArchivedSource'](arg1);
 }
 
 export function ClearArchivedVideos() {
   return window['go']['main']['App']['ClearArchivedVideos']();
-}
-
-export function ClearFC2Cookie() {
-  return window['go']['main']['App']['ClearFC2Cookie']();
-}
-
-export function ClearJavBusCookie() {
-  return window['go']['main']['App']['ClearJavBusCookie']();
 }
 
 export function ClearLLMAPIKey() {
@@ -158,16 +154,8 @@ export function FileScanStatus() {
   return window['go']['main']['App']['FileScanStatus']();
 }
 
-export function GetFC2CookieStatus() {
-  return window['go']['main']['App']['GetFC2CookieStatus']();
-}
-
 export function GetHiddenTags() {
   return window['go']['main']['App']['GetHiddenTags']();
-}
-
-export function GetJavBusCookieStatus() {
-  return window['go']['main']['App']['GetJavBusCookieStatus']();
 }
 
 export function GetJavDBExtensionInfo() {
@@ -188,10 +176,6 @@ export function GetLanAccessKey() {
 
 export function GetPreviewBatchState() {
   return window['go']['main']['App']['GetPreviewBatchState']();
-}
-
-export function GetScrapeProxy() {
-  return window['go']['main']['App']['GetScrapeProxy']();
 }
 
 export function GetServerPort() {
@@ -434,16 +418,8 @@ export function ServerStatus() {
   return window['go']['main']['App']['ServerStatus']();
 }
 
-export function SetFC2Cookie(arg1) {
-  return window['go']['main']['App']['SetFC2Cookie'](arg1);
-}
-
 export function SetHiddenTags(arg1) {
   return window['go']['main']['App']['SetHiddenTags'](arg1);
-}
-
-export function SetJavBusCookie(arg1) {
-  return window['go']['main']['App']['SetJavBusCookie'](arg1);
 }
 
 export function SetJavDBSettings(arg1) {
@@ -464,10 +440,6 @@ export function SetPlaylistMembership(arg1, arg2, arg3) {
 
 export function SetPreviewBatchAuto(arg1) {
   return window['go']['main']['App']['SetPreviewBatchAuto'](arg1);
-}
-
-export function SetScrapeProxy(arg1) {
-  return window['go']['main']['App']['SetScrapeProxy'](arg1);
 }
 
 export function SetServer(arg1) {
