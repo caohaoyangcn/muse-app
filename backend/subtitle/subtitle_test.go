@@ -93,6 +93,90 @@ func TestBuildLinesSplitsLongSegmentByWords(t *testing.T) {
 	}
 }
 
+func TestBuildLinesUsesWordTimingForShortSegment(t *testing.T) {
+	seg := Segment{
+		Start: 100, End: 150,
+		Text: "はい",
+		Words: []Word{
+			{Start: 120, End: 120.5, Word: "は", Probability: 0.9},
+			{Start: 120.5, End: 121.0, Word: "い", Probability: 0.9},
+		},
+	}
+	lines := BuildLines([]Segment{seg}, MaxLineRunes)
+	if len(lines) != 1 {
+		t.Fatalf("expected one cue, got %+v", lines)
+	}
+	if lines[0].JA != "はい" {
+		t.Fatalf("unexpected text: %q", lines[0].JA)
+	}
+	if lines[0].Start != 120 || lines[0].End != 121 {
+		t.Fatalf("short segment ignored word timing: %+v", lines[0])
+	}
+}
+
+func TestBuildLinesFoldsTinyLeadingFragmentIntoMainPhrase(t *testing.T) {
+	// SSIS-687 had a 0.06s low-confidence "マ" pinned at 2:00:08 and the rest
+	// of the phrase at 2:10:22; the whole cue displayed for over ten minutes.
+	seg := Segment{
+		Start: 7208.02, End: 7823.06,
+		Text: "マサイ向こう向いて",
+		Words: []Word{
+			{Start: 7208.02, End: 7208.08, Word: "マ", Probability: 0.06},
+			{Start: 7822.24, End: 7822.36, Word: "サ", Probability: 0.87},
+			{Start: 7822.36, End: 7822.46, Word: "イ", Probability: 0.99},
+			{Start: 7822.46, End: 7822.60, Word: "向", Probability: 0.62},
+			{Start: 7822.60, End: 7822.80, Word: "こう", Probability: 0.93},
+			{Start: 7822.80, End: 7822.88, Word: "向", Probability: 0.90},
+			{Start: 7822.88, End: 7823.06, Word: "いて", Probability: 1.00},
+		},
+	}
+	lines := BuildLines([]Segment{seg}, MaxLineRunes)
+	if len(lines) != 1 {
+		t.Fatalf("expected tiny fragment to fold into main phrase, got %+v", lines)
+	}
+	line := lines[0]
+	if line.JA != "マサイ向こう向いて" {
+		t.Fatalf("unexpected text: %q", line.JA)
+	}
+	if line.Start < 7822.0 || line.End != 7823.06 {
+		t.Fatalf("fragment was not moved to the real speech time: %+v", line)
+	}
+	if line.End-line.Start > maxCueSeconds {
+		t.Fatalf("cue still exceeds max duration: %+v", line)
+	}
+}
+
+func TestBuildLinesSplitsLargeWordGapAndCapsDuration(t *testing.T) {
+	seg := Segment{
+		Start: 0, End: 600,
+		Text: "前の文です次の文です",
+		Words: []Word{
+			{Start: 1, End: 1.4, Word: "前の", Probability: 0.9},
+			{Start: 1.4, End: 1.9, Word: "文です", Probability: 0.9},
+			{Start: 520, End: 520.4, Word: "次の", Probability: 0.9},
+			{Start: 520.4, End: 520.9, Word: "文です", Probability: 0.9},
+		},
+	}
+	lines := BuildLines([]Segment{seg}, MaxLineRunes)
+	if len(lines) != 2 {
+		t.Fatalf("expected two speech clusters, got %+v", lines)
+	}
+	if lines[0].Start != 1 || lines[0].End != 1.9 {
+		t.Fatalf("first cue has wrong timing: %+v", lines[0])
+	}
+	if lines[1].Start != 520 || lines[1].End != 520.9 {
+		t.Fatalf("second cue has wrong timing: %+v", lines[1])
+	}
+
+	wordless := BuildLines([]Segment{{Start: 10, End: 610, Text: "短い"}}, MaxLineRunes)
+	if len(wordless) != 1 {
+		t.Fatalf("expected one fallback cue, got %+v", wordless)
+	}
+	if wordless[0].Start != 10 || wordless[0].End != 10+maxCueSeconds {
+		t.Fatalf("wordless cue was not capped: %+v", wordless[0])
+	}
+}
+
 func TestRenderSRTAndVTT(t *testing.T) {
 	lines := []Line{
 		{Start: 1.2, End: 3.45, JA: "こんにちは", ZH: "你好"},
