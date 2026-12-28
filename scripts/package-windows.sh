@@ -215,14 +215,45 @@ else
     EXTRACT_DIR="$CACHE_DIR/extracted"
     rm -rf "$EXTRACT_DIR"
     mkdir -p "$EXTRACT_DIR"
-    command -v unzip >/dev/null 2>&1 || die "unzip not found"
-    if [ "$FFMPEG_FLAVOR" = "shared" ]; then
-        # ffmpeg.exe/ffprobe.exe load avcodec/avformat/... DLLs from their own
-        # folder, so every DLL next to them must ship. ffplay is unused.
-        unzip -q -j "$ZIP_SRC" '*/bin/*' '*/LICENSE.txt' -d "$EXTRACT_DIR"
-        rm -f "$EXTRACT_DIR/ffplay.exe"
+    if command -v unzip >/dev/null 2>&1; then
+        if [ "$FFMPEG_FLAVOR" = "shared" ]; then
+            # ffmpeg.exe/ffprobe.exe load avcodec/avformat/... DLLs from their own
+            # folder, so every DLL next to them must ship. ffplay is unused.
+            unzip -q -j "$ZIP_SRC" '*/bin/*' '*/LICENSE.txt' -d "$EXTRACT_DIR"
+            rm -f "$EXTRACT_DIR/ffplay.exe"
+        else
+            unzip -q -j "$ZIP_SRC" '*/bin/ffmpeg.exe' '*/bin/ffprobe.exe' '*/LICENSE.txt' -d "$EXTRACT_DIR"
+        fi
     else
-        unzip -q -j "$ZIP_SRC" '*/bin/ffmpeg.exe' '*/bin/ffprobe.exe' '*/LICENSE.txt' -d "$EXTRACT_DIR"
+        # Windows GitHub runners don't always ship unzip. Reuse Python (already
+        # needed for the subtitle runtime) so extraction works there too.
+        PYTHON_UNZIP="${BUILD_PYTHON:-}"
+        if [ -z "$PYTHON_UNZIP" ]; then
+            PYTHON_UNZIP="$(command -v python3 || command -v python || true)"
+        fi
+        [ -n "$PYTHON_UNZIP" ] || die "unzip or python not found (needed to extract $FFMPEG_ASSET)"
+        "$PYTHON_UNZIP" - "$ZIP_SRC" "$EXTRACT_DIR" "$FFMPEG_FLAVOR" <<'PYFFMPEG'
+import pathlib, shutil, sys, zipfile
+
+zip_path, target, flavor = sys.argv[1], pathlib.Path(sys.argv[2]), sys.argv[3]
+wanted = {"ffmpeg.exe", "ffprobe.exe"}
+with zipfile.ZipFile(zip_path) as archive:
+    for member in archive.infolist():
+        if member.is_dir():
+            continue
+        normalized = member.filename.replace("\\", "/")
+        name = normalized.rsplit("/", 1)[-1]
+        in_bin = "/bin/" in normalized
+        if name == "LICENSE.txt":
+            pass
+        elif in_bin and (flavor == "shared" or name in wanted):
+            if name == "ffplay.exe":
+                continue
+        else:
+            continue
+        with archive.open(member) as src, open(target / name, "wb") as dst:
+            shutil.copyfileobj(src, dst)
+PYFFMPEG
     fi
 
     [ -f "$EXTRACT_DIR/ffmpeg.exe" ] || die "ffmpeg.exe not found inside $ZIP_SRC"
