@@ -286,79 +286,128 @@ func (s *SQLiteStore) List(query Query) ([]Task, error) {
 // worker_token guard prevents a task whose prior runner is still unwinding from
 // being claimed twice after a fast pause/resume.
 func (s *SQLiteStore) ClaimNext(taskType Type, token string, now, leaseUntil int64) (*Execution, error) {
+	return s.claimNext(taskType, token, now, leaseUntil, nil)
+}
+
+// ClaimNextFiltered claims the oldest queued task for which allow returns true,
+// preserving priority and FIFO order among eligible tasks. The scheduler uses
+// it to avoid running two tasks on the same resource when an alternative is
+// queued; passing a nil allow behaves like ClaimNext.
+func (s *SQLiteStore) ClaimNextFiltered(taskType Type, token string, now, leaseUntil int64, allow func(Task) bool) (*Execution, error) {
+	return s.claimNext(taskType, token, now, leaseUntil, allow)
+}
+
+func (s *SQLiteStore) claimNext(taskType Type, token string, now, leaseUntil int64, allow func(Task) bool) (*Execution, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, fmt.Errorf("begin task claim: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var id int64
-	err = tx.QueryRow(`
-		SELECT id FROM tasks
-		WHERE type=? AND state='queued' AND worker_token=''
-		  AND (next_attempt_at=0 OR next_attempt_at<=?)
-		ORDER BY priority DESC, created_at ASC, id ASC
-		LIMIT 1`, taskType, now).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+	var candidates []int64
+	if allow == nil {
+		var id int64
+		err = tx.QueryRow(`
+			SELECT id FROM tasks
+			WHERE type=? AND state='queued' AND worker_token=''
+			  AND (next_attempt_at=0 OR next_attempt_at<=?)
+			ORDER BY priority DESC, created_at ASC, id ASC
+			LIMIT 1`, taskType, now).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("select queued task: %w", err)
+		}
+		candidates = []int64{id}
+	} else {
+		rows, err := tx.Query(`
+			SELECT id FROM tasks
+			WHERE type=? AND state='queued' AND worker_token=''
+			  AND (next_attempt_at=0 OR next_attempt_at<=?)
+			ORDER BY priority DESC, created_at ASC, id ASC`, taskType, now)
+		if err != nil {
+			return nil, fmt.Errorf("select queued tasks: %w", err)
+		}
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				_ = rows.Close()
+				return nil, fmt.Errorf("scan queued task: %w", err)
+			}
+			candidates = append(candidates, id)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, fmt.Errorf("iterate queued tasks: %w", err)
+		}
+		_ = rows.Close()
 	}
-	if err != nil {
-		return nil, fmt.Errorf("select queued task: %w", err)
-	}
-	current, err := getStoredTask(tx, id)
-	if err != nil {
-		return nil, err
-	}
-	if current.Attempts >= current.MaxAttempts {
-		if err := finishTaskTx(tx, current, "", OutcomeFailed, "attempts_exhausted", "重试次数已耗尽", "", now); err != nil {
+
+	changed := false
+	for _, id := range candidates {
+		current, err := getStoredTask(tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if allow != nil && !allow(current.Task) {
+			continue
+		}
+		if current.Attempts >= current.MaxAttempts {
+			if err := finishTaskTx(tx, current, "", OutcomeFailed, "attempts_exhausted", "重试次数已耗尽", "", now); err != nil {
+				return nil, err
+			}
+			changed = true
+			continue
+		}
+		if !validTransition(current.State, StateRunning, "") {
+			return nil, fmt.Errorf("%w: %s -> running", ErrInvalidTransition, current.State)
+		}
+		res, err := tx.Exec(`
+			UPDATE tasks
+			SET state='running', attempts=attempts+1, worker_token=?, lease_until=?,
+			    started_at=CASE WHEN started_at=0 THEN ? ELSE started_at END,
+			    next_attempt_at=0, updated_at=?, version=version+1
+			WHERE id=? AND state='queued' AND worker_token=''`,
+			token, leaseUntil, now, now, id,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("claim task: %w", err)
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			continue
+		}
+		number := current.Attempts + 1
+		res, err = tx.Exec(`
+			INSERT INTO task_attempts (task_id, number, worker_token, state, started_at)
+			VALUES (?, ?, ?, 'running', ?)`, id, number, token, now)
+		if err != nil {
+			return nil, fmt.Errorf("create task attempt: %w", err)
+		}
+		attemptID, err := res.LastInsertId()
+		if err != nil {
+			return nil, fmt.Errorf("read attempt id: %w", err)
+		}
+		claimed, err := getStoredTask(tx, id)
+		if err != nil {
 			return nil, err
 		}
 		if err := tx.Commit(); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("commit task claim: %w", err)
 		}
-		return nil, nil
+		return &Execution{
+			Task:      claimed.Task,
+			AttemptID: attemptID,
+			Payload:   claimed.Payload,
+			Worker:    claimed.Executor,
+		}, nil
 	}
-	if !validTransition(current.State, StateRunning, "") {
-		return nil, fmt.Errorf("%w: %s -> running", ErrInvalidTransition, current.State)
+	if changed {
+		if err := tx.Commit(); err != nil {
+			return nil, fmt.Errorf("commit exhausted tasks: %w", err)
+		}
 	}
-	res, err := tx.Exec(`
-		UPDATE tasks
-		SET state='running', attempts=attempts+1, worker_token=?, lease_until=?,
-		    started_at=CASE WHEN started_at=0 THEN ? ELSE started_at END,
-		    next_attempt_at=0, updated_at=?, version=version+1
-		WHERE id=? AND state='queued' AND worker_token=''`,
-		token, leaseUntil, now, now, id,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("claim task: %w", err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, nil
-	}
-	number := current.Attempts + 1
-	res, err = tx.Exec(`
-		INSERT INTO task_attempts (task_id, number, worker_token, state, started_at)
-		VALUES (?, ?, ?, 'running', ?)`, id, number, token, now)
-	if err != nil {
-		return nil, fmt.Errorf("create task attempt: %w", err)
-	}
-	attemptID, err := res.LastInsertId()
-	if err != nil {
-		return nil, fmt.Errorf("read attempt id: %w", err)
-	}
-	claimed, err := getStoredTask(tx, id)
-	if err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit task claim: %w", err)
-	}
-	return &Execution{
-		Task:      claimed.Task,
-		AttemptID: attemptID,
-		Payload:   claimed.Payload,
-		Worker:    claimed.Executor,
-	}, nil
+	return nil, nil
 }
 
 func (s *SQLiteStore) UpdateProgress(id int64, token string, update ProgressUpdate, leaseUntil, now int64) error {

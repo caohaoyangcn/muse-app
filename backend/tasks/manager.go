@@ -28,6 +28,12 @@ func IsShutdown(ctx context.Context) bool { return errors.Is(context.Cause(ctx),
 // ExecutorSpec is the registration record for one task type. Concurrency is
 // the size of that type's execution slot pool; Lease is how long a worker may
 // go without a heartbeat before its attempt becomes recoverable.
+//
+// ResourceKey is optional. When set, the scheduler prefers not to run two
+// tasks of this type against the same non-empty key (for example the source
+// disk) while a queued task with another key can take the free slot. If every
+// claimable task shares a busy key, the oldest queued task still runs so the
+// queue never stalls on a single disk.
 type ExecutorSpec struct {
 	Type        Type
 	Name        string
@@ -35,6 +41,7 @@ type ExecutorSpec struct {
 	Concurrency int
 	Lease       time.Duration
 	Pausable    bool
+	ResourceKey func(Task) string
 }
 
 type runHandle struct {
@@ -54,6 +61,7 @@ type Manager struct {
 	specs       map[Type]ExecutorSpec
 	order       []Type
 	active      map[Type]int
+	resources   map[Type]map[string]int
 	runs        map[int64]*runHandle
 	pendingWake map[int64]bool
 	closed      bool
@@ -84,6 +92,7 @@ func NewManager(store *SQLiteStore, log *slog.Logger) *Manager {
 		now:         func() time.Time { return time.Now() },
 		specs:       make(map[Type]ExecutorSpec),
 		active:      make(map[Type]int),
+		resources:   make(map[Type]map[string]int),
 		runs:        make(map[int64]*runHandle),
 		pendingWake: make(map[int64]bool),
 		ctx:         ctx,
@@ -397,15 +406,36 @@ func (m *Manager) dispatch() {
 			spec, ok := m.specs[taskType]
 			active := m.active[taskType]
 			closed := m.closed
+			busy := make(map[string]bool, len(m.resources[taskType]))
+			for key, count := range m.resources[taskType] {
+				if count > 0 {
+					busy[key] = true
+				}
+			}
 			m.mu.RUnlock()
 			if !ok || closed || active >= spec.Concurrency {
 				break
 			}
 			token := m.nextToken()
-			execution, err := m.store.ClaimNext(taskType, token, now, now+spec.Lease.Milliseconds())
-			if err != nil {
-				m.log.Warn("claim task failed", "type", taskType, "err", err)
-				break
+			leaseUntil := now + spec.Lease.Milliseconds()
+			var execution *Execution
+			var err error
+			if spec.ResourceKey != nil && len(busy) > 0 {
+				execution, err = m.store.ClaimNextFiltered(taskType, token, now, leaseUntil, func(task Task) bool {
+					key := spec.ResourceKey(task)
+					return key == "" || !busy[key]
+				})
+				if err != nil {
+					m.log.Warn("claim task failed", "type", taskType, "err", err)
+					break
+				}
+			}
+			if execution == nil && err == nil {
+				execution, err = m.store.ClaimNext(taskType, token, now, leaseUntil)
+				if err != nil {
+					m.log.Warn("claim task failed", "type", taskType, "err", err)
+					break
+				}
 			}
 			if execution == nil {
 				break
@@ -418,6 +448,10 @@ func (m *Manager) dispatch() {
 func (m *Manager) launch(spec ExecutorSpec, execution *Execution, token string) {
 	runCtx, cancel := context.WithCancelCause(m.ctx)
 	handle := &runHandle{cancel: cancel, token: token}
+	resourceKey := ""
+	if spec.ResourceKey != nil {
+		resourceKey = spec.ResourceKey(execution.Task)
+	}
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
@@ -427,6 +461,14 @@ func (m *Manager) launch(spec ExecutorSpec, execution *Execution, token string) 
 		return
 	}
 	m.active[spec.Type]++
+	if resourceKey != "" {
+		keyed := m.resources[spec.Type]
+		if keyed == nil {
+			keyed = make(map[string]int)
+			m.resources[spec.Type] = keyed
+		}
+		keyed[resourceKey]++
+	}
 	m.runs[execution.Task.ID] = handle
 	m.wg.Add(1)
 	m.mu.Unlock()
@@ -440,6 +482,16 @@ func (m *Manager) launch(spec ExecutorSpec, execution *Execution, token string) 
 			delete(m.pendingWake, execution.Task.ID)
 			if m.active[spec.Type] > 0 {
 				m.active[spec.Type]--
+			}
+			if resourceKey != "" {
+				if keyed := m.resources[spec.Type]; keyed != nil {
+					if keyed[resourceKey] > 0 {
+						keyed[resourceKey]--
+					}
+					if keyed[resourceKey] == 0 {
+						delete(keyed, resourceKey)
+					}
+				}
 			}
 			m.mu.Unlock()
 			m.nudge()

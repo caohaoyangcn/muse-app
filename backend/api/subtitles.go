@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -140,6 +141,13 @@ func (l *Library) VideoSubtitle(videoID int64) (*VideoSubtitleState, error) {
 	}, nil
 }
 
+// sourceDrive returns the filesystem volume for path (for example "E:" on
+// Windows) so the task scheduler can avoid running two subtitle tasks from the
+// same disk at once when another disk's task is queued.
+func sourceDrive(path string) string {
+	return strings.ToUpper(strings.TrimSpace(filepath.VolumeName(path)))
+}
+
 // EnqueueVideoSubtitle adds one favorite to the subtitle pipeline. It is
 // idempotent: an active subtitle task for the same video is reused. No
 // library-wide pass exists; only this explicit call queues work.
@@ -171,7 +179,10 @@ func (l *Library) EnqueueVideoSubtitle(videoID int64, force bool) (*VideoSubtitl
 	if err := svc.Prepare(videoID, force, info.Size(), info.ModTime().UnixMilli()); err != nil {
 		return nil, err
 	}
-	payload, _ := json.Marshal(map[string]bool{"force": force})
+	payload, _ := json.Marshal(map[string]any{
+		"force":       force,
+		"sourceDrive": sourceDrive(v.Path),
+	})
 	task, _, err := manager.Enqueue(tasks.NewTask{
 		Type:         tasks.TypeSubtitle,
 		Title:        "生成字幕",

@@ -3,8 +3,10 @@ package tasks
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"io"
 	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
@@ -358,4 +360,137 @@ func TestMigrationCreatesTaskTables(t *testing.T) {
 			t.Fatalf("table %s count = %d, err = %v", table, n, err)
 		}
 	}
+}
+
+type recordingBlockingExecutor struct {
+	mu      sync.Mutex
+	started []int64
+	release chan struct{}
+}
+
+func (e *recordingBlockingExecutor) Run(ctx context.Context, execution Execution, _ Reporter) Result {
+	e.mu.Lock()
+	e.started = append(e.started, execution.Task.ID)
+	e.mu.Unlock()
+	select {
+	case <-e.release:
+		return Result{Outcome: OutcomeSucceeded}
+	case <-ctx.Done():
+		return Result{}
+	}
+}
+
+func (e *recordingBlockingExecutor) startedIDs() []int64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]int64(nil), e.started...)
+}
+
+func waitStartedCount(t *testing.T, exec *recordingBlockingExecutor, want int) []int64 {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if ids := exec.startedIDs(); len(ids) >= want {
+			return ids
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("started tasks = %v, want at least %d", exec.startedIDs(), want)
+	return nil
+}
+
+func driveKey(task Task) string {
+	var payload struct {
+		SourceDrive string `json:"sourceDrive"`
+	}
+	_ = json.Unmarshal(task.Payload, &payload)
+	return payload.SourceDrive
+}
+
+func TestManagerPrefersDifferentResourcesWhenConcurrencyAllows(t *testing.T) {
+	store, _ := openTaskStore(t)
+	manager := NewManager(store, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	exec := &recordingBlockingExecutor{release: make(chan struct{})}
+	if err := manager.Register(ExecutorSpec{
+		Type:        TypeSubtitle,
+		Executor:    exec,
+		Concurrency: 2,
+		ResourceKey: driveKey,
+	}); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	t.Cleanup(manager.Close)
+
+	newTask := func(title, drive string) Task {
+		payload, _ := json.Marshal(map[string]any{"sourceDrive": drive})
+		task, _, err := manager.Enqueue(NewTask{Type: TypeSubtitle, Title: title, Payload: payload})
+		if err != nil {
+			t.Fatalf("enqueue %s: %v", title, err)
+		}
+		return task
+	}
+	a1 := newTask("A1", "A:")
+	a2 := newTask("A2", "A:")
+	b1 := newTask("B1", "B:")
+
+	manager.Start()
+	started := waitStartedCount(t, exec, 2)
+	if !containsID(started[:2], a1.ID) || !containsID(started[:2], b1.ID) {
+		t.Fatalf("first started tasks = %v, want %d (A1) and %d (B1) on different drives", started[:2], a1.ID, b1.ID)
+	}
+	queued, err := manager.Get(a2.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if queued.State != StateQueued {
+		t.Fatalf("same-drive task state = %s, want queued while another drive runs", queued.State)
+	}
+	close(exec.release)
+	for _, id := range []int64{a1.ID, a2.ID, b1.ID} {
+		waitTask(t, manager, id, func(task Task) bool { return task.State == StateFinished })
+	}
+}
+
+func TestManagerFallsBackToSameResourceWhenNoAlternativeQueued(t *testing.T) {
+	store, _ := openTaskStore(t)
+	manager := NewManager(store, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	exec := &recordingBlockingExecutor{release: make(chan struct{})}
+	if err := manager.Register(ExecutorSpec{
+		Type:        TypeSubtitle,
+		Executor:    exec,
+		Concurrency: 2,
+		ResourceKey: driveKey,
+	}); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	t.Cleanup(manager.Close)
+
+	payload, _ := json.Marshal(map[string]any{"sourceDrive": "A:"})
+	first, _, err := manager.Enqueue(NewTask{Type: TypeSubtitle, Title: "A1", Payload: payload})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, _, err := manager.Enqueue(NewTask{Type: TypeSubtitle, Title: "A2", Payload: payload})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	manager.Start()
+	started := waitStartedCount(t, exec, 2)
+	if !containsID(started, first.ID) || !containsID(started, second.ID) {
+		t.Fatalf("started tasks = %v, want both same-drive tasks to fill free slots", started)
+	}
+	close(exec.release)
+	for _, id := range []int64{first.ID, second.ID} {
+		waitTask(t, manager, id, func(task Task) bool { return task.State == StateFinished })
+	}
+}
+
+func containsID(ids []int64, want int64) bool {
+	for _, id := range ids {
+		if id == want {
+			return true
+		}
+	}
+	return false
 }

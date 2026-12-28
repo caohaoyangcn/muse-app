@@ -2,6 +2,8 @@ package taskexec
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"time"
 
 	"muse-app/backend/subtitle"
@@ -101,5 +103,20 @@ func RegisterSubtitle(manager *tasks.Manager, svc SubtitleService) error {
 		Concurrency: subtitleConcurrency,
 		Lease:       2 * time.Minute,
 		Pausable:    true,
+		ResourceKey: subtitleSourceDrive,
 	})
+}
+
+// subtitleSourceDrive is the scheduler resource key for subtitle tasks: two
+// concurrent tasks should read different source disks whenever the queue allows
+// it. Older tasks without the hint return an empty key and keep plain FIFO
+// ordering.
+func subtitleSourceDrive(task tasks.Task) string {
+	var payload struct {
+		SourceDrive string `json:"sourceDrive"`
+	}
+	if err := json.Unmarshal(task.Payload, &payload); err != nil {
+		return ""
+	}
+	return strings.ToUpper(strings.TrimSpace(payload.SourceDrive))
 }
