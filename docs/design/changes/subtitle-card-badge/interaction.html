@@ -1,0 +1,686 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>中文字幕角标 · 本地 UI 稿</title>
+  <link rel="icon" href="data:,">
+  <style>
+    @font-face {
+      font-family: "Sarasa UI SC";
+      src: url("../../../../frontend/src/assets/fonts/SarasaUiSC-Regular.woff2") format("woff2");
+      font-weight: 400;
+      font-display: block;
+    }
+
+    :root {
+      --bg: #17171b;
+      --panel: #1d1d23;
+      --panel-2: #232329;
+      --card: #26262d;
+      --border: #32323a;
+      --text: #e9e9ec;
+      --muted: #9b9ba5;
+      --faint: #75757f;
+      --accent: #7c5cff;
+      --accent-hover: #8f74ff;
+      --accent-text: #b3a2ff;
+      --accent-bg: #2a2642;
+      --danger: #e5534b;
+      --success: #7ad9a2;
+      --warning: #e0b64f;
+      --media: #111114;
+      --radius: 10px;
+      --teal-bg: #0db7af33;
+      --teal-text: #40dccd;
+      --review-bg: #0f0f13;
+      --review-border: #292932;
+      --font: "Sarasa UI SC", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: var(--review-bg);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 13px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    button { font: inherit; color: inherit; cursor: pointer; }
+
+    /* ---------- Review chrome ---------- */
+    .review-bar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px 24px;
+      padding: 12px 24px;
+      border-bottom: 1px solid var(--review-border);
+      background: rgba(15, 15, 19, .95);
+      backdrop-filter: blur(14px);
+    }
+    .review-title { display: flex; flex: 1 1 300px; align-items: center; gap: 11px; min-width: 280px; }
+    .review-mark {
+      display: grid; width: 30px; height: 30px; place-items: center;
+      border: 1px solid rgba(124, 92, 255, .42); border-radius: 9px;
+      background: rgba(124, 92, 255, .14); color: var(--accent-text);
+    }
+    .review-title h1 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.35; }
+    .review-title p { margin: 1px 0 0; color: var(--muted); font-size: 11.5px; }
+    .review-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; }
+    .control-group { display: flex; align-items: center; gap: 8px; }
+    .control-label { color: var(--faint); font-size: 11px; }
+    .segmented { display: inline-flex; flex-wrap: wrap; gap: 3px; padding: 3px; border: 1px solid var(--review-border); border-radius: 9px; background: #16161b; }
+    .segmented button {
+      height: 28px; padding: 0 10px; border: 0; border-radius: 6px;
+      background: transparent; color: var(--muted); font-size: 12px; white-space: nowrap;
+    }
+    .segmented button:hover { color: var(--text); background: var(--panel-2); }
+    .segmented button[aria-pressed="true"] { background: var(--accent-bg); color: var(--text); }
+
+    .review-main { width: min(1540px, 100%); margin: 0 auto; padding: 28px 24px 64px; }
+    .stage-card { border: 1px solid var(--review-border); border-radius: 14px; background: #141418; overflow: hidden; }
+    .stage-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 14px 18px; border-bottom: 1px solid var(--review-border); }
+    .stage-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
+    .stage-head p { margin: 2px 0 0; color: var(--muted); font-size: 11.5px; }
+    .stage-meta { display: flex; align-items: center; gap: 8px; }
+    .scenario-pill, .zoom-chip, .zoom-btn {
+      display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px;
+      border: 1px solid var(--review-border); border-radius: 999px; background: #1b1b22;
+      color: var(--muted); font-size: 11px; white-space: nowrap;
+    }
+    .scenario-pill .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+    .zoom-btn:hover { color: var(--text); border-color: #4a4a59; }
+    .stage-scroll { padding: 22px; overflow: auto; background: radial-gradient(circle at 50% 0%, rgba(124, 92, 255, .06), transparent 36rem); }
+    .stage-fit { margin: 0 auto; }
+    .app-frame { transform-origin: top left; overflow: hidden; border: 1px solid #353542; border-radius: 14px; background: var(--bg); box-shadow: 0 24px 80px rgba(0, 0, 0, .45); }
+
+    .review-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; margin-top: 18px; }
+    .note-card { padding: 14px 16px; border: 1px solid var(--review-border); border-radius: 12px; background: #15151a; }
+    .note-card h3 { margin: 0 0 6px; font-size: 12px; font-weight: 600; }
+    .note-card p { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.65; }
+    .note-card code { padding: 1px 4px; border-radius: 4px; background: var(--panel-2); color: var(--accent-text); font-size: 11px; }
+    .unchanged-note { margin-top: 14px; padding: 12px 16px; border: 1px dashed var(--review-border); border-radius: 10px; color: var(--muted); font-size: 11.5px; }
+    .unchanged-note strong { color: var(--text); }
+
+    /* ---------- Shared app primitives ---------- */
+    .badge {
+      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+      height: 16px; padding: 0 6px; border-radius: 999px;
+      font-size: 10px; line-height: 1; font-weight: 500; white-space: nowrap; flex-shrink: 0;
+    }
+    .badge-normal { height: 20px; padding: 0 8px; font-size: 11px; }
+    .badge-purple { background: #7952ff33; color: var(--accent-text); }
+    .badge-success { background: #0d8626; color: #fff; }
+    .badge-warning { background: #f2c00b; color: #0a1317; }
+    .badge-error { background: #f5394f; color: #0a1317; }
+    .badge-neutral { background: #dfe2e533; color: var(--text); }
+    .badge-teal { background: var(--teal-bg); color: var(--teal-text); }
+    .badge-black { background: rgba(0, 0, 0, .75); color: #fff; }
+    .badge-overlay { height: auto; padding: 2px 6px; font-size: 10px; }
+    .flag-cn { width: 13.5px; height: 9px; flex: 0 0 auto; border-radius: 1.5px; display: block; }
+
+    .icon { width: 14px; height: 14px; display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; }
+    .icon svg { display: block; }
+
+    /* Desktop shell */
+    .desktop-app { display: flex; width: 1440px; height: 900px; overflow: hidden; background: var(--bg); }
+    .sidebar { display: flex; flex-direction: column; width: 196px; flex: 0 0 auto; padding: 14px 10px; border-right: 1px solid var(--border); background: var(--panel); }
+    .brand { display: flex; align-items: center; gap: 9px; padding: 4px 8px 16px; font-weight: 600; font-size: 13px; }
+    .brand-mark { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 7px; background: var(--accent); color: #fff; font-size: 12px; }
+    .nav-item { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 9px; border-radius: 7px; color: var(--muted); font-size: 12px; }
+    .nav-item.active { background: var(--accent-bg); color: var(--text); }
+    .nav-spacer { flex: 1; }
+    .desktop-main { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+    .topbar { display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 18px; border-bottom: 1px solid var(--border); background: var(--panel); }
+    .topbar-title { font-size: 15px; font-weight: 600; }
+    .topbar-count { color: var(--muted); font-size: 11px; }
+    .search { width: 220px; height: 30px; margin-left: auto; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); color: var(--faint); font-size: 12px; display: flex; align-items: center; }
+    .toolbar { display: flex; align-items: center; gap: 8px; padding: 12px 18px 0; color: var(--muted); font-size: 11.5px; }
+    .chip { height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel-2); display: inline-flex; align-items: center; }
+    .library-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; padding: 14px 18px 18px; }
+    .vcard { overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+    .vcard-cover { position: relative; aspect-ratio: 16 / 9; background: var(--media); overflow: hidden; }
+    .cover-art { position: absolute; inset: 0; }
+    .cover-art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(135deg, rgba(124, 92, 255, .2), rgba(0, 0, 0, .05) 55%), radial-gradient(circle at 72% 28%, rgba(255, 255, 255, .12), transparent 34%); }
+    .cover-label { position: absolute; inset: 0; display: grid; place-items: center; color: rgba(255, 255, 255, .22); font-size: 22px; font-weight: 700; letter-spacing: .08em; }
+    .cover-rating { position: absolute; left: 8px; top: 8px; z-index: 2; display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px; border-radius: 999px; background: rgba(0, 0, 0, .75); color: #f2c94c; font-size: 10px; font-weight: 600; }
+    .cover-duration { position: absolute; right: 6px; bottom: 6px; z-index: 2; }
+    .cover-watchlater { position: absolute; right: 8px; top: 8px; z-index: 2; }
+    .cover-source { position: absolute; left: 6px; bottom: 6px; z-index: 2; max-width: calc(100% - 16px); }
+    .vcard-body { padding: 10px 12px 12px; }
+    .vcard-title-row { display: flex; min-width: 0; align-items: center; gap: 6px; }
+    .vcard-title { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 22px; }
+    .vcard-meta-row { display: flex; align-items: center; gap: 8px; margin-top: 2px; color: var(--muted); font-size: 11px; line-height: 16px; }
+    .vcard-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Desktop detail */
+    .detail-layout { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: 20px; padding: 16px 18px 18px; }
+    .detail-panel { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); padding: 16px; }
+    .detail-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+    .detail-title { margin: 12px 0 0; font-size: 22px; line-height: 30px; font-weight: 600; }
+    .detail-actions { display: flex; gap: 8px; margin-top: 14px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 14px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel-2); color: var(--text); font-size: 12px; }
+    .btn-primary { border-color: var(--accent); background: var(--accent); color: #fff; }
+    .detail-cover { aspect-ratio: 16 / 9; border-radius: 8px; background: var(--media); position: relative; overflow: hidden; margin-bottom: 14px; }
+    .subtitle-card { margin-top: 14px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+    .subtitle-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .subtitle-card h3 { margin: 0; font-size: 12px; font-weight: 600; }
+    .subtitle-card p { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.65; }
+    .subtitle-actions { display: flex; gap: 8px; margin-top: 10px; }
+
+    /* Mobile shell */
+    .mobile-app { width: 390px; height: 844px; overflow: hidden; background: var(--bg); display: flex; flex-direction: column; }
+    .mobile-status { height: 44px; flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; font-size: 11px; font-weight: 600; background: var(--panel); }
+    .mobile-topbar { display: flex; align-items: center; gap: 10px; height: 48px; flex: 0 0 auto; padding: 0 12px; border-bottom: 1px solid var(--border); background: var(--panel); }
+    .mobile-topbar-title { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; }
+    .mobile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px; overflow: auto; align-content: start; }
+    .poster { position: relative; aspect-ratio: 16 / 13; overflow: hidden; border: 1px solid rgba(255, 255, 255, .07); border-radius: 10px; background: #101013; }
+    .poster .cover-art::after { background: linear-gradient(135deg, rgba(124, 92, 255, .18), rgba(0, 0, 0, .05) 55%), radial-gradient(circle at 72% 28%, rgba(255, 255, 255, .1), transparent 34%); }
+    .poster-overlay { position: absolute; inset: auto 0 0 0; z-index: 6; padding: 28px 10px 10px; background: linear-gradient(to top, #000, rgba(0, 0, 0, .7) 60%, transparent); }
+    .poster-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+    .poster-title { font-size: 13px; font-weight: 600; line-height: 1.25; color: #fff; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-shadow: 0 1px 8px rgba(0, 0, 0, .55); }
+    .poster-meta { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: rgba(255, 255, 255, .65); font-size: 10.5px; line-height: 1; }
+    .poster-rating { position: absolute; left: 8px; top: 8px; z-index: 10; }
+    .poster-status { position: absolute; left: 8px; top: 8px; z-index: 8; display: flex; flex-wrap: wrap; gap: 4px; max-width: calc(100% - 44px); }
+    .poster-status.with-rating { top: 36px; }
+    .poster-source { position: absolute; left: 8px; top: 8px; z-index: 10; }
+    .mobile-list { display: flex; flex-direction: column; gap: 8px; padding: 12px; overflow: auto; align-content: start; }
+    .mrow { display: flex; min-width: 0; align-items: center; gap: 8px; padding: 8px; border: 1px solid rgba(255, 255, 255, .07); border-radius: 10px; background: rgba(38, 38, 45, .55); }
+    .mrow-thumb { position: relative; aspect-ratio: 16 / 9; width: 128px; flex: 0 0 auto; overflow: hidden; border-radius: 7px; background: #101013; }
+    .mrow-body { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+    .mrow-title-row { display: flex; min-width: 0; align-items: center; gap: 6px; }
+    .mrow-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; }
+    .mrow-meta-row { display: flex; align-items: center; gap: 4px; height: 16px; margin-top: 4px; color: var(--muted); font-size: 11px; }
+    .mrow-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .mobile-detail-bar { display: flex; align-items: center; gap: 6px; height: 44px; flex: 0 0 auto; padding: 0 8px; border-bottom: 1px solid var(--border); background: var(--panel); }
+    .mobile-detail-bar .back { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); }
+    .mobile-detail-center { display: flex; min-width: 0; flex: 1; align-items: center; gap: 6px; }
+    .mobile-detail-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; }
+    .mobile-detail-body { flex: 1; overflow: auto; padding: 12px 16px 24px; }
+    .mobile-detail-cover { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: var(--media); margin-bottom: 12px; }
+    .mobile-detail-section { margin-top: 18px; }
+    .mobile-detail-section h3 { margin: 0 0 8px; color: var(--muted); font-size: 12px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; }
+    .kv { display: flex; gap: 10px; padding: 4px 0; font-size: 12px; }
+    .kv dt { width: 72px; flex: 0 0 auto; color: var(--muted); }
+    .kv dd { margin: 0; min-width: 0; word-break: break-all; }
+
+    @media (max-width: 760px) {
+      .review-title p { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="review-bar">
+    <div class="review-title">
+      <span class="review-mark" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2.5" y="5" width="19" height="14" rx="2.5" />
+          <path d="M7 10h4M7 14h7" />
+        </svg>
+      </span>
+      <div>
+        <h1>中文字幕角标 · 本地 UI 稿</h1>
+        <p>交互稿 v1 · 2026-12-28 · 点击上方画面与状态切换预览</p>
+      </div>
+    </div>
+    <div class="review-controls">
+      <div class="control-group">
+        <span class="control-label">画面</span>
+        <div class="segmented" id="boardControl" role="group" aria-label="预览画面"></div>
+      </div>
+      <div class="control-group">
+        <span class="control-label">状态</span>
+        <div class="segmented" id="stateControl" role="group" aria-label="预览状态"></div>
+      </div>
+    </div>
+  </header>
+
+  <main class="review-main">
+    <section class="stage-card" aria-label="交互预览">
+      <div class="stage-head">
+        <div>
+          <h2 id="stageTitle">收藏库 · 桌面 1440×900</h2>
+          <p id="stageDescription"></p>
+        </div>
+        <div class="stage-meta">
+          <span class="scenario-pill"><span class="dot" aria-hidden="true"></span><span id="stateLabel">默认</span></span>
+          <span class="zoom-chip" id="zoomLabel">1440×900</span>
+          <button class="zoom-btn" id="zoomBtn" type="button">适应窗口</button>
+        </div>
+      </div>
+      <div class="stage-scroll" id="stageScroll">
+        <div class="stage-fit" id="stageFit">
+          <div class="app-frame" id="deviceFrame" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="review-notes" aria-label="评审说明">
+      <article class="note-card">
+        <h3>规则</h3>
+        <p>
+          只看是否已生成简体中文字幕：字幕记录为 <code>ready</code> 或 <code>partial</code> 且
+          <code>hasZh</code> 为真时显示「中文字幕」并带中国国旗；仅日语、未生成、生成中、失败都不显示。
+        </p>
+      </article>
+      <article class="note-card">
+        <h3>样式与位置</h3>
+        <p>
+          使用 <code>Badge</code> 的 <code>teal</code> 分类色与 <code>compactBadgeClass</code>。
+          桌面网格追加在片名行既有角标之后；移动端网格放在封面底部角标行；
+          列表行、悬停信息卡、桌面与移动详情页头部同步显示。
+        </p>
+      </article>
+      <article class="note-card">
+        <h3>说明文案</h3>
+        <p>
+          角标 <code>title</code>：固定为「已生成简体中文字幕」，与详情页字幕卡片口径一致。
+          国旗使用内联 SVG，避免 Windows 不渲染彩色旗帜 emoji。
+        </p>
+      </article>
+      <article class="note-card">
+        <h3>数据来源</h3>
+        <p>
+          列表接口随 <code>Video</code> 读模型返回 <code>hasZh</code>，
+          复用字幕存储的批量语言查询；不为每部影片单独查一次。
+          字幕更新事件到达后列表自动刷新。
+        </p>
+      </article>
+      <article class="note-card">
+        <h3>长标题与离线</h3>
+        <p>
+          长片名保持单行省略，角标不压缩；磁盘未接入或文件缺失时角标仍保留（字幕存在 Muse 数据目录，
+          重新接入后可用）。
+        </p>
+      </article>
+      <article class="note-card">
+        <h3>两端一致</h3>
+        <p>
+          桌面与移动共用同一 <code>SubtitleBadge</code> 组件；移动端详情页目前没有字幕卡片，
+          头部角标是移动端唯一的字幕可用提示。
+        </p>
+      </article>
+    </section>
+
+    <div class="unchanged-note">
+      <strong>未变化：</strong>收藏库布局与封面裁切、既有角标（评分、稍后再看、马赛克破解、已备份、网盘/磁盘状态）、
+      详情页字幕卡片内的生成/删除操作、任务中心与设置页；本次只新增只读的「中文字幕」角标及其数据字段。
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const FLAG_CN = '<svg class="flag-cn" viewBox="0 0 30 20" aria-hidden="true"><rect width="30" height="20" fill="#DE2910"/><path d="M5 2.2l1.05 2.15 2.37.34-1.71 1.67.4 2.36L5 7.6 2.89 8.72l.4-2.36L1.58 4.69l2.37-.34z" fill="#FFDE00"/><circle cx="10.2" cy="2.2" r="0.9" fill="#FFDE00"/><circle cx="12.1" cy="4.2" r="0.9" fill="#FFDE00"/><circle cx="12.1" cy="6.8" r="0.9" fill="#FFDE00"/><circle cx="10.2" cy="8.8" r="0.9" fill="#FFDE00"/></svg>';
+      const subtitleBadge = (hasZh) => {
+        if (hasZh) return { label: "中文字幕", title: "已生成简体中文字幕" };
+        return null;
+      };
+
+      const VIDEOS = {
+        zh: { id: 1, title: "SSIS-001 特别企划", meta: "1920×1080 · 4.2 GB", duration: "1:58:20", rating: 4.43, hasZh: true, mosaic: false, backup: true, watchLater: false },
+        ja: { id: 2, title: "MIDE-998 新作", meta: "1920×1080 · 3.1 GB", duration: "2:04:10", rating: 4.21, hasZh: false, mosaic: false, backup: false, watchLater: true },
+        none: { id: 3, title: "IPX-777 完全版", meta: "3840×2160 · 7.8 GB", duration: "2:21:05", rating: 0, hasZh: false, mosaic: true, backup: false, watchLater: false },
+        zhMosaic: { id: 4, title: "ABP-123 收藏版", meta: "1920×1080 · 2.7 GB", duration: "1:45:33", rating: 4.62, hasZh: true, mosaic: true, backup: true, watchLater: true },
+        jaLong: { id: 5, title: "MIDE-998 特别版 4K 修复合集 第一卷 完整无删减导演剪辑双碟装 附带幕后花絮与特典字幕组精校版 最终章 下集 全收录收藏者限定版", meta: "3840×2160 · 12.4 GB", duration: "3:12:00", rating: 4.71, hasZh: false, mosaic: true, backup: true, watchLater: false },
+        remote: { id: 6, title: "STARS-456 网盘版", meta: "1920×1080 · 2.2 GB", duration: "1:36:12", rating: 0, hasZh: true, mosaic: false, backup: false, watchLater: false, source: "家庭 NAS" },
+        offline: { id: 7, title: "SSNI-888 本地收藏", meta: "1920×1080 · 4.0 GB", duration: "2:00:00", rating: 4.10, hasZh: true, mosaic: false, backup: false, watchLater: false, offline: true },
+        missing: { id: 8, title: "PRED-555 原盘", meta: "找不到文件", duration: "1:50:00", rating: 0, hasZh: true, mosaic: false, backup: false, watchLater: false, missing: true },
+      };
+
+      const cover = (v, label) => `
+        <div class="cover-art"></div>
+        <div class="cover-label">${label || "MV"}</div>
+        ${v.rating > 0 ? `<span class="cover-rating">★ ${v.rating.toFixed(2)}</span>` : ""}
+      `;
+
+      const coverBadges = (v) => {
+        const sub = subtitleBadge(v.hasZh);
+        const items = [];
+        if (v.watchLater) items.push(`<span class="badge badge-purple" style="height:16px;padding:0 6px">稍后再看</span>`);
+        return items.join("");
+      };
+
+      function vcard(v, opts) {
+        opts = opts || {};
+        const sub = subtitleBadge(v.hasZh);
+        return `
+          <div class="vcard">
+            <div class="vcard-cover">
+              ${cover(v, "封面")}
+              ${v.watchLater ? `<span class="cover-watchlater">${coverBadges(v)}</span>` : ""}
+              ${v.offline ? `<span class="badge badge-error badge-overlay" style="position:absolute;right:6px;bottom:6px;z-index:2">磁盘未接入</span>` : ""}
+              ${v.missing ? `<span class="badge badge-error badge-overlay" style="position:absolute;left:8px;top:${v.rating > 0 ? "36px" : "8px"};z-index:2">文件缺失</span>` : ""}
+              ${v.duration ? `<span class="badge badge-black badge-overlay cover-duration">${v.duration}</span>` : ""}
+              ${v.source ? `<span class="badge badge-neutral badge-overlay cover-source">${v.source}</span>` : ""}
+            </div>
+            <div class="vcard-body">
+              <div class="vcard-title-row">
+                <div class="vcard-title" title="${v.title}">${opts.long ? v.title : v.title}</div>
+                ${v.mosaic ? `<span class="badge badge-purple">马赛克破解</span>` : ""}
+                ${v.backup ? `<span class="badge badge-success">已备份</span>` : ""}
+                ${sub ? `<span class="badge badge-teal" title="${sub.title}">${FLAG_CN}${sub.label}</span>` : ""}
+              </div>
+              <div class="vcard-meta-row">
+                <span class="vcard-meta">${v.meta}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function desktopShell(active, title, count, content) {
+        const nav = [
+          ["收藏库", true], ["演员", false], ["片单", false], ["稍后再看", false], ["任务中心", false], ["回收站", false], ["设置", false],
+        ];
+        return `
+          <div class="desktop-app">
+            <aside class="sidebar">
+              <div class="brand"><span class="brand-mark">M</span> Muse Video</div>
+              ${nav.map(([label, on]) => `<div class="nav-item ${on ? "active" : ""}"><span class="icon"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="3"/></svg></span>${label}</div>`).join("")}
+              <div class="nav-spacer"></div>
+              <div class="nav-item"><span class="icon"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M3 12h18"/></svg></span>添加视频</div>
+            </aside>
+            <div class="desktop-main">
+              <div class="topbar">
+                <span class="topbar-title">${title}</span>
+                <span class="topbar-count">${count}</span>
+                <span class="search">搜索片名 / 番号…</span>
+              </div>
+              ${content}
+            </div>
+          </div>
+        `;
+      }
+
+      function desktopLibrary(state) {
+        let videos;
+        if (state === "empty") {
+          videos = [VIDEOS.none, { ...VIDEOS.none, id: 9, title: "STARS-111 新片", meta: "1920×1080 · 2.4 GB", duration: "1:42:10", mosaic: false }];
+        } else if (state === "long") {
+          videos = [VIDEOS.jaLong, VIDEOS.zhMosaic, VIDEOS.zh, VIDEOS.ja, VIDEOS.none, VIDEOS.remote, VIDEOS.offline, VIDEOS.missing, VIDEOS.zhMosaic, VIDEOS.zh];
+        } else {
+          videos = [VIDEOS.zh, VIDEOS.ja, VIDEOS.zhMosaic, VIDEOS.none, VIDEOS.jaLong, VIDEOS.remote, VIDEOS.offline, VIDEOS.missing, VIDEOS.zh, VIDEOS.ja];
+        }
+        const grid = `<div class="library-grid">${videos.slice(0, 10).map((v) => vcard(v)).join("")}</div>`;
+        return desktopShell("library", "收藏库", "共 248 部", `<div class="toolbar"><span class="chip">全部类型</span><span class="chip">评分从高到低</span><span class="chip">网格</span><span style="margin-left:auto">已生成简体中文字幕的影片显示国旗角标</span></div>${grid}`);
+      }
+
+      function desktopDetail(state) {
+        const map = {
+          zh: { v: VIDEOS.zh, text: "已生成简体中文字幕，共 1,284 条" },
+          none: { v: VIDEOS.none, text: "尚未为该影片生成字幕。" },
+        };
+        const item = map[state] || map.zh;
+        const v = item.v;
+        const sub = subtitleBadge(v.hasZh);
+        return desktopShell("library", "收藏库 / 详情", "", `
+          <div class="detail-layout">
+            <div class="detail-panel">
+              <div class="detail-header">
+                <span class="badge badge-normal badge-neutral">SSIS-001</span>
+                ${v.mosaic ? `<span class="badge badge-normal badge-purple">马赛克破解</span>` : ""}
+                ${v.backup ? `<span class="badge badge-normal badge-success">已备份</span>` : ""}
+                ${sub ? `<span class="badge badge-normal badge-teal" title="${sub.title}">${FLAG_CN}${sub.label}</span>` : ""}
+              </div>
+              <h2 class="detail-title">${v.title}</h2>
+              <div class="detail-actions"><span class="btn btn-primary">▶ 播放</span><span class="btn">加入稍后再看</span><span class="btn">编辑</span></div>
+              <div class="detail-cover" style="margin-top:16px">${cover(v, "详情大图")}</div>
+              <div class="subtitle-card">
+                <div class="subtitle-card-head">
+                  <h3>字幕</h3>
+                  ${sub ? `<span class="badge badge-normal badge-teal">${sub.label}</span>` : `<span class="badge badge-normal badge-neutral">未生成</span>`}
+                </div>
+                <p>${item.text}</p>
+                <div class="subtitle-actions">
+                  ${state === "none" ? `<span class="btn btn-primary">生成字幕</span>` : `<span class="btn">重新生成</span><span class="btn">删除字幕</span>`}
+                </div>
+              </div>
+            </div>
+            <div class="detail-panel">
+              <div class="subtitle-card" style="margin-top:0;border:0;background:transparent;padding:0">
+                <h3 style="margin-bottom:10px">文件信息</h3>
+                <dl style="margin:0">
+                  <div class="kv"><dt>时长</dt><dd>1 小时 58 分</dd></div>
+                  <div class="kv"><dt>分辨率</dt><dd>1920×1080</dd></div>
+                  <div class="kv"><dt>大小</dt><dd>4.2 GB</dd></div>
+                  <div class="kv"><dt>路径</dt><dd>D:\\library\\SSIS-001.mp4</dd></div>
+                </dl>
+              </div>
+            </div>
+          </div>
+        `);
+      }
+
+      function mobileTopbar(title) {
+        return `
+          <div class="mobile-status"><span>9:41</span><span>88%</span></div>
+          <div class="mobile-topbar">
+            <span class="icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></span>
+            <span class="mobile-topbar-title">${title}</span>
+            <span class="icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg></span>
+          </div>
+        `;
+      }
+
+      function poster(v) {
+        const sub = subtitleBadge(v.hasZh);
+        const statuses = [];
+        if (v.missing) statuses.push(`<span class="badge badge-error badge-overlay">文件缺失</span>`);
+        if (v.offline) statuses.push(`<span class="badge badge-error badge-overlay">磁盘未接入</span>`);
+        const overlayBadges = [];
+        if (v.watchLater) overlayBadges.push(`<span class="badge badge-purple" style="height:16px;padding:0 6px">稍后</span>`);
+        if (v.mosaic) overlayBadges.push(`<span class="badge badge-purple">马赛克破解</span>`);
+        if (v.backup) overlayBadges.push(`<span class="badge badge-success">已备份</span>`);
+        if (sub) overlayBadges.push(`<span class="badge badge-teal" title="${sub.title}">${FLAG_CN}${sub.label}</span>`);
+        return `
+          <div class="poster">
+            ${cover(v, "")}
+            ${v.rating > 0 ? `<span class="poster-rating badge badge-black badge-overlay" style="height:auto">★ ${v.rating.toFixed(2)}</span>` : ""}
+            ${statuses.length ? `<div class="poster-status ${v.rating > 0 ? "with-rating" : ""}">${statuses.join("")}</div>` : ""}
+            <div class="poster-overlay">
+              ${overlayBadges.length ? `<div class="poster-badges">${overlayBadges.join("")}</div>` : ""}
+              <div class="poster-title">${v.title}</div>
+              <div class="poster-meta"><span>${v.duration} · ${v.meta.split(" · ")[1] || ""}</span></div>
+            </div>
+          </div>
+        `;
+      }
+
+      function mrow(v) {
+        const sub = subtitleBadge(v.hasZh);
+        const statuses = [];
+        if (v.missing) statuses.push(`<span class="badge badge-error badge-overlay">文件缺失</span>`);
+        if (v.offline) statuses.push(`<span class="badge badge-error badge-overlay">磁盘未接入</span>`);
+        return `
+          <div class="mrow">
+            <span class="mrow-thumb">
+              ${cover(v, "")}
+              ${v.rating > 0 ? `<span class="poster-rating badge badge-black badge-overlay" style="height:auto">★ ${v.rating.toFixed(2)}</span>` : ""}
+              ${statuses.length ? `<div class="poster-status ${v.rating > 0 ? "with-rating" : ""}">${statuses.join("")}</div>` : ""}
+            </span>
+            <div class="mrow-body">
+              <div class="mrow-title-row"><span class="mrow-title">${v.title}</span></div>
+              <div class="mrow-meta-row">
+                <span class="mrow-meta">${v.meta}</span>
+                ${v.watchLater ? `<span class="badge badge-purple" style="height:16px;padding:0 6px">稍后再看</span>` : ""}
+                ${v.mosaic ? `<span class="badge badge-purple">马赛克破解</span>` : ""}
+                ${v.backup ? `<span class="badge badge-success">已备份</span>` : ""}
+                ${sub ? `<span class="badge badge-teal" title="${sub.title}">${FLAG_CN}${sub.label}</span>` : ""}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function mobileLibrary(state) {
+        if (state === "list") {
+          return `<div class="mobile-app">${mobileTopbar("收藏库")}<div class="mobile-list">${[VIDEOS.zh, VIDEOS.ja, VIDEOS.none, VIDEOS.zhMosaic, VIDEOS.jaLong, VIDEOS.offline].map(mrow).join("")}</div></div>`;
+        }
+        const videos = state === "empty"
+          ? [VIDEOS.none, { ...VIDEOS.none, id: 9, title: "STARS-111 新片", meta: "1920×1080 · 2.4 GB", duration: "1:42:10", mosaic: false }]
+          : state === "long"
+            ? [VIDEOS.jaLong, VIDEOS.zhMosaic, VIDEOS.ja, VIDEOS.zh, VIDEOS.remote, VIDEOS.offline]
+            : [VIDEOS.zh, VIDEOS.ja, VIDEOS.none, VIDEOS.zhMosaic, VIDEOS.jaLong, VIDEOS.remote, VIDEOS.offline, VIDEOS.missing];
+        return `<div class="mobile-app">${mobileTopbar("收藏库")}<div class="mobile-grid">${videos.map(poster).join("")}</div></div>`;
+      }
+
+      function mobileDetail(state) {
+        const map = {
+          zh: { v: VIDEOS.zh, summary: "已生成简体中文字幕" },
+          none: { v: VIDEOS.none, summary: "尚未生成字幕" },
+        };
+        const item = map[state] || map.zh;
+        const v = item.v;
+        const sub = subtitleBadge(v.hasZh);
+        const badges = [
+          v.mosaic ? `<span class="badge badge-purple">马赛克破解</span>` : "",
+          sub ? `<span class="badge badge-teal" title="${sub.title}">${FLAG_CN}${sub.label}</span>` : "",
+        ].join("");
+        return `
+          <div class="mobile-app">
+            <div class="mobile-status"><span>9:41</span><span>88%</span></div>
+            <div class="mobile-detail-bar">
+              <span class="back icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg></span>
+              <div class="mobile-detail-center"><span class="mobile-detail-title">${v.title}</span>${badges}</div>
+              <span class="btn" style="height:28px;padding:0 10px">编辑</span>
+            </div>
+            <div class="mobile-detail-body">
+              <div class="mobile-detail-cover">${cover(v, "封面大图")}</div>
+              <div class="subtitle-actions" style="margin-top:0"><span class="btn btn-primary" style="flex:1">▶ 播放</span><span class="btn" style="flex:1">稍后再看</span></div>
+              <div class="mobile-detail-section">
+                <h3>文件信息</h3>
+                <dl style="margin:0">
+                  <div class="kv"><dt>时长</dt><dd>${v.duration}</dd></div>
+                  <div class="kv"><dt>分辨率</dt><dd>${v.meta.split(" · ")[0]}</dd></div>
+                  <div class="kv"><dt>大小</dt><dd>${v.meta.split(" · ")[1]}</dd></div>
+                  <div class="kv"><dt>路径</dt><dd>D:\\library\\sample.mp4</dd></div>
+                </dl>
+              </div>
+              <div class="mobile-detail-section">
+                <h3>字幕</h3>
+                <p style="margin:0;color:var(--muted);font-size:12px">${item.summary}</p>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      const BOARDS = {
+        desktopLibrary: {
+          label: "桌面收藏库",
+          title: "收藏库 · 桌面 1440×900",
+          description: "片名行末尾追加青绿色国旗「中文字幕」角标，与既有状态角标并排；长标题省略且不挤压角标。",
+          width: 1440, height: 900, initial: "default",
+          states: [["default", "混合"], ["long", "长标题"], ["empty", "无字幕"]],
+          render: desktopLibrary,
+        },
+        desktopDetail: {
+          label: "桌面详情",
+          title: "视频详情 · 桌面 1440×900",
+          description: "详情头部角标与字幕卡片标题同步显示；无字幕时不显示角标，卡片内仍是「生成字幕」入口。",
+          width: 1440, height: 900, initial: "zh",
+          states: [["zh", "中文字幕"], ["none", "无字幕"]],
+          render: desktopDetail,
+        },
+        mobileLibrary: {
+          label: "移动收藏库",
+          title: "移动端收藏库 · 390×844",
+          description: "网格封面底部角标行与列表行都追加字幕角标；超过一行自动换行，不遮挡封面与时长。",
+          width: 390, height: 844, initial: "default",
+          states: [["default", "网格"], ["list", "列表"], ["long", "长标题"], ["empty", "无字幕"]],
+          render: mobileLibrary,
+        },
+        mobileDetail: {
+          label: "移动详情",
+          title: "移动端详情 · 390×844",
+          description: "移动端没有字幕卡片，头部角标是唯一提示；标题过长时省略，角标保留。",
+          width: 390, height: 844, initial: "zh",
+          states: [["zh", "中文字幕"], ["none", "无字幕"]],
+          render: mobileDetail,
+        },
+      };
+
+      const current = {
+        board: "desktopLibrary",
+        stateByBoard: Object.keys(BOARDS).reduce((acc, key) => { acc[key] = BOARDS[key].initial; return acc; }, {}),
+        zoom: "fit",
+      };
+
+      const boardControl = document.getElementById("boardControl");
+      const stateControl = document.getElementById("stateControl");
+      const stageScroll = document.getElementById("stageScroll");
+      const stageFit = document.getElementById("stageFit");
+      const deviceFrame = document.getElementById("deviceFrame");
+      const zoomBtn = document.getElementById("zoomBtn");
+
+      function renderControls() {
+        const board = BOARDS[current.board];
+        const activeState = current.stateByBoard[current.board];
+        boardControl.innerHTML = Object.keys(BOARDS).map((key) =>
+          `<button type="button" data-board="${key}" aria-pressed="${key === current.board}">${BOARDS[key].label}</button>`
+        ).join("");
+        stateControl.innerHTML = board.states.map(([key, label]) =>
+          `<button type="button" data-state="${key}" aria-pressed="${key === activeState}">${label}</button>`
+        ).join("");
+      }
+
+      function applyScale() {
+        const board = BOARDS[current.board];
+        const available = Math.max(280, stageScroll.clientWidth - 44);
+        const scale = current.zoom === "fit" ? Math.min(1, available / board.width) : 1;
+        deviceFrame.style.width = board.width + "px";
+        deviceFrame.style.height = board.height + "px";
+        deviceFrame.style.transform = `scale(${scale})`;
+        stageFit.style.width = `${board.width * scale}px`;
+        stageFit.style.height = `${board.height * scale}px`;
+        zoomBtn.textContent = current.zoom === "fit" ? "适应窗口" : "100%";
+      }
+
+      function render() {
+        const key = current.board;
+        const board = BOARDS[key];
+        const state = current.stateByBoard[key];
+        const stateItem = board.states.find((item) => item[0] === state) || board.states[0];
+        renderControls();
+        document.getElementById("stageTitle").textContent = board.title;
+        document.getElementById("stageDescription").textContent = board.description;
+        document.getElementById("stateLabel").textContent = stateItem[1];
+        document.getElementById("zoomLabel").textContent = `${board.width}×${board.height}`;
+        deviceFrame.innerHTML = board.render(state);
+        applyScale();
+      }
+
+      boardControl.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-board]");
+        if (!button) return;
+        current.board = button.getAttribute("data-board");
+        current.zoom = "fit";
+        render();
+      });
+
+      stateControl.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-state]");
+        if (!button) return;
+        current.stateByBoard[current.board] = button.getAttribute("data-state");
+        render();
+      });
+
+      zoomBtn.addEventListener("click", () => {
+        current.zoom = current.zoom === "fit" ? "actual" : "fit";
+        applyScale();
+      });
+
+      window.addEventListener("resize", applyScale);
+      render();
+    })();
+  </script>
+</body>
+</html>
