@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>字幕筛选 · 本地 UI 稿</title>
+  <link rel="icon" href="data:,">
+  <style>
+    @font-face {
+      font-family: "Sarasa UI SC";
+      src: url("../../../../frontend/src/assets/fonts/SarasaUiSC-Regular.woff2") format("woff2");
+      font-weight: 400;
+      font-display: block;
+    }
+    :root {
+      --bg: #17171b; --panel: #1d1d23; --panel-2: #232329; --card: #26262d;
+      --border: #32323a; --text: #e9e9ec; --muted: #9b9ba5; --faint: #75757f;
+      --accent: #7c5cff; --accent-text: #b3a2ff; --accent-bg: #2a2642;
+      --danger: #e5534b; --success: #7ad9a2; --warning: #e0b64f; --media: #111114;
+      --radius: 10px; --teal-bg: #0db7af33; --teal-text: #40dccd;
+      --review-bg: #0f0f13; --review-border: #292932;
+      --font: "Sarasa UI SC", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; min-height: 100%; background: var(--review-bg); color: var(--text);
+      font-family: var(--font); font-size: 13px; line-height: 1.5; -webkit-font-smoothing: antialiased;
+    }
+    button { font: inherit; color: inherit; cursor: pointer; }
+
+    .review-bar {
+      position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; align-items: center;
+      gap: 12px 24px; padding: 12px 24px; border-bottom: 1px solid var(--review-border);
+      background: rgba(15, 15, 19, .95); backdrop-filter: blur(14px);
+    }
+    .review-title { display: flex; flex: 1 1 300px; align-items: center; gap: 11px; min-width: 280px; }
+    .review-mark {
+      display: grid; width: 30px; height: 30px; place-items: center;
+      border: 1px solid rgba(124, 92, 255, .42); border-radius: 9px;
+      background: rgba(124, 92, 255, .14); color: var(--accent-text);
+    }
+    .review-title h1 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.35; }
+    .review-title p { margin: 1px 0 0; color: var(--muted); font-size: 11.5px; }
+    .review-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; }
+    .control-group { display: flex; align-items: center; gap: 8px; }
+    .control-label { color: var(--faint); font-size: 11px; }
+    .segmented { display: inline-flex; flex-wrap: wrap; gap: 3px; padding: 3px; border: 1px solid var(--review-border); border-radius: 9px; background: #16161b; }
+    .segmented button { height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .segmented button:hover { color: var(--text); background: var(--panel-2); }
+    .segmented button[aria-pressed="true"] { background: var(--accent-bg); color: var(--text); }
+
+    .review-main { width: min(1540px, 100%); margin: 0 auto; padding: 28px 24px 64px; }
+    .stage-card { border: 1px solid var(--review-border); border-radius: 14px; background: #141418; overflow: hidden; }
+    .stage-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 14px 18px; border-bottom: 1px solid var(--review-border); }
+    .stage-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
+    .stage-head p { margin: 2px 0 0; color: var(--muted); font-size: 11.5px; }
+    .stage-meta { display: flex; align-items: center; gap: 8px; }
+    .scenario-pill, .zoom-chip, .zoom-btn {
+      display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px;
+      border: 1px solid var(--review-border); border-radius: 999px; background: #1b1b22;
+      color: var(--muted); font-size: 11px; white-space: nowrap;
+    }
+    .scenario-pill .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+    .zoom-btn:hover { color: var(--text); border-color: #4a4a59; }
+    .stage-scroll { padding: 22px; overflow: auto; background: radial-gradient(circle at 50% 0%, rgba(124, 92, 255, .06), transparent 36rem); }
+    .stage-fit { margin: 0 auto; }
+    .app-frame { transform-origin: top left; overflow: hidden; border: 1px solid #353542; border-radius: 14px; background: var(--bg); box-shadow: 0 24px 80px rgba(0, 0, 0, .45); }
+
+    .review-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; margin-top: 18px; }
+    .note-card { padding: 14px 16px; border: 1px solid var(--review-border); border-radius: 12px; background: #15151a; }
+    .note-card h3 { margin: 0 0 6px; font-size: 12px; font-weight: 600; }
+    .note-card p { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.65; }
+    .note-card code { padding: 1px 4px; border-radius: 4px; background: var(--panel-2); color: var(--accent-text); font-size: 11px; }
+    .unchanged-note { margin-top: 14px; padding: 12px 16px; border: 1px dashed var(--review-border); border-radius: 10px; color: var(--muted); font-size: 11.5px; }
+    .unchanged-note strong { color: var(--text); }
+
+    /* Primitives */
+    .badge { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 16px; padding: 0 6px; border-radius: 999px; font-size: 10px; line-height: 1; font-weight: 500; white-space: nowrap; flex-shrink: 0; }
+    .badge-purple { background: #7952ff33; color: var(--accent-text); }
+    .badge-success { background: #0d8626; color: #fff; }
+    .badge-teal { background: var(--teal-bg); color: var(--teal-text); }
+    .badge-neutral { background: #dfe2e533; color: var(--text); }
+    .flag-cn { width: 13.5px; height: 9px; flex: 0 0 auto; border-radius: 1.5px; display: block; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 14px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel-2); color: var(--text); font-size: 12px; }
+    .btn-primary { border-color: var(--accent); background: var(--accent); color: #fff; }
+    .btn-ghost { border-color: transparent; background: transparent; color: var(--muted); }
+    .chip { height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel-2); display: inline-flex; align-items: center; font-size: 11.5px; color: var(--muted); }
+
+    /* Desktop shell */
+    .desktop-app { position: relative; display: flex; width: 1440px; height: 900px; overflow: hidden; background: var(--bg); }
+    .sidebar { display: flex; flex-direction: column; width: 196px; flex: 0 0 auto; padding: 14px 10px; border-right: 1px solid var(--border); background: var(--panel); }
+    .brand { display: flex; align-items: center; gap: 9px; padding: 4px 8px 16px; font-weight: 600; font-size: 13px; }
+    .brand-mark { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 7px; background: var(--accent); color: #fff; font-size: 12px; }
+    .nav-item { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 9px; border-radius: 7px; color: var(--muted); font-size: 12px; }
+    .nav-item.active { background: var(--accent-bg); color: var(--text); }
+    .desktop-main { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+    .topbar { display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 18px; border-bottom: 1px solid var(--border); background: var(--panel); }
+    .topbar-title { font-size: 15px; font-weight: 600; }
+    .topbar-count { color: var(--muted); font-size: 11px; }
+    .search { width: 220px; height: 30px; margin-left: auto; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); color: var(--faint); font-size: 12px; display: flex; align-items: center; }
+    .toolbar { display: flex; align-items: center; gap: 8px; padding: 12px 18px 0; }
+    .library-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; padding: 14px 18px 18px; opacity: .55; }
+    .vcard { overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+    .vcard-cover { position: relative; aspect-ratio: 16 / 9; background: var(--media); }
+    .cover-art { position: absolute; inset: 0; background: linear-gradient(135deg, rgba(124, 92, 255, .22), rgba(0, 0, 0, .08) 55%), radial-gradient(circle at 72% 28%, rgba(255, 255, 255, .12), transparent 34%); }
+    .vcard-body { padding: 10px 12px 12px; }
+    .vcard-title-row { display: flex; min-width: 0; align-items: center; gap: 6px; font-size: 14px; line-height: 22px; }
+    .vcard-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .vcard-meta { margin-top: 2px; color: var(--muted); font-size: 11px; }
+    .chips-row { display: flex; align-items: center; gap: 6px; padding: 10px 18px 0; }
+    .applied-chip { display: inline-flex; height: 28px; align-items: center; gap: 5px; padding: 0 6px 0 10px; border: 1px solid rgba(124, 92, 255, .45); border-radius: 999px; background: rgba(124, 92, 255, .14); }
+    .applied-chip .kind { color: var(--muted); font-size: 10px; }
+    .applied-chip .val { font-size: 11px; }
+    .applied-chip .x { display: inline-grid; width: 18px; height: 18px; place-items: center; border-radius: 999px; color: var(--muted); }
+
+    /* Dialog / sheet */
+    .scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, .58); display: grid; place-items: center; z-index: 20; }
+    .dialog { width: 520px; max-height: 720px; padding: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); box-shadow: 0 24px 70px rgba(0, 0, 0, .5); }
+    .dialog-title { margin: 0; font-size: 17px; font-weight: 600; }
+    .dialog-sub { margin: 3px 0 12px; color: var(--muted); font-size: 11.5px; }
+    .segments { display: flex; align-items: center; gap: 2px; margin-bottom: 10px; }
+    .segment-btn { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .segment-btn:hover { color: var(--text); }
+    .segment-btn.on { background: var(--card); color: var(--text); font-weight: 600; }
+    .segment-btn .n { color: var(--accent-text); font-size: 11px; font-weight: 400; }
+    .segment-match { margin-left: auto; color: var(--faint); font-size: 11px; }
+    .search-input { display: flex; align-items: center; height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); color: var(--faint); font-size: 12px; margin-bottom: 10px; }
+    .selected-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+    .selected-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border-radius: 999px; background: var(--accent-bg); color: var(--accent-text); font-size: 11px; }
+    .selected-pill .x { width: 16px; height: 16px; display: inline-grid; place-items: center; }
+    .option-list { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; padding-right: 4px; }
+    .option-row { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--text); font-size: 12px; text-align: left; }
+    .option-row:hover { background: var(--panel-2); }
+    .option-row.checked { background: var(--panel-2); }
+    .checkbox { display: grid; width: 16px; height: 16px; flex: 0 0 auto; place-items: center; border: 1px solid var(--border); border-radius: 4px; }
+    .option-row.checked .checkbox { border-color: var(--accent); background: var(--accent); }
+    .option-row.checked .checkbox::after { content: ""; width: 8px; height: 8px; border-radius: 2px; background: #fff; }
+    .option-count { margin-left: 2px; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+    .option-hint { padding: 6px 4px; color: var(--muted); font-size: 12px; }
+    .dialog-footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+    .dialog-footer .btn { height: 34px; }
+    .dialog-footer .mr-auto { margin-right: auto; }
+    .empty-state { grid-column: 1 / -1; padding: 80px 20px; text-align: center; color: var(--muted); }
+    .empty-state strong { display: block; margin-bottom: 4px; color: var(--text); font-size: 15px; }
+
+    /* Mobile shell */
+    .mobile-app { position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--bg); display: flex; flex-direction: column; }
+    .mobile-status { height: 44px; flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; font-size: 11px; font-weight: 600; background: var(--panel); }
+    .mobile-topbar { display: flex; align-items: center; gap: 10px; height: 48px; flex: 0 0 auto; padding: 0 12px; border-bottom: 1px solid var(--border); background: var(--panel); }
+    .mobile-topbar-title { flex: 1; font-size: 15px; font-weight: 600; }
+    .mobile-info { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0; }
+    .mobile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px; opacity: .55; }
+    .poster { position: relative; aspect-ratio: 16 / 13; overflow: hidden; border: 1px solid rgba(255, 255, 255, .07); border-radius: 10px; background: #101013; }
+    .poster-overlay { position: absolute; inset: auto 0 0 0; padding: 26px 10px 10px; background: linear-gradient(to top, #000, rgba(0, 0, 0, .7) 60%, transparent); }
+    .poster-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+    .poster-title { font-size: 13px; font-weight: 600; line-height: 1.25; color: #fff; }
+    .sheet-scrim { position: absolute; inset: 0; z-index: 20; display: flex; align-items: flex-end; background: rgba(0, 0, 0, .58); }
+    .sheet { width: 100%; max-height: 760px; padding: 12px 14px 16px; border-radius: 16px 16px 0 0; background: var(--panel); }
+    .sheet-grab { width: 36px; height: 4px; margin: 0 auto 10px; border-radius: 999px; background: var(--border); }
+    .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+    .sheet-title { margin: 0; font-size: 16px; font-weight: 600; }
+    .sheet-hint { margin: 0 0 8px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+    .sheet .segmented { width: 100%; overflow-x: auto; }
+    .sheet .segments { overflow-x: auto; }
+    .sheet .search-input { height: 36px; }
+    .sheet .option-row { height: 36px; }
+    .sheet-footer { display: flex; gap: 8px; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+    .sheet-footer .btn { height: 40px; }
+    .sheet-footer .btn-primary { flex: 1; }
+
+    @media (max-width: 760px) { .review-title p { display: none; } }
+  </style>
+</head>
+<body>
+  <header class="review-bar">
+    <div class="review-title">
+      <span class="review-mark" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 5h18M6 12h12M10 19h4" />
+        </svg>
+      </span>
+      <div>
+        <h1>字幕筛选 · 本地 UI 稿</h1>
+        <p>交互稿 v1 · 2026-12-28 · 点击上方画面与状态切换预览</p>
+      </div>
+    </div>
+    <div class="review-controls">
+      <div class="control-group">
+        <span class="control-label">画面</span>
+        <div class="segmented" id="boardControl" role="group" aria-label="预览画面"></div>
+      </div>
+      <div class="control-group">
+        <span class="control-label">状态</span>
+        <div class="segmented" id="stateControl" role="group" aria-label="预览状态"></div>
+      </div>
+    </div>
+  </header>
+
+  <main class="review-main">
+    <section class="stage-card" aria-label="交互预览">
+      <div class="stage-head">
+        <div>
+          <h2 id="stageTitle">收藏库筛选 · 桌面 1440×900</h2>
+          <p id="stageDescription"></p>
+        </div>
+        <div class="stage-meta">
+          <span class="scenario-pill"><span class="dot" aria-hidden="true"></span><span id="stateLabel">默认</span></span>
+          <span class="zoom-chip" id="zoomLabel">1440×900</span>
+          <button class="zoom-btn" id="zoomBtn" type="button">适应窗口</button>
+        </div>
+      </div>
+      <div class="stage-scroll" id="stageScroll">
+        <div class="stage-fit" id="stageFit">
+          <div class="app-frame" id="deviceFrame" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="review-notes" aria-label="评审说明">
+      <article class="note-card">
+        <h3>分段与选项</h3>
+        <p>
+          筛选面板新增「字幕」分段，追加在既有「标签 / 演员 / 硬盘」之后。提供「有中文字幕」与「无中文字幕」两个选项，
+          右侧显示当前列表中的影片数量；沿用既有多选规则：同栏内取并集，不同栏之间取交集。
+        </p>
+      </article>
+      <article class="note-card">
+        <h3>判定口径</h3>
+        <p>
+          与卡片角标一致：只看 <code>hasZh</code>（已生成简体中文字幕）。仅日语字幕算「无中文字幕」；
+          两个选项同时选中等于不限制，与其他栏多选语义一致。
+        </p>
+      </article>
+      <article class="note-card">
+        <h3>已选条件</h3>
+        <p>
+          选中的字幕条件出现在列表上方的已选 chip 中，标签为「字幕」+「有中文字幕 / 无中文字幕」，可单独移除，
+          也计入「清空 / 重置」与筛选计数。桌面弹窗与移动端底部抽屉共用同一组件与同一份状态。
+        </p>
+      </article>
+      <article class="note-card">
+        <h3>搜索与空结果</h3>
+        <p>
+          字幕分段沿用分段内搜索框（可按「有 / 无」过滤）与匹配计数；当与标签 / 演员 / 硬盘条件取交集后没有结果时，
+          收藏库显示既有空状态，已选 chip 仍保留，可移除条件恢复。
+        </p>
+      </article>
+      <article class="note-card">
+        <h3>选项计数</h3>
+        <p>
+          与标签 / 演员一致，计数基于未套用筛选的已加载列表得出，并随搜索 / 范围变化；
+          两个选项始终保留，便于从「有中文字幕」切到「无中文字幕」。
+        </p>
+      </article>
+      <article class="note-card">
+        <h3>范围</h3>
+        <p>
+          桌面与移动的收藏库筛选同步新增；精彩时刻筛选仍只提供演员与标签，不出现字幕分段。
+          <code>muse-cli list</code> 同步新增 <code>--subtitle zh|none</code>。
+        </p>
+      </article>
+    </section>
+
+    <div class="unchanged-note">
+      <strong>未变化：</strong>筛选弹窗 / 抽屉的分段样式、搜索框、已选 chip 样式与计数、标签 / 演员 / 硬盘三段的行为与顺序；
+      卡片角标、详情页字幕卡片、任务中心与设置页均不变。
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const VIDEOS = [
+        { id: 1, title: "MUSE-101 盛夏海边，与你", meta: "1920×1080 · 6.4 GB", hasZh: true, mosaic: true, backup: true },
+        { id: 2, title: "AURA-208 加班之后", meta: "1920×1080 · 4.2 GB", hasZh: false, mosaic: false, backup: false },
+        { id: 3, title: "NOCT-044 安静的夜晚教室", meta: "3840×2160 · 7.8 GB", hasZh: true, mosaic: false, backup: false },
+        { id: 4, title: "LUMI-317 旅馆的女将", meta: "1920×1080 · 5.1 GB", hasZh: false, mosaic: false, backup: false },
+        { id: 5, title: "MUSE-118 雨天的办公室", meta: "1920×1080 · 3.6 GB", hasZh: true, mosaic: true, backup: true },
+        { id: 6, title: "AURA-233 最初的夏天", meta: "1920×1080 · 2.9 GB", hasZh: false, mosaic: false, backup: false },
+      ];
+      const FLAG_CN = '<svg class="flag-cn" viewBox="0 0 30 20" aria-hidden="true"><rect width="30" height="20" fill="#DE2910"/><path d="M5 2.2l1.05 2.15 2.37.34-1.71 1.67.4 2.36L5 7.6 2.89 8.72l.4-2.36L1.58 4.69l2.37-.34z" fill="#FFDE00"/><circle cx="10.2" cy="2.2" r="0.9" fill="#FFDE00"/><circle cx="12.1" cy="4.2" r="0.9" fill="#FFDE00"/><circle cx="12.1" cy="6.8" r="0.9" fill="#FFDE00"/><circle cx="10.2" cy="8.8" r="0.9" fill="#FFDE00"/></svg>';
+
+      const OPTIONS = {
+        tags: [{ name: "剧情", count: 4 }, { name: "人妻", count: 3 }, { name: "单体作品", count: 3 }, { name: "4K", count: 1 }],
+        actors: [{ name: "水野あかり", count: 3 }, { name: "白石みなみ", count: 2 }, { name: "小倉さくら", count: 2 }],
+        disks: [{ key: "D:\\", label: "D:\\", count: 4 }, { key: "E:\\", label: "E:\\", count: 2 }],
+        subtitles: [{ name: "有中文字幕", count: 3 }, { name: "无中文字幕", count: 3 }],
+      };
+      const STATES = [
+        ["default", "默认"],
+        ["subtitle", "字幕分段"],
+        ["selected", "已选有字幕"],
+        ["both", "两个都选"],
+        ["applied", "已应用"],
+        ["empty", "无结果"],
+      ];
+      const LABELS = { tags: "标签", actors: "演员", disks: "硬盘", subtitles: "字幕" };
+
+      function vcard(v) {
+        return `
+          <div class="vcard">
+            <div class="vcard-cover"><div class="cover-art"></div></div>
+            <div class="vcard-body">
+              <div class="vcard-title-row">
+                <span class="vcard-title">${v.title}</span>
+                ${v.mosaic ? `<span class="badge badge-purple">马赛克破解</span>` : ""}
+                ${v.backup ? `<span class="badge badge-success">已备份</span>` : ""}
+                ${v.hasZh ? `<span class="badge badge-teal">${FLAG_CN}中文字幕</span>` : ""}
+              </div>
+              <div class="vcard-meta">${v.meta}</div>
+            </div>
+          </div>`;
+      }
+
+      function poster(v) {
+        return `
+          <div class="poster">
+            <div class="cover-art"></div>
+            <div class="poster-overlay">
+              <div class="poster-badges">
+                ${v.hasZh ? `<span class="badge badge-teal">${FLAG_CN}中文字幕</span>` : ""}
+              </div>
+              <div class="poster-title">${v.title}</div>
+            </div>
+          </div>`;
+      }
+
+      function desktopShell(content, state) {
+        const filters = state === "empty" ? ["有中文字幕", "4K"] : state === "both" ? ["有中文字幕", "无中文字幕"] : state === "selected" || state === "applied" ? ["有中文字幕"] : [];
+        const shown = state === "empty" ? [] : state === "both" ? VIDEOS : state === "selected" || state === "applied" ? VIDEOS.filter((v) => v.hasZh) : VIDEOS;
+        const chips = filters.length > 0
+          ? `<div class="chips-row">${filters.map((f, i) => `<span class="applied-chip"><span class="kind">${i === 1 && state === "empty" ? "标签" : "字幕"}</span><span class="val">${i === 1 && state === "empty" ? "4K" : f}</span><span class="x">×</span></span>`).join("")}<span class="chip" style="margin-left:auto;border:0;background:transparent">清除</span></div>`
+          : "";
+        return `
+          <div class="desktop-app">
+            <aside class="sidebar">
+              <div class="brand"><span class="brand-mark">M</span> Muse Video</div>
+              ${["收藏库", "演员", "片单", "稍后再看", "任务中心", "回收站", "设置"].map((label, i) => `<div class="nav-item ${i === 0 ? "active" : ""}">${label}</div>`).join("")}
+            </aside>
+            <div class="desktop-main">
+              <div class="topbar"><span class="topbar-title">收藏库</span><span class="topbar-count">共 6 部</span><span class="search">搜索片名 / 番号…</span></div>
+              <div class="toolbar"><span class="chip">全部类型</span><span class="chip">评分从高到低</span><span class="chip">筛选${filters.length ? ` · ${filters.length}` : ""}</span></div>
+              ${chips}
+              <div class="library-grid">
+                ${shown.length ? shown.map(vcard).join("") : `<div class="empty-state"><strong>没有匹配的影片</strong>调整或移除筛选条件后再试</div>`}
+              </div>
+            </div>
+            ${state === "applied" || state === "empty" ? "" : dialog(state)}
+          </div>`;
+      }
+
+      function dialog(state) {
+        const segment = state === "default" ? "tags" : "subtitles";
+        const selected = state === "subtitle" ? [] : state === "both" ? ["有中文字幕", "无中文字幕"] : ["有中文字幕"];
+        const activeCount = state === "both" ? 2 : selected.length;
+        const options = OPTIONS[segment];
+        const rows = options.map((o) => {
+          const name = o.name || o.label;
+          const key = o.key || o.name;
+          const checked = segment === "subtitles" ? selected.includes(o.name) : false;
+          return `<button class="option-row ${checked ? "checked" : ""}" type="button"><span class="checkbox"></span><span>${name}</span><span class="option-count">${o.count}</span></button>`;
+        }).join("");
+        const selectedRow = segment === "subtitles" && selected.length ? `<div class="selected-row">${selected.map((s) => `<span class="selected-pill"><span>${s}</span><span class="x">×</span></span>`).join("")}<span class="btn btn-ghost" style="height:24px;padding:0 6px;font-size:11px">清除已选</span></div>` : "";
+        return `
+          <div class="scrim">
+            <div class="dialog" role="dialog" aria-label="筛选">
+              <h3 class="dialog-title">筛选</h3>
+              <p class="dialog-sub">${activeCount ? `已选 ${activeCount} 个条件；同一栏内取并集，不同栏之间取交集。` : "同一栏内可多选，不同栏之间取交集。"}</p>
+              <div class="segments">
+                ${Object.keys(LABELS).map((key) => {
+                  const label = LABELS[key];
+                  const n = key === "subtitles" ? selected.length : 0;
+                  return `<button class="segment-btn ${key === segment ? "on" : ""}" type="button">${label}${n ? `<span class="n">${n}</span>` : ""}</button>`;
+                }).join("")}
+                <span class="segment-match">匹配 ${segment === "subtitles" ? OPTIONS.subtitles.length : options.length} / 共 ${options.length}</span>
+              </div>
+              <div class="search-input">搜索${LABELS[segment]}</div>
+              ${selectedRow}
+              <div class="option-list">${rows}</div>
+              <div class="dialog-footer">
+                <button class="btn btn-ghost mr-auto" ${activeCount ? "" : "disabled"} type="button">清空</button>
+                <button class="btn" type="button">取消</button>
+                <button class="btn btn-primary" type="button">应用筛选${activeCount ? ` · ${activeCount}` : ""}</button>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      function mobileShell(state) {
+        const filters = state === "default" ? [] : state === "empty" ? ["理性", "有中文字幕"] : ["有中文字幕"];
+        const shown = state === "default" ? VIDEOS : state === "applied" ? VIDEOS.filter((v) => v.hasZh) : [];
+        return `
+          <div class="mobile-app">
+            <div class="mobile-status"><span>9:41</span><span>88%</span></div>
+            <div class="mobile-topbar"><span>☰</span><span class="mobile-topbar-title">收藏库</span><span>🔍</span></div>
+            <div class="mobile-info">
+              <span class="chip">筛选${filters.length ? ` · ${filters.length}` : ""}</span>
+              ${filters.length ? filters.map((f) => `<span class="applied-chip" style="height:28px"><span class="kind">${f === "理性" ? "标签" : "字幕"}</span><span class="val">${f}</span><span class="x">×</span></span>`).join("") : ""}
+            </div>
+            <div class="mobile-grid">
+              ${shown.length ? shown.map(poster).join("") : `<div class="empty-state" style="grid-column:1/-1"><strong>没有匹配的影片</strong>调整或移除筛选条件后再试</div>`}
+            </div>
+            ${state === "applied" || state === "empty" ? "" : sheet(state)}
+          </div>`;
+      }
+
+      function sheet(state) {
+        const segment = state === "default" ? "tags" : "subtitles";
+        const selected = state === "subtitle" ? [] : ["有中文字幕"];
+        const options = OPTIONS[segment];
+        const rows = options.map((o) => {
+          const name = o.name || o.label;
+          const checked = segment === "subtitles" ? selected.includes(o.name) : false;
+          return `<button class="option-row ${checked ? "checked" : ""}" type="button"><span class="checkbox"></span><span>${name}</span><span class="option-count">${o.count}</span></button>`;
+        }).join("");
+        const selectedRow = segment === "subtitles" && selected.length ? `<div class="selected-row">${selected.map((s) => `<span class="selected-pill"><span>${s}</span><span class="x">×</span></span>`).join("")}</div>` : "";
+        return `
+          <div class="sheet-scrim">
+            <div class="sheet" role="dialog" aria-label="筛选">
+              <div class="sheet-grab"></div>
+              <div class="sheet-head"><h3 class="sheet-title">筛选</h3><span>×</span></div>
+              <p class="sheet-hint">${selected.length ? `已选 ${selected.length} 个条件；同一栏内取并集，不同栏之间取交集。` : "未选择条件，显示全部收藏。同一栏内可多选。"}</p>
+              <div class="segments">
+                ${Object.keys(LABELS).map((key) => {
+                  const label = LABELS[key];
+                  const n = key === "subtitles" ? selected.length : 0;
+                  return `<button class="segment-btn ${key === segment ? "on" : ""}" type="button">${label}${n ? `<span class="n">${n}</span>` : ""}</button>`;
+                }).join("")}
+              </div>
+              <div class="search-input">搜索${LABELS[segment]}</div>
+              ${selectedRow}
+              <div class="option-list">${rows}</div>
+              <div class="sheet-footer">
+                <button class="btn btn-ghost" ${selected.length ? "" : "disabled"} type="button">重置</button>
+                <button class="btn btn-primary" type="button">应用${selected.length ? ` · ${selected.length} 项` : ""}</button>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      const BOARDS = {
+        desktop: {
+          label: "桌面筛选",
+          title: "收藏库筛选 · 桌面 1440×900",
+          description: "「字幕」分段追加在标签 / 演员 / 硬盘之后，两个选项带数量；选中后成为可移除的筛选 chip。",
+          width: 1440, height: 900, initial: "default",
+          states: STATES, render: desktopShell,
+        },
+        mobile: {
+          label: "移动筛选",
+          title: "移动端筛选 · 390×844",
+          description: "手机底部抽屉与桌面共用同一分段组件；已选条件显示在收藏库顶部的 chip 行。",
+          width: 390, height: 844, initial: "default",
+          states: STATES, render: mobileShell,
+        },
+      };
+
+      const current = {
+        board: "desktop",
+        stateByBoard: { desktop: "default", mobile: "default" },
+        zoom: "fit",
+      };
+      const boardControl = document.getElementById("boardControl");
+      const stateControl = document.getElementById("stateControl");
+      const stageScroll = document.getElementById("stageScroll");
+      const stageFit = document.getElementById("stageFit");
+      const deviceFrame = document.getElementById("deviceFrame");
+      const zoomBtn = document.getElementById("zoomBtn");
+
+      function renderControls() {
+        const board = BOARDS[current.board];
+        const activeState = current.stateByBoard[current.board];
+        boardControl.innerHTML = Object.keys(BOARDS).map((key) =>
+          `<button type="button" data-board="${key}" aria-pressed="${key === current.board}">${BOARDS[key].label}</button>`
+        ).join("");
+        stateControl.innerHTML = board.states.map(([key, label]) =>
+          `<button type="button" data-state="${key}" aria-pressed="${key === activeState}">${label}</button>`
+        ).join("");
+      }
+
+      function applyScale() {
+        const board = BOARDS[current.board];
+        const available = Math.max(280, stageScroll.clientWidth - 44);
+        const scale = current.zoom === "fit" ? Math.min(1, available / board.width) : 1;
+        deviceFrame.style.width = board.width + "px";
+        deviceFrame.style.height = board.height + "px";
+        deviceFrame.style.transform = `scale(${scale})`;
+        stageFit.style.width = `${board.width * scale}px`;
+        stageFit.style.height = `${board.height * scale}px`;
+        zoomBtn.textContent = current.zoom === "fit" ? "适应窗口" : "100%";
+      }
+
+      function render() {
+        const key = current.board;
+        const board = BOARDS[key];
+        const state = current.stateByBoard[key];
+        const stateItem = board.states.find((item) => item[0] === state) || board.states[0];
+        renderControls();
+        document.getElementById("stageTitle").textContent = board.title;
+        document.getElementById("stageDescription").textContent = board.description;
+        document.getElementById("stateLabel").textContent = stateItem[1];
+        document.getElementById("zoomLabel").textContent = `${board.width}×${board.height}`;
+        deviceFrame.innerHTML = board.render(state);
+        applyScale();
+      }
+
+      boardControl.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-board]");
+        if (!button) return;
+        current.board = button.getAttribute("data-board");
+        current.zoom = "fit";
+        render();
+      });
+      stateControl.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-state]");
+        if (!button) return;
+        current.stateByBoard[current.board] = button.getAttribute("data-state");
+        render();
+      });
+      zoomBtn.addEventListener("click", () => {
+        current.zoom = current.zoom === "fit" ? "actual" : "fit";
+        applyScale();
+      });
+      window.addEventListener("resize", applyScale);
+      render();
+    })();
+  </script>
+</body>
+</html>
