@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>字幕管线 · 交互稿</title>
+<style>
+  :root { color-scheme: dark; --bg:#121318; --panel:#191b22; --panel2:#20232c; --border:#2c303b; --text:#e8eaf0; --muted:#9aa0ae; --faint:#6f7584; --accent:#7c5cff; --accentText:#c8bcff; --ok:#7ad9a2; --warn:#e0b64f; --danger:#e5534b; --radius:12px; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px/1.55 "Segoe UI","Microsoft YaHei",sans-serif; padding:24px; }
+  h1 { font-size:18px; margin:0 0 4px; } .sub { color:var(--muted); margin:0 0 18px; }
+  .review { display:flex; flex-wrap:wrap; gap:16px; align-items:center; padding:12px 14px; margin-bottom:18px; background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); position:sticky; top:0; z-index:5; }
+  .review label { color:var(--muted); display:flex; gap:6px; align-items:center; }
+  select { background:var(--panel2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:5px 8px; }
+  .pill { display:inline-flex; align-items:center; gap:6px; height:22px; padding:0 9px; border-radius:999px; font-size:11px; white-space:nowrap; }
+  .neutral{background:rgba(155,155,165,.14);color:var(--muted)} .running{background:rgba(124,92,255,.16);color:var(--accentText)} .paused{background:rgba(224,182,79,.13);color:var(--warn)} .ready{background:rgba(122,217,162,.12);color:var(--ok)} .error{background:rgba(229,83,75,.13);color:var(--danger)}
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:14px; }
+  .card h3 { margin:0 0 8px; font-size:12px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .btn { border:1px solid var(--border); background:var(--panel2); color:var(--text); border-radius:8px; padding:6px 11px; font-size:12px; cursor:pointer; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .btn.danger { color:var(--danger); }
+  .btn:disabled { opacity:.45; cursor:default; }
+  .progress { height:6px; border-radius:999px; background:var(--panel2); overflow:hidden; margin:10px 0 6px; }
+  .progress > i { display:block; height:100%; background:var(--accent); border-radius:999px; }
+  .muted { color:var(--muted); } .faint { color:var(--faint); font-size:11px; }
+  .grid { display:grid; gap:16px; grid-template-columns:minmax(0,1fr) 380px; }
+  @media (max-width: 900px) { .grid { grid-template-columns:1fr; } }
+  .taskboard { display:flex; flex-direction:column; gap:12px; }
+  .taskhead { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .taskhead h2 { margin:0; font-size:17px; }
+  .spacer { flex:1; }
+  .banner { margin-top:10px; padding:8px 10px; border-radius:8px; font-size:11px; }
+  .banner.warn { background:rgba(224,182,79,.1); color:var(--warn); }
+  .banner.err { background:rgba(229,83,75,.1); color:var(--danger); }
+  .taskrow { border:1px solid var(--border); border-radius:10px; padding:10px 12px; background:var(--panel2); }
+  .taskrow .t { font-size:12px; } .taskrow .m { font-size:11px; color:var(--muted); margin-top:3px; }
+</style>
+</head>
+<body>
+<h1>字幕管线 · 交互稿</h1>
+<p class="sub">覆盖两个入口：影片详情页「字幕」卡片（加入队列 / 暂停 / 继续 / 重试 / 删除 / 重新生成），任务页顶部「一键暂停 / 继续字幕管线」。仅桌面端展示写操作入口。</p>
+
+<div class="review">
+  <label>详情状态
+    <select id="state">
+      <option value="idle">未加入</option>
+      <option value="queued">排队中</option>
+      <option value="running">识别中</option>
+      <option value="pausedTask">已暂停</option>
+      <option value="ready">已完成</option>
+      <option value="partial">部分完成</option>
+      <option value="failed">失败</option>
+      <option value="pipelinePaused">管线已暂停 + 未加入</option>
+    </select>
+  </label>
+  <label>视口
+    <select id="viewport"><option value="wide">1440×900</option><option value="narrow">390×844</option></select>
+  </label>
+  <span class="faint">真实数据由后端 <code>GET /api/videos/{id}/subtitle</code> 与 <code>GET /api/subtitles/pipeline</code> 驱动。</span>
+</div>
+
+<div class="grid" id="grid">
+  <div class="card" id="detailCard">
+    <h3>字幕</h3>
+    <div id="detailBody"></div>
+  </div>
+
+  <div class="taskboard">
+    <div class="card">
+      <div class="taskhead">
+        <h2>任务</h2>
+        <span class="muted" id="taskSummary"></span>
+        <span class="spacer"></span>
+        <button class="btn" id="pipelineBtn"></button>
+      </div>
+      <div class="faint" style="margin-top:6px">▲ 任务页顶部的一键暂停 / 继续；暂停即刻终止当前识别进程，保留已完成片段缓存。</div>
+    </div>
+    <div class="taskrow">
+      <div class="row"><span class="pill running">字幕</span><span class="t">生成字幕</span><span class="spacer"></span><span class="faint" id="taskMeta">语音识别 · 42%</span></div>
+      <div class="progress"><i id="taskBar" style="width:42%"></i></div>
+      <div class="m">当前影片 · 语音识别 · 第 1/3 段</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const stateEl = document.getElementById('state');
+const viewportEl = document.getElementById('viewport');
+const detailBody = document.getElementById('detailBody');
+const pipelineBtn = document.getElementById('pipelineBtn');
+const taskSummary = document.getElementById('taskSummary');
+const taskMeta = document.getElementById('taskMeta');
+const taskBar = document.getElementById('taskBar');
+
+const VIEWS = {
+  idle: { pill: ['neutral','未加入'], body: `<p class="muted" style="margin:0 0 10px">尚未为该影片生成字幕。加入后将在后台识别日语语音、由 LLM 校对并翻译为简体中文，生成的 <code>.ja.srt</code> / <code>.zh.srt</code> 会放在影片同目录。</p><div class="row"><button class="btn primary">生成字幕</button></div><p class="faint" style="margin:10px 0 0">不会自动处理全库影片，只处理你手动加入的影片。</p>`, pipe: false },
+  queued: { pill: ['neutral','排队中'], body: `<p class="muted" style="margin:0 0 10px">已加入队列，等待 GPU 空闲后开始。</p><div class="row"><button class="btn">暂停</button><button class="btn danger">移出队列</button></div>`, pipe: false },
+  running: { pill: ['running','识别中'], body: `<p class="muted" style="margin:0 0 4px">语音识别 · 第 1/3 段 · 42%</p><div class="progress"><i style="width:42%"></i></div><div class="row" style="margin-top:10px"><button class="btn">暂停</button><button class="btn danger">取消</button></div><p class="faint" style="margin:10px 0 0">暂停会立即停止识别进程释放 GPU；已完成片段保留，继续时从断点续跑。</p>`, pipe: false },
+  pausedTask: { pill: ['paused','已暂停'], body: `<p class="muted" style="margin:0 0 10px">任务已暂停，GPU 空闲。进度与已完成片段已保留。</p><div class="row"><button class="btn primary">继续</button><button class="btn danger">取消</button></div>`, pipe: false },
+  ready: { pill: ['ready','已完成'], body: `<p class="muted" style="margin:0 0 4px">已生成日语 + 简体中文字幕，共 1,284 条。</p><p class="faint" style="margin:0 0 10px">已写入影片同目录：<code>SSIS-001.ja.srt</code>、<code>SSIS-001.zh.srt</code></p><div class="row"><button class="btn">重新生成</button><button class="btn danger">删除字幕</button></div>`, pipe: false },
+  partial: { pill: ['paused','部分完成'], body: `<p class="muted" style="margin:0 0 6px">已生成日语字幕；未生成中文字幕。</p><div class="banner warn">LLM 未配置，未进行校对与翻译</div><div class="row" style="margin-top:10px"><button class="btn primary">重试</button><button class="btn">重新生成</button><button class="btn danger">删除字幕</button></div>`, pipe: false },
+  failed: { pill: ['error','失败'], body: `<div class="banner err">语音识别失败：cublas64_12.dll is not found</div><div class="row" style="margin-top:10px"><button class="btn primary">重试</button><button class="btn danger">删除字幕</button></div>`, pipe: false },
+  pipelinePaused: { pill: ['paused','管线已暂停'], body: `<p class="muted" style="margin:0 0 10px">字幕管线已暂停，此时加入的影片会停在队列中，不占用 GPU。</p><div class="row"><button class="btn primary">生成字幕</button></div><div class="banner warn">恢复管线后开始处理；可在任务页顶部一键继续。</div>`, pipe: true },
+};
+
+function render() {
+  const v = VIEWS[stateEl.value];
+  detailBody.innerHTML = `<div class="row" style="margin-bottom:8px"><span class="pill ${v.pill[0]}">${v.pill[1]}</span></div>${v.body}`;
+  pipelineBtn.textContent = v.pipe ? '继续字幕管线' : '暂停字幕管线';
+  pipelineBtn.className = v.pipe ? 'btn primary' : 'btn';
+  taskSummary.textContent = v.pipe ? '3 条任务 · 0 条运行中 · 字幕管线已暂停' : '3 条任务 · 1 条运行中';
+  taskMeta.textContent = v.pipe ? '已暂停' : '语音识别 · 42%';
+  taskBar.style.width = v.pipe ? '42%' : '42%';
+  taskBar.style.opacity = v.pipe ? '.4' : '1';
+  document.getElementById('grid').style.maxWidth = viewportEl.value === 'narrow' ? '390px' : 'none';
+  document.getElementById('grid').style.gridTemplateColumns = viewportEl.value === 'narrow' ? '1fr' : '';
+}
+stateEl.addEventListener('change', render);
+viewportEl.addEventListener('change', render);
+render();
+</script>
+</body>
+</html>
