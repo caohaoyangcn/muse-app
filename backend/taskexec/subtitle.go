@@ -83,8 +83,13 @@ func (e *SubtitleExecutor) Run(ctx context.Context, execution tasks.Execution, r
 	}
 }
 
-// RegisterSubtitle registers the single-GPU subtitle executor. Concurrency is
-// one on purpose: one faster-whisper process owns the GPU at a time.
+// subtitleConcurrency lets one task's ffmpeg extraction or LLM request overlap
+// another task's GPU transcription. Each faster-whisper worker uses
+// int8_float16 on the selected GPU, so two workers fit comfortably on an 8 GB
+// card while keeping one task's CPU/network phases from idling the GPU.
+const subtitleConcurrency = 2
+
+// RegisterSubtitle registers the subtitle executor.
 func RegisterSubtitle(manager *tasks.Manager, svc SubtitleService) error {
 	if svc == nil {
 		return nil
@@ -93,7 +98,7 @@ func RegisterSubtitle(manager *tasks.Manager, svc SubtitleService) error {
 		Type:        tasks.TypeSubtitle,
 		Name:        "subtitle-worker",
 		Executor:    &SubtitleExecutor{Subs: svc},
-		Concurrency: 1,
+		Concurrency: subtitleConcurrency,
 		Lease:       2 * time.Minute,
 		Pausable:    true,
 	})
