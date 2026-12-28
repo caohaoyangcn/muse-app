@@ -344,19 +344,55 @@ func (l *Library) subtitleSourceLookup(videoID int64) (*subtitle.VideoSource, er
 	if err != nil {
 		return nil, err
 	}
+	// GetAny reads the videos row only; attach the shared read-model projections
+	// so scraped code/title/cast/tags reach the LLM just like they reach the UI.
+	l.attachReadModelOne(v)
 	src := &subtitle.VideoSource{
-		ID:         v.ID,
-		Path:       v.Path,
-		FileName:   v.FileName,
-		Title:      v.Title,
-		Code:       v.JavCode,
-		Actors:     append([]string(nil), v.Actors...),
-		DurationMs: v.DurationMs,
-		FileSize:   v.FileSize,
-		Remote:     v.IsRemote(),
+		ID:            v.ID,
+		Path:          v.Path,
+		FileName:      v.FileName,
+		Title:         v.Title,
+		OriginalTitle: v.JavTitle,
+		TitleZh:       v.JavTitleZh,
+		Code:          v.JavCode,
+		Actors:        append([]string(nil), v.Actors...),
+		Tags:          append([]string(nil), v.Tags...),
+		DurationMs:    v.DurationMs,
+		FileSize:      v.FileSize,
+		Remote:        v.IsRemote(),
+	}
+	// Studio/series/release date are part of the scanned JAV detail and are not
+	// projected onto every Video row. Missing metadata is not fatal: subtitles
+	// still run with whatever fields exist.
+	if l.jav != nil {
+		if d, detailErr := l.jav.Get(videoID); detailErr == nil && d != nil {
+			src.Studio = d.Studio
+			src.Series = d.Series
+			if d.ReleaseUnix != nil {
+				src.ReleaseUnix = *d.ReleaseUnix
+			}
+			if src.Code == "" {
+				src.Code = d.Code
+			}
+			if src.OriginalTitle == "" {
+				src.OriginalTitle = d.Title
+			}
+			if src.TitleZh == "" {
+				src.TitleZh = d.TitleZh
+			}
+			if len(src.Actors) == 0 {
+				src.Actors = append([]string(nil), d.Actors...)
+			}
+			if len(src.Tags) == 0 {
+				src.Tags = append([]string(nil), d.Tags...)
+			}
+		}
 	}
 	if src.Title == "" {
-		src.Title = v.JavTitle
+		src.Title = src.OriginalTitle
+	}
+	if src.Title == "" {
+		src.Title = src.TitleZh
 	}
 	if src.Path == "" {
 		src.Path = v.RemotePath

@@ -37,7 +37,7 @@ const ASRVersion = "asr-v2"
 
 // PromptVersion is persisted with every generated subtitle so a future prompt
 // change can identify (and re-run) old results without touching the ASR cache.
-const PromptVersion = "subtitle-v2"
+const PromptVersion = "subtitle-v3"
 
 // Run outcomes reported back to the task executor.
 const (
@@ -153,15 +153,21 @@ type Record struct {
 // VideoSource is the subset of a favorite the subtitle pipeline needs. The API
 // façade supplies it so this package never reads the videos table directly.
 type VideoSource struct {
-	ID         int64
-	Path       string
-	FileName   string
-	Title      string
-	Code       string
-	Actors     []string
-	DurationMs int64
-	FileSize   int64
-	Remote     bool
+	ID            int64
+	Path          string
+	FileName      string
+	Title         string
+	OriginalTitle string
+	TitleZh       string
+	Code          string
+	Actors        []string
+	Tags          []string
+	Studio        string
+	Series        string
+	ReleaseUnix   int64
+	DurationMs    int64
+	FileSize      int64
+	Remote        bool
 }
 
 // Segment is one ASR segment with the confidence fields used for filtering.

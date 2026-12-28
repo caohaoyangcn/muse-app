@@ -1220,6 +1220,69 @@ func TestSearchVideosMatchesScrapedTitlesAndProjectsDisplayFields(t *testing.T) 
 	}
 }
 
+// The subtitle pipeline receives the same scraped metadata the UI shows, so
+// the proofreading LLM can resolve names, studios, series and genre vocabulary.
+func TestSubtitleSourceCarriesScrapedFilmMetadata(t *testing.T) {
+	dir := t.TempDir()
+	db, err := sql.Open(database.DriverName, "file:"+filepath.Join(dir, "app.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := database.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
+	vr := video.NewSQLiteRepository(db)
+	lib := New(video.NewService(vr, nil, dir, discard, nil), discard)
+	javRepo := jav.NewSQLiteRepository(db)
+	svc := jav.NewService(javRepo, vr, nil, "", nil, discard, 1)
+	t.Cleanup(svc.Close)
+	lib.SetJavService(svc)
+
+	v := &video.Video{
+		Path: filepath.Join(dir, "MIDA-345.mp4"), FileName: "MIDA-345.mp4",
+		Title: "用户标题", Status: video.StatusAvailable, CreatedAt: 1, UpdatedAt: 1,
+	}
+	if err := vr.Create(v); err != nil {
+		t.Fatal(err)
+	}
+	if err := vr.UpdateInfo(v.ID, "用户标题", ""); err != nil {
+		t.Fatal(err)
+	}
+	release := int64(1735689600)
+	if err := javRepo.PrepareTask(v.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := javRepo.SaveSuccess(v.ID, jav.Metadata{
+		Code: "MIDA-345", Title: "オリジナル作品", Studio: "MOODYZ", Series: "系列名",
+		ReleaseUnix: &release, Actors: []string{"演员甲", "演员乙"}, Tags: []string{"剧情", "单体"},
+	}, "filename", 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := javRepo.SetTaskStatus(v.ID, "", jav.StatusSucceeded, "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := javRepo.SetTitleTranslation(v.ID, "中文译名", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	src, err := lib.SubtitleSourceLookup()(v.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src.Code != "MIDA-345" || src.Title != "用户标题" || src.OriginalTitle != "オリジナル作品" || src.TitleZh != "中文译名" {
+		t.Errorf("titles/code = %+v", src)
+	}
+	if src.Studio != "MOODYZ" || src.Series != "系列名" || src.ReleaseUnix != release {
+		t.Errorf("studio/series/release = %+v", src)
+	}
+	if !reflect.DeepEqual(src.Actors, []string{"演员乙", "演员甲"}) || !reflect.DeepEqual(src.Tags, []string{"剧情", "单体"}) {
+		t.Errorf("actors/tags = %v / %v", src.Actors, src.Tags)
+	}
+}
+
 // Every read path that hands the UI a Video carries the Chinese subtitle
 // projection, so cards can show the 中文字幕 badge without a per-card query.
 func TestVideoReadModelCarriesSubtitleAvailability(t *testing.T) {
