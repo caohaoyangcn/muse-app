@@ -21,7 +21,7 @@ import (
 )
 
 // DefaultServerPort is the non-well-known fixed port used by the LAN server
-// until the user configures one in Settings > 服务器. Chosen above the IANA
+// until the user configures one in 设置 → 局域网访问. Chosen above the IANA
 // well-known range (0–1023) and clear of common app ports (8080/3000/5200…) so
 // collisions are unlikely on a typical PC.
 const DefaultServerPort = 8899
@@ -50,6 +50,12 @@ const (
 	keyJavDBLLMReview    = "javdb_llm_review"
 	keyExtensionPair     = "extension_pairing_token"
 	keyExtensionPresence = "extension_presence"
+	// Removed in 2.0: scraping follows the OS proxy and provider cookies are
+	// no longer supported. The rows are deleted once at startup so upgrading
+	// users do not keep stale proxy addresses or Keychain references.
+	legacyKeyScrapeProxy  = "scrape_proxy"
+	legacyKeyJavBusCookie = "javbus_cookie_dpapi"
+	legacyKeyFC2Cookie    = "fc2cmadb_cookie_dpapi"
 	// An API key is a short bearer token; the limit only exists to stop a
 	// broken paste from reaching the encrypted settings blob.
 	maxLLMAPIKeyLength = 16 * 1024
@@ -242,6 +248,33 @@ func (s *Store) SaveExtensionPresence(presence ExtensionPresence) error {
 		return fmt.Errorf("encode extension presence: %w", err)
 	}
 	return s.set(keyExtensionPresence, string(encoded))
+}
+
+// CleanupLegacySettings removes rows for settings that no longer exist:
+// the old scraping proxy and the encrypted JavBus / FC2CMADB cookies. On macOS
+// the cookie rows held Keychain references, so the referenced items are deleted
+// before the rows disappear. Safe to call on every startup.
+func (s *Store) CleanupLegacySettings() error {
+	return s.cleanupLegacySettings(secret.Delete)
+}
+
+func (s *Store) cleanupLegacySettings(deleteSecret func(string) error) error {
+	var cleanupErr error
+	for _, key := range []string{legacyKeyJavBusCookie, legacyKeyFC2Cookie, legacyKeyScrapeProxy} {
+		raw, err := s.get(key)
+		if err != nil {
+			return err
+		}
+		if raw != "" && key != legacyKeyScrapeProxy && deleteSecret != nil {
+			if err := deleteSecret(raw); err != nil {
+				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("delete legacy secret %q: %w", key, err))
+			}
+		}
+		if _, err := s.db.Exec(`DELETE FROM settings WHERE key = ?`, key); err != nil {
+			return fmt.Errorf("delete legacy setting %q: %w", key, err)
+		}
+	}
+	return cleanupErr
 }
 
 // New creates a Store backed by the app database.

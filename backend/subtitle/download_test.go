@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -273,5 +274,53 @@ func TestNormalizeDownloadSource(t *testing.T) {
 		if got := NormalizeDownloadSource(input); got != want {
 			t.Errorf("NormalizeDownloadSource(%q) = %q, want %q", input, got, want)
 		}
+	}
+}
+
+func TestModelDownloadUsesConfiguredProxy(t *testing.T) {
+	content := "proxied-weights"
+	spec := testSpec(t, map[string]string{"model.bin": content})
+	var mu sync.Mutex
+	hits := 0
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Host != "models.example" {
+			t.Errorf("proxy request host = %q, want models.example", r.URL.Host)
+		}
+		mu.Lock()
+		hits++
+		mu.Unlock()
+		_, _ = w.Write([]byte(content))
+	}))
+	defer proxy.Close()
+	proxyURL, err := url.Parse(proxy.URL)
+	if err != nil {
+		t.Fatalf("parse proxy URL: %v", err)
+	}
+
+	manager := NewModelManager(t.TempDir(), nil, nil)
+	manager.catalog = []ModelSpec{spec}
+	manager.urlFor = func(repo, source, filename string) string {
+		return "http://models.example/" + source + "/" + filename
+	}
+	manager.SetProxyFunc(func(*http.Request) (*url.URL, error) {
+		return proxyURL, nil
+	})
+
+	if _, err := manager.Start("tiny", SourceModelScope); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	waitFor(t, 3*time.Second, func() bool { return manager.Installed("tiny") })
+	got, err := os.ReadFile(filepath.Join(ModelDir(manager.dataDir, "tiny"), "model.bin"))
+	if err != nil {
+		t.Fatalf("read model: %v", err)
+	}
+	if string(got) != content {
+		t.Fatalf("downloaded content = %q, want %q", got, content)
+	}
+	mu.Lock()
+	gotHits := hits
+	mu.Unlock()
+	if gotHits == 0 {
+		t.Fatal("download did not go through the configured proxy")
 	}
 }

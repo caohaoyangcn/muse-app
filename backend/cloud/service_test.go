@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -250,5 +251,45 @@ func TestServiceHealthCheckPersists(t *testing.T) {
 	}
 	if !strings.Contains(got.LastError, "路径不存在") {
 		t.Errorf("last error = %q", got.LastError)
+	}
+}
+
+func TestServiceUsesConfiguredProxy(t *testing.T) {
+	var mu sync.Mutex
+	hits := 0
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Host != "dav.example.test" {
+			t.Errorf("proxy request host = %q, want dav.example.test", r.URL.Host)
+		}
+		mu.Lock()
+		hits++
+		mu.Unlock()
+		w.WriteHeader(http.StatusMultiStatus)
+		_, _ = io.WriteString(w, multistatusPrefix+
+			davResponseXML("/dav", "/", "", "", "", true)+
+			`</d:multistatus>`)
+	}))
+	defer proxy.Close()
+	proxyURL, err := url.Parse(proxy.URL)
+	if err != nil {
+		t.Fatalf("parse proxy URL: %v", err)
+	}
+
+	svc, _, _, _ := newCloudService(t)
+	svc.SetProxyFunc(func(*http.Request) (*url.URL, error) {
+		return proxyURL, nil
+	})
+	result, err := svc.TestConnection(baseInput("http://dav.example.test/dav"))
+	if err != nil {
+		t.Fatalf("test connection: %v", err)
+	}
+	if !result.OK || result.Error != "" {
+		t.Fatalf("test result = %+v, want OK through proxy", result)
+	}
+	mu.Lock()
+	gotHits := hits
+	mu.Unlock()
+	if gotHits == 0 {
+		t.Fatal("WebDAV request did not use the configured proxy")
 	}
 }

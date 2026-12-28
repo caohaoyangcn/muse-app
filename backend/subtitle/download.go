@@ -115,6 +115,20 @@ func NewModelManager(dataDir string, emit func(string, ...any), log *slog.Logger
 	}
 }
 
+// SetProxyFunc makes downloads follow the app's system-proxy resolver instead
+// of only the process environment. Call it before starting a download; a nil
+// function leaves the environment fallback in place.
+func (m *ModelManager) SetProxyFunc(proxy func(*http.Request) (*url.URL, error)) {
+	if proxy == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if transport, ok := m.httpClient.Transport.(*http.Transport); ok {
+		transport.Proxy = proxy
+	}
+}
+
 // NormalizeDownloadSource lowercases and validates a download source name.
 func NormalizeDownloadSource(source string) string {
 	switch strings.ToLower(strings.TrimSpace(source)) {

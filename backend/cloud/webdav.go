@@ -40,6 +40,13 @@ type Client struct {
 // NewClient validates one connection and builds its HTTP client. password is
 // the decrypted secret, kept only in memory and never logged.
 func NewClient(conn Connection, password string) (*Client, error) {
+	return newClient(conn, password, nil)
+}
+
+// newClient builds the client with an optional proxy hook. The service passes
+// the app's system-proxy resolver here so WebDAV follows the same route as
+// scraping and LLM requests; a nil hook keeps the environment fallback.
+func newClient(conn Connection, password string, proxy func(*http.Request) (*url.URL, error)) (*Client, error) {
 	u, err := url.Parse(strings.TrimSpace(conn.Endpoint))
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return nil, ErrInvalidEndpoint
@@ -55,6 +62,9 @@ func NewClient(conn Connection, password string) (*Client, error) {
 	}
 
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if proxy != nil {
+		transport.Proxy = proxy
+	}
 	transport.DialContext = (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	transport.TLSHandshakeTimeout = 15 * time.Second
 	transport.ResponseHeaderTimeout = 30 * time.Second

@@ -2,6 +2,7 @@ package settings
 
 import (
 	"database/sql"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -584,5 +585,90 @@ func TestPreviewBatchAutoDefaultAndPersistence(t *testing.T) {
 	got, err = New(s.db).PreviewBatchAuto()
 	if err != nil || !got {
 		t.Errorf("persisted true = %v, %v", got, err)
+	}
+}
+
+func TestCleanupLegacySettingsRemovesProxyAndCookies(t *testing.T) {
+	s := newStore(t)
+	for key, value := range map[string]string{
+		legacyKeyScrapeProxy:  "http://user:pass@127.0.0.1:7890",
+		legacyKeyJavBusCookie: "javbus-keychain-ref",
+		legacyKeyFC2Cookie:    "fc2-keychain-ref",
+	} {
+		if err := s.set(key, value); err != nil {
+			t.Fatalf("seed %s: %v", key, err)
+		}
+	}
+	if err := s.SetServerPort(7788); err != nil {
+		t.Fatalf("set server port: %v", err)
+	}
+
+	var deleted []string
+	err := s.cleanupLegacySettings(func(ref string) error {
+		deleted = append(deleted, ref)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("cleanup legacy settings: %v", err)
+	}
+	if want := []string{"javbus-keychain-ref", "fc2-keychain-ref"}; !reflect.DeepEqual(deleted, want) {
+		t.Errorf("deleted secret refs = %v, want %v", deleted, want)
+	}
+
+	var remaining int
+	if err := s.db.QueryRow(
+		`SELECT COUNT(*) FROM settings WHERE key IN (?, ?, ?)`,
+		legacyKeyScrapeProxy, legacyKeyJavBusCookie, legacyKeyFC2Cookie,
+	).Scan(&remaining); err != nil {
+		t.Fatalf("count legacy rows: %v", err)
+	}
+	if remaining != 0 {
+		t.Errorf("legacy rows remaining = %d, want 0", remaining)
+	}
+
+	port, err := s.ServerPort()
+	if err != nil {
+		t.Fatalf("read server port: %v", err)
+	}
+	if port != 7788 {
+		t.Errorf("server port = %d, want 7788 (unrelated settings must survive)", port)
+	}
+
+	deleted = nil
+	if err := s.cleanupLegacySettings(func(ref string) error {
+		deleted = append(deleted, ref)
+		return nil
+	}); err != nil {
+		t.Fatalf("second cleanup: %v", err)
+	}
+	if len(deleted) != 0 {
+		t.Errorf("second cleanup deleted %v, want no secret refs", deleted)
+	}
+}
+
+func TestCleanupLegacySettingsStillRemovesRowsWhenSecretDeleteFails(t *testing.T) {
+	s := newStore(t)
+	if err := s.set(legacyKeyJavBusCookie, "locked-ref"); err != nil {
+		t.Fatalf("seed cookie: %v", err)
+	}
+	if err := s.set(legacyKeyScrapeProxy, "http://127.0.0.1:7890"); err != nil {
+		t.Fatalf("seed proxy: %v", err)
+	}
+
+	err := s.cleanupLegacySettings(func(string) error {
+		return errors.New("keychain locked")
+	})
+	if err == nil || !strings.Contains(err.Error(), "delete legacy secret") {
+		t.Fatalf("cleanup error = %v, want keychain deletion error", err)
+	}
+	var remaining int
+	if err := s.db.QueryRow(
+		`SELECT COUNT(*) FROM settings WHERE key IN (?, ?)`,
+		legacyKeyJavBusCookie, legacyKeyScrapeProxy,
+	).Scan(&remaining); err != nil {
+		t.Fatalf("count legacy rows: %v", err)
+	}
+	if remaining != 0 {
+		t.Errorf("legacy rows remaining = %d, want 0 even when keychain cleanup failed", remaining)
 	}
 }

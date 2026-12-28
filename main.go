@@ -175,7 +175,12 @@ func main() {
 	lib := api.New(videoSvc, log)
 	app.SetLibrary(lib)
 	lib.SetPlaylistService(playlist.NewService(playlist.NewSQLiteRepository(db), app.Emit))
+	// Outbound requests follow the operating system's proxy settings; the
+	// resolver re-reads them every few seconds, so a proxy toggle needs no app
+	// restart and there is no Muse-specific proxy setting.
+	proxyResolver := netproxy.New()
 	cloudSvc := cloud.NewService(cloud.NewSQLiteRepository(db), app.Emit, log)
+	cloudSvc.SetProxyFunc(proxyResolver.ProxyFunc)
 	lib.SetCloudService(cloudSvc)
 	// The loopback media proxy is what lets ffprobe/ffmpeg read a remote
 	// favorite without WebDAV credentials appearing on a command line. It only
@@ -237,6 +242,9 @@ func main() {
 		return platform.OpenURL(url)
 	})
 	settingsStore := settings.New(db)
+	if err := settingsStore.CleanupLegacySettings(); err != nil {
+		log.Warn("cleanup legacy settings failed", "err", err)
+	}
 	app.SetSettings(settingsStore)
 	// The preview batch switch must be readable before any client opens the
 	// settings page, so it lives in the app database rather than localStorage.
@@ -254,10 +262,6 @@ func main() {
 	// The window placement is needed by both OnStartup and shutdown; build it
 	// here so shutdown can include its poller as a named step.
 	placement := newWindowPlacement(settingsStore, log)
-	// Outbound requests follow the operating system's proxy settings; the
-	// resolver re-reads them every few seconds, so a proxy toggle needs no app
-	// restart and there is no Muse-specific proxy setting.
-	proxyResolver := netproxy.New()
 	javRepo := jav.NewSQLiteRepository(db)
 	javBusProvider := newJavBusProvider(log, proxyResolver)
 	avmooProvider := providers.NewAvmooWithConfig("", providers.AvmooConfig{HTTP: scrape.Config{
@@ -316,6 +320,7 @@ func main() {
 	// enter the pipeline only when the user adds them; there is no automatic
 	// library-wide pass. The global pause switch keeps the GPU free for gaming.
 	subtitleSvc := subtitle.NewService(subtitle.NewStore(db), dataDir, ffmpegBin, app.Emit, log)
+	subtitleSvc.Models().SetProxyFunc(proxyResolver.ProxyFunc)
 	subtitleSvc.SetChatClient(llmClient)
 	subtitleSvc.SetVideoSource(lib.SubtitleSourceLookup())
 	lib.SetSubtitleService(subtitleSvc)

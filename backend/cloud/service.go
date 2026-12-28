@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"sort"
 	"strings"
@@ -28,6 +29,10 @@ type Service struct {
 	// platform without secure storage. Production always uses backend/secret.
 	protect   func(string) (string, error)
 	unprotect func(string) (string, error)
+
+	// proxyFunc follows the app's system-proxy resolver. Set before the health
+	// checker starts, then read concurrently by request paths.
+	proxyFunc func(*http.Request) (*url.URL, error)
 
 	mu       sync.Mutex
 	statuses map[int64]connectionStatus
@@ -53,6 +58,17 @@ func NewService(repo Repository, emit func(name string, data ...any), log *slog.
 
 // StorageAvailable reports whether this build can persist a password.
 func (s *Service) StorageAvailable() bool { return secret.Available() == nil }
+
+// SetProxyFunc makes WebDAV requests follow the app's system-proxy resolver.
+// Call it before starting the health checker; a nil function keeps the
+// environment-variable fallback.
+func (s *Service) SetProxyFunc(proxy func(*http.Request) (*url.URL, error)) {
+	s.proxyFunc = proxy
+}
+
+func (s *Service) newClient(conn Connection, password string) (*Client, error) {
+	return newClient(conn, password, s.proxyFunc)
+}
 
 // ListConnections returns every configured source with its favorite count and
 // last observed health. It is deliberately local-only: opening Settings or the
@@ -149,7 +165,7 @@ func (s *Service) SaveConnection(input ConnectionInput) (*ConnectionView, error)
 	}
 	// Validate the endpoint and root with the same code path the client uses,
 	// so a save cannot succeed with an address that browsing will reject.
-	if _, err := NewClient(Connection{Endpoint: endpoint, RootPath: rootPath, VerifyTLS: input.VerifyTLS}, ""); err != nil {
+	if _, err := s.newClient(Connection{Endpoint: endpoint, RootPath: rootPath, VerifyTLS: input.VerifyTLS}, ""); err != nil {
 		return nil, fmt.Errorf("%s", userMessage(err))
 	}
 
@@ -267,7 +283,7 @@ func (s *Service) TestConnection(input ConnectionInput) (TestResult, error) {
 		}
 		return TestResult{Error: userMessage(err)}, nil
 	}
-	client, err := NewClient(*conn, password)
+	client, err := s.newClient(*conn, password)
 	if err != nil {
 		return TestResult{Error: userMessage(err)}, nil
 	}
@@ -418,7 +434,7 @@ func (s *Service) client(id int64) (*Client, *Connection, error) {
 			return nil, nil, fmt.Errorf("读取连接密码失败: %w", err)
 		}
 	}
-	client, err := NewClient(*conn, password)
+	client, err := s.newClient(*conn, password)
 	if err != nil {
 		return nil, conn, err
 	}
