@@ -319,6 +319,9 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/subtitles/models/{id}", s.handleDeleteSubtitleModel)
 	mux.HandleFunc("GET /api/videos/{id}/subtitle", s.handleVideoSubtitle)
 	mux.HandleFunc("POST /api/videos/{id}/subtitle", s.handleEnqueueVideoSubtitle)
+	// The mobile shell builds one-click Infuse WebDAV links from the same
+	// entries PROPFIND lists, including whether a generated .srt exists.
+	mux.HandleFunc("GET /api/webdav/entries", s.handleWebDAVEntries)
 	mux.HandleFunc("DELETE /api/videos/{id}/subtitle", s.handleDeleteVideoSubtitle)
 	mux.HandleFunc("POST /api/videos/{id}/subtitle/cancel", s.handleCancelVideoSubtitle)
 	mux.HandleFunc("GET /api/jav/duplicates", s.handleJavDuplicates)

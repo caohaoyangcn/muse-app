@@ -175,6 +175,23 @@ export function getVideo(id: number): Promise<Video> {
   return request<Video>(`${API}/videos/${id}`);
 }
 
+/** One local favorite exposed through the read-only /dav tree. */
+export type WebDAVEntry = {
+  id: number;
+  path: string;
+  fileName: string;
+  fileSize: number;
+  updatedAt: number;
+  hasJa: boolean;
+  hasZh: boolean;
+  subtitleUpdatedAt: number;
+};
+
+/** Local favorites the one-click WebDAV player links can address. */
+export function webdavEntries(): Promise<WebDAVEntry[]> {
+  return request<WebDAVEntry[]>(`${API}/webdav/entries`);
+}
+
 /** The scraped metadata for a favorite, or null when it has not been scraped. */
 export function javDetail(id: number): Promise<JavDetail | null> {
   return request<JavDetail | null>(`${API}/videos/${id}/jav`);

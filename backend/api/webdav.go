@@ -16,14 +16,14 @@ import (
 // from the subtitle store, independent of whether sidecars were written to the
 // video directory.
 type WebDAVEntry struct {
-	ID                int64
-	Path              string
-	FileName          string
-	FileSize          int64
-	UpdatedAt         int64
-	HasJA             bool
-	HasZh             bool
-	SubtitleUpdatedAt int64
+	ID                int64  `json:"id"`
+	Path              string `json:"path"`
+	FileName          string `json:"fileName"`
+	FileSize          int64  `json:"fileSize"`
+	UpdatedAt         int64  `json:"updatedAt"`
+	HasJA             bool   `json:"hasJa"`
+	HasZh             bool   `json:"hasZh"`
+	SubtitleUpdatedAt int64  `json:"subtitleUpdatedAt"`
 }
 
 // WebDAVEntries returns the local favorites the LAN WebDAV server may expose.

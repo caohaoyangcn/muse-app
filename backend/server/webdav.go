@@ -59,6 +59,19 @@ func (s *Server) handleWebDAV(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleWebDAVEntries returns the same local favorites the WebDAV tree
+// exposes. The LAN web shell uses it to decide whether a one-click player URL
+// can point at /dav/ and whether an external subtitle track should be passed
+// alongside it.
+func (s *Server) handleWebDAVEntries(w http.ResponseWriter, r *http.Request) {
+	entries, err := s.lib.WebDAVEntries()
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, entries)
+}
+
 func (s *Server) handleWebDAVGet(w http.ResponseWriter, r *http.Request, fs *davFS) {
 	node := fs.lookup(r.URL.Path)
 	if node == nil {

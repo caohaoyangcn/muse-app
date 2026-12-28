@@ -15,4 +15,6 @@ export {
   markVideoOpened,
   onSessionLost,
   sessionKey,
+  webdavEntries,
+  type WebDAVEntry,
 } from "./http";

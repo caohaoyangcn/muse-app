@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"database/sql"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -320,5 +321,43 @@ func TestVirtualPathSegmentsAndTraversal(t *testing.T) {
 		if _, ok := splitDAVPath(raw); ok {
 			t.Errorf("splitDAVPath(%q) accepted a traversal or malformed path", raw)
 		}
+	}
+}
+
+func TestWebDAVEntriesEndpointCarriesSubtitleAvailability(t *testing.T) {
+	f := newWebDAVTestServer(t)
+
+	req, err := http.NewRequest(http.MethodGet, f.baseURL+"/api/webdav/entries", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+testAccessKey)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(res.Body)
+		t.Fatalf("status = %d, want 200: %s", res.StatusCode, body)
+	}
+	var entries []api.WebDAVEntry
+	if err := json.NewDecoder(res.Body).Decode(&entries); err != nil {
+		t.Fatalf("decode entries: %v", err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("entries = %+v, want two local favorites (remote hidden)", entries)
+	}
+	byName := make(map[string]api.WebDAVEntry, len(entries))
+	for _, entry := range entries {
+		byName[entry.FileName] = entry
+	}
+	sample, ok := byName["Sample.mp4"]
+	if !ok || !sample.HasZh || !sample.HasJA {
+		t.Fatalf("Sample.mp4 entry = %+v, want zh+ja subtitles", sample)
+	}
+	jaOnly, ok := byName["JAOnly.mkv"]
+	if !ok || jaOnly.HasZh || !jaOnly.HasJA {
+		t.Fatalf("JAOnly.mkv entry = %+v, want ja only", jaOnly)
 	}
 }

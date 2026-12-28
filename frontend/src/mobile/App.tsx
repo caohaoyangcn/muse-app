@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Video } from "../types";
 import { useLiveQuery } from "../hooks/useLiveQuery";
@@ -10,7 +10,7 @@ import { IconButton } from "../ui/astryx";
 import { Icon, type MuseIconName } from "../ui/icon";
 import { Input } from "../ui/input";
 import { invalidate } from "../services/live";
-import { client, ApiError, markVideoOpened } from "../services/web";
+import { client, ApiError, markVideoOpened, webdavEntries } from "../services/web";
 import { ActorFilmsView } from "./components/ActorFilmsView";
 import { ActorIndexView } from "./components/ActorIndexView";
 import { DuplicateView } from "./components/DuplicateView";
@@ -30,7 +30,7 @@ import { VideoDetailView } from "./components/VideoDetailView";
 import { usePlaylistIndex } from "../views/playlists/usePlaylists";
 import {
   copyText,
-  externalStreamURL,
+  externalPlaybackLinks,
   isIOSDevice,
   loadPreferredPlayer,
   playerByID,
@@ -128,6 +128,18 @@ export default function App() {
     enabled: drawerOpen,
   });
   const drawerTotal = drawerQuery.data?.length;
+  // Same local favorites the /dav tree exposes: used to attach the preferred
+  // generated subtitle to a one-click Infuse launch.
+  const webdavQuery = useLiveQuery(() => webdavEntries(), "mobile:webdav-entries");
+  const subtitleVideoIDs = useMemo(
+    () =>
+      new Set(
+        (webdavQuery.data ?? [])
+          .filter((entry) => entry.hasZh || entry.hasJa)
+          .map((entry) => entry.id),
+      ),
+    [webdavQuery.data],
+  );
   const playlistIndex = usePlaylistIndex();
 
   const [playerVideo, setPlayerVideo] = useState<Video | null>(null);
@@ -368,7 +380,8 @@ export default function App() {
 
       markVideoOpened(video.id);
 
-      const uri = playerByID(playerID).buildURL(video, externalStreamURL(video.id));
+      const links = externalPlaybackLinks(video, subtitleVideoIDs.has(video.id));
+      const uri = playerByID(playerID).buildURL(video, links);
       launchTimer.current = window.setTimeout(() => {
         launchTimer.current = null;
         if (document.visibilityState === "hidden") return;
@@ -384,7 +397,7 @@ export default function App() {
         setPlayerVideo(video);
       }
     },
-    [cancelPendingLaunch],
+    [cancelPendingLaunch, subtitleVideoIDs],
   );
 
   const requestPlay = useCallback(
@@ -432,10 +445,10 @@ export default function App() {
     const copied = await copyText(
       playerVideo.sourceId > 0 && playerVideo.cloudUrl
         ? playerVideo.cloudUrl
-        : externalStreamURL(playerVideo.id),
+        : externalPlaybackLinks(playerVideo, subtitleVideoIDs.has(playerVideo.id)).videoURL,
     );
     toast(copied ? "已复制播放地址" : "复制失败，请手动复制", copied ? "info" : "error");
-  }, [playerVideo, toast]);
+  }, [playerVideo, subtitleVideoIDs, toast]);
 
   const openVideo = useCallback(
     (video: Video) => navigate({ kind: "detail", videoId: video.id }),
