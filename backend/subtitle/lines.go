@@ -9,10 +9,11 @@ import (
 	"unicode/utf8"
 )
 
-// MaxLineRunes is the soft upper bound for one Japanese display cue. Japanese
-// subtitles are comfortable at 15–20 full-width characters per line; longer
-// ASR segments are split at punctuation or word boundaries.
-const MaxLineRunes = 20
+// MaxLineRunes is the target length for one Japanese display cue. Longer ASR
+// segments are split only at real sentence or clause boundaries; a phrase
+// with no boundary is kept whole rather than cut between Whisper subword
+// tokens.
+const MaxLineRunes = 30
 
 const (
 	// maxCueSeconds is the safety cap for how long one cue may stay on screen.
@@ -551,10 +552,10 @@ func endsClauseConnective(text string) bool {
 	return false
 }
 
-// splitCluster cuts one continuous word cluster into display cues. When the
-// next word would overflow the line, it prefers a nearby Japanese clause
-// boundary already seen in the buffer so the line breaks where the speaker
-// actually paused or ended a clause, not in the middle of a phrase.
+// splitCluster cuts one continuous word cluster into display cues. A line is
+// only emitted when it ends a sentence or exceeds maxRunes and contains a
+// Japanese clause boundary; overflow without a boundary keeps accumulating so
+// Whisper subword tokens are never cut apart in the middle of a phrase.
 func splitCluster(cluster wordCluster, maxRunes int) []Line {
 	var lines []Line
 	emit := func(units []wordUnit) {
@@ -576,39 +577,43 @@ func splitCluster(cluster wordCluster, maxRunes int) []Line {
 
 	var buf []wordUnit
 	for _, u := range cluster.units {
-		if len(buf) > 0 {
-			bufStart, bufEnd := unitsSpan(buf)
-			overflow := unitsRunes(buf)+u.runes > maxRunes ||
-				u.start-bufEnd > maxWordGapSeconds ||
-				u.end-bufStart > maxCueSeconds
-			if overflow {
-				if cut := clauseBreakIndex(buf); cut > 0 && cut < len(buf) {
-					head := append([]wordUnit(nil), buf[:cut]...)
-					tail := append([]wordUnit(nil), buf[cut:]...)
-					emit(head)
-					buf = tail
-				}
-				if len(buf) > 0 {
-					bufStart, bufEnd = unitsSpan(buf)
-					overflow = unitsRunes(buf)+u.runes > maxRunes ||
-						u.start-bufEnd > maxWordGapSeconds ||
-						u.end-bufStart > maxCueSeconds
-					if overflow {
-						emit(buf)
-						buf = nil
-					}
-				}
-			}
-		}
 		buf = append(buf, u)
 		text := concatUnits(buf)
 		if unitsRunes(buf) >= maxRunes/2 && endsSentence(text) {
 			emit(buf)
 			buf = nil
+			continue
+		}
+		if !lineOverTarget(buf, maxRunes) {
+			continue
+		}
+		for len(buf) > 1 {
+			cut := clauseBreakIndex(buf)
+			if cut <= 0 || cut >= len(buf) {
+				break
+			}
+			head := append([]wordUnit(nil), buf[:cut]...)
+			tail := append([]wordUnit(nil), buf[cut:]...)
+			emit(head)
+			buf = tail
+			if !lineOverTarget(buf, maxRunes) {
+				break
+			}
 		}
 	}
 	emit(buf)
 	return lines
+}
+
+// lineOverTarget reports whether a pending cue has exceeded the target length
+// or display duration. Exceeding the target is only acted on when a real
+// clause boundary exists inside the buffer.
+func lineOverTarget(units []wordUnit, maxRunes int) bool {
+	if len(units) == 0 {
+		return false
+	}
+	start, end := unitsSpan(units)
+	return unitsRunes(units) > maxRunes || end-start > maxCueSeconds
 }
 
 // linkContinuation marks two adjacent cues as fragments of one sentence when
@@ -812,7 +817,9 @@ func forceSplitPiece(text string, maxRunes int) []string {
 			}
 		}
 		if cut == 0 {
-			cut = maxRunes
+			// No safe boundary near the limit: keep the whole run rather than
+			// guessing a cut between characters.
+			break
 		}
 		if head := strings.TrimSpace(string(remaining[:cut])); head != "" {
 			out = append(out, head)

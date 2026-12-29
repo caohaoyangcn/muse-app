@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"unicode/utf8"
 )
 
 func TestBuildLinesSplitsLongSentenceAtClauseBoundary(t *testing.T) {
@@ -27,23 +26,59 @@ func TestBuildLinesSplitsLongSentenceAtClauseBoundary(t *testing.T) {
 	}
 }
 
-func TestBuildLinesUnpunctuatedSentenceRespectsMaxRunes(t *testing.T) {
+func TestBuildLinesKeepsUnpunctuatedSentenceWhole(t *testing.T) {
 	text := "あいうえおかきくけこさしすせそたちつてと"
 	seg := Segment{Start: 10, End: 18, Text: text}
 	lines := BuildLines([]Segment{seg}, 10)
-	if len(lines) != 2 {
-		t.Fatalf("expected two bounded cues, got %+v", lines)
+	if len(lines) != 1 {
+		t.Fatalf("unpunctuated phrase had no safe boundary and must stay one cue: %+v", lines)
 	}
-	for i, line := range lines {
-		if n := utf8.RuneCountInString(line.JA); n > 10 {
-			t.Fatalf("line %d has %d runes: %q", i, n, line.JA)
-		}
-		if i > 0 && line.Start < lines[i-1].End-0.0001 {
-			t.Fatalf("line %d overlaps previous: %+v", i, lines)
-		}
+	if lines[0].JA != text {
+		t.Fatalf("text was lost: %+v", lines[0])
 	}
-	if lines[0].JA+lines[1].JA != text {
-		t.Fatalf("text was lost during split: %+v", lines)
+}
+
+func TestBuildLinesDoesNotCutInsideWhisperSubwordToken(t *testing.T) {
+	// The old overflow fallback emitted at the last token boundary, splitting
+	// 乳首 into 乳 and 首 because the line was one rune over the target.
+	text := "マジでめっちゃ敏感になるこれほら行くよ乳首"
+	words := []Word{
+		{Start: 965.79, End: 966.1, Word: "マジで"},
+		{Start: 966.1, End: 966.5, Word: "めっちゃ"},
+		{Start: 966.5, End: 967.0, Word: "敏感"},
+		{Start: 967.0, End: 967.4, Word: "になる"},
+		{Start: 967.4, End: 967.7, Word: "これ"},
+		{Start: 967.7, End: 968.1, Word: "ほら"},
+		{Start: 968.1, End: 968.6, Word: "行くよ"},
+		{Start: 968.87, End: 969.01, Word: "乳"},
+		{Start: 969.01, End: 969.13, Word: "首"},
+	}
+	lines := BuildLines([]Segment{{Start: 965.79, End: 969.13, Text: text, Words: words}}, 20)
+	if len(lines) != 1 || lines[0].JA != text {
+		t.Fatalf("line must not be cut inside 乳首: %+v", lines)
+	}
+
+	// おとなしそう is likewise a phrase with no clause boundary and must not
+	// be split into おとな / しそう just because it exceeds the target.
+	wordText := "はいみなちゃんこんにちはこんにちはおとなしそう"
+	wordLines := BuildLines([]Segment{{
+		Start: 10.94, End: 16.59, Text: wordText,
+		Words: []Word{
+			{Start: 10.94, End: 11.14, Word: "はい"},
+			{Start: 11.14, End: 11.42, Word: "み"},
+			{Start: 11.42, End: 11.5, Word: "な"},
+			{Start: 11.5, End: 11.7, Word: "ちゃん"},
+			{Start: 11.7, End: 12.64, Word: "こんにちは"},
+			{Start: 12.68, End: 13.6, Word: "こんにちは"},
+			{Start: 13.6, End: 14.66, Word: "お"},
+			{Start: 15.77, End: 15.99, Word: "と"},
+			{Start: 15.99, End: 16.13, Word: "な"},
+			{Start: 16.13, End: 16.27, Word: "し"},
+			{Start: 16.27, End: 16.59, Word: "そう"},
+		},
+	}}, 20)
+	if len(wordLines) != 1 || wordLines[0].JA != wordText {
+		t.Fatalf("line must not be cut inside おとなしそう: %+v", wordLines)
 	}
 }
 

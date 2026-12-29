@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"muse-app/backend/database"
 	"muse-app/backend/llm"
@@ -155,22 +154,22 @@ func TestBuildLinesSplitsLongSegmentByWords(t *testing.T) {
 		},
 	}
 	lines := BuildLines([]Segment{seg}, 12)
-	if len(lines) < 2 {
-		t.Fatalf("expected split lines, got %+v", lines)
+	if len(lines) != 2 {
+		t.Fatalf("expected two sentence cues, got %+v", lines)
+	}
+	// The first sentence is longer than the 12-rune target, but it is kept
+	// whole because the split happens at its sentence boundary instead of
+	// inside a phrase or word.
+	if lines[0].JA != "今日はとてもいい天気ですね。" || lines[1].JA != "明日も晴れるといいですね。" {
+		t.Fatalf("sentences were not kept whole: %+v", lines)
 	}
 	for i, line := range lines {
-		if n := utf8.RuneCountInString(line.JA); n > 12 {
-			t.Fatalf("line %d has %d runes: %q", i, n, line.JA)
-		}
 		if line.End <= line.Start {
 			t.Fatalf("line %d has invalid range: %+v", i, line)
 		}
 		if i > 0 && line.Start < lines[i-1].End-0.0001 {
 			t.Fatalf("line %d overlaps previous: %+v / %+v", i, lines[i-1], line)
 		}
-	}
-	if !strings.Contains(lines[0].JA, "今日は") {
-		t.Fatalf("first line lost text: %+v", lines)
 	}
 }
 
