@@ -94,24 +94,23 @@ func (e *SubtitleExecutor) Run(ctx context.Context, execution tasks.Execution, r
 	}
 }
 
-// subtitleConcurrency is how many subtitle tasks may run at once. Audio
-// extraction (disk-bound, up to several minutes on a slow drive), LLM batches
-// (network) and GPU transcription barely share resources, so several tasks
-// overlap their phases and keep the GPU fed. It matches asrPoolMaxWorkers (4)
-// so all loaded turbo workers can transcribe at the same time; tasks beyond the
-// pool cap wait for a free worker instead of competing for GPU memory.
-const subtitleConcurrency = 4
-
-// RegisterSubtitle registers the subtitle executor.
-func RegisterSubtitle(manager *tasks.Manager, svc SubtitleService) error {
+// RegisterSubtitle registers the subtitle executor. Concurrency is how many
+// subtitle tasks may run at once and matches the configured recognition worker
+// cap, so audio extraction, LLM batches and GPU transcription overlap without
+// loading more recognition processes than the user allows. The settings façade
+// updates this cap at runtime when the user changes it.
+func RegisterSubtitle(manager *tasks.Manager, svc SubtitleService, concurrency int) error {
 	if svc == nil {
 		return nil
+	}
+	if concurrency < subtitle.MinConcurrency || concurrency > subtitle.MaxConcurrency {
+		concurrency = subtitle.DefaultConcurrency
 	}
 	return manager.Register(tasks.ExecutorSpec{
 		Type:        tasks.TypeSubtitle,
 		Name:        "subtitle-worker",
 		Executor:    &SubtitleExecutor{Subs: svc},
-		Concurrency: subtitleConcurrency,
+		Concurrency: concurrency,
 		Lease:       2 * time.Minute,
 		Pausable:    true,
 		ResourceKey: subtitleSourceDrive,

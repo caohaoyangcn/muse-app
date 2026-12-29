@@ -87,7 +87,7 @@ func fakeASRWorker() {
 }
 
 func newTestWorkerPool(t *testing.T, idleFor time.Duration) *asrPool {
-	return newTestWorkerPoolCap(t, idleFor, asrPoolMaxWorkers)
+	return newTestWorkerPoolCap(t, idleFor, DefaultConcurrency)
 }
 
 func newTestWorkerPoolCap(t *testing.T, idleFor time.Duration, max int) *asrPool {
@@ -471,6 +471,92 @@ func TestASRPoolEvictsAnIdleWorkerOfAnotherSettingAtTheCap(t *testing.T) {
 	}
 	if n := p.idleWorkerCount(); n != 1 {
 		t.Fatalf("%d idle workers after the swap, want 1", n)
+	}
+}
+
+func TestASRPoolLoweringTheCapRetiresIdleAndThenFinishedWorkers(t *testing.T) {
+	p := newTestWorkerPoolCap(t, time.Hour, 3)
+	ctx := context.Background()
+
+	busy := make([]*asrWorker, 2)
+	for i := range busy {
+		w, err := p.acquire(ctx, testWorkerKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		busy[i] = w
+	}
+	p.release(busy[0])
+	p.release(busy[1])
+	if n := p.liveWorkerCount(); n != 2 {
+		t.Fatalf("%d live workers, want 2", n)
+	}
+
+	// Shrinking the cap retires the idle workers immediately.
+	p.setMax(1)
+	if n := p.liveWorkerCount(); n != 1 {
+		t.Fatalf("%d live workers after shrinking to 1, want 1", n)
+	}
+	if n := p.idleWorkerCount(); n != 1 {
+		t.Fatalf("%d idle workers after shrinking to 1, want 1", n)
+	}
+
+	// A busy worker is not interrupted, but is retired when its job ends.
+	// Simulate two busy workers at cap 2, then lower to 1.
+	p.setMax(2)
+	first, err := p.acquire(ctx, testWorkerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := p.acquire(ctx, testWorkerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.setMax(1)
+	if n := p.liveWorkerCount(); n != 2 {
+		t.Fatalf("%d live workers while both jobs are busy, want 2", n)
+	}
+	p.release(first)
+	if n := p.liveWorkerCount(); n != 1 {
+		t.Fatalf("%d live workers after the first job ended, want 1", n)
+	}
+	p.release(second)
+	if n := p.liveWorkerCount(); n != 1 || p.idleWorkerCount() != 1 {
+		t.Fatalf("after the second job ended: live=%d idle=%d, want 1/1", p.liveWorkerCount(), p.idleWorkerCount())
+	}
+}
+
+func TestASRPoolRaisingTheCapWakesAWaitingJob(t *testing.T) {
+	p := newTestWorkerPoolCap(t, time.Minute, 1)
+	ctx := context.Background()
+	busy, err := p.acquire(ctx, testWorkerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	acquired := make(chan *asrWorker, 1)
+	go func() {
+		w, err := p.acquire(ctx, testWorkerKey)
+		if err == nil {
+			acquired <- w
+		}
+	}()
+	select {
+	case <-acquired:
+		t.Fatal("second job acquired a worker at cap 1")
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	p.setMax(2)
+	select {
+	case second := <-acquired:
+		if n := p.liveWorkerCount(); n != 2 {
+			t.Fatalf("%d live workers after raising the cap, want 2", n)
+		}
+		p.release(busy)
+		p.release(second)
+	case <-time.After(20 * time.Second):
+		t.Fatal("waiting job was not woken after raising the cap")
 	}
 }
 

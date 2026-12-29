@@ -486,6 +486,38 @@ func TestManagerFallsBackToSameResourceWhenNoAlternativeQueued(t *testing.T) {
 	}
 }
 
+func TestManagerSetConcurrencyStartsQueuedWorkImmediately(t *testing.T) {
+	exec := &recordingBlockingExecutor{release: make(chan struct{})}
+	manager, _ := testManager(t, ExecutorSpec{
+		Type:        TypeScrape,
+		Executor:    exec,
+		Concurrency: 1,
+	})
+	t.Cleanup(func() { close(exec.release) })
+
+	first, _, err := manager.Enqueue(NewTask{Type: TypeScrape, Title: "first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStartedCount(t, exec, 1)
+	second, _, err := manager.Enqueue(NewTask{Type: TypeScrape, Title: "second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if queued, _ := manager.Get(second.ID); queued.State != StateQueued {
+		t.Fatalf("second task state = %s, want queued at concurrency 1", queued.State)
+	}
+
+	if err := manager.SetConcurrency(TypeScrape, 2); err != nil {
+		t.Fatalf("SetConcurrency: %v", err)
+	}
+	started := waitStartedCount(t, exec, 2)
+	if !containsID(started, first.ID) || !containsID(started, second.ID) {
+		t.Fatalf("started tasks after raising concurrency = %v, want both", started)
+	}
+}
+
 func containsID(ids []int64, want int64) bool {
 	for _, id := range ids {
 		if id == want {

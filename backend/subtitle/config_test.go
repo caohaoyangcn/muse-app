@@ -17,6 +17,8 @@ func TestValidateConfigAcceptsDefaultsAndRejectsUnknownValues(t *testing.T) {
 		{Device: "tpu"},
 		{DownloadSource: "mystery-mirror"},
 		{ComputeType: "float128"},
+		{Concurrency: MaxConcurrency + 1},
+		{Concurrency: MinConcurrency - 2},
 	}
 	for _, cfg := range invalid {
 		if err := ValidateConfig(cfg); err == nil {

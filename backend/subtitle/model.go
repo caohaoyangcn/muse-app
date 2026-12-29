@@ -77,7 +77,20 @@ type Config struct {
 	Style string `json:"style"`
 	// DownloadSource chooses where lazy model downloads come from.
 	DownloadSource string `json:"downloadSource"`
+	// Concurrency is how many subtitle tasks may run at once, matching the cap
+	// on resident speech-recognition workers. It is user-configurable because
+	// the safe value depends on the GPU's available VRAM and the model size.
+	Concurrency int `json:"concurrency"`
 }
+
+const (
+	// DefaultConcurrency keeps three turbo workers loaded: fast enough to keep
+	// the GPU busy while leaving VRAM headroom on an 8 GB card. Five workers
+	// were observed to hit allocation failures on the same hardware.
+	DefaultConcurrency = 3
+	MinConcurrency     = 1
+	MaxConcurrency     = 8
+)
 
 // DefaultConfig returns the fresh-install defaults: the recommended
 // large-v3-turbo model downloaded on demand, automatic GPU/CPU selection,
@@ -95,6 +108,7 @@ func DefaultConfig() Config {
 		WriteSidecar:   true,
 		Style:          DefaultStyle,
 		DownloadSource: SourceAuto,
+		Concurrency:    DefaultConcurrency,
 	}
 }
 
@@ -127,6 +141,9 @@ func (c Config) Normalize() Config {
 	}
 	if c.DownloadSource == "" {
 		c.DownloadSource = d.DownloadSource
+	}
+	if c.Concurrency == 0 {
+		c.Concurrency = d.Concurrency
 	}
 	return c
 }

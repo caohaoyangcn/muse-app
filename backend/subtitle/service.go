@@ -81,7 +81,7 @@ func NewService(store *Store, dataDir, ffmpegBin string, emit func(string, ...an
 		},
 		models: NewModelManager(dataDir, emit, log),
 	}
-	svc.workers = newASRPool(svc.ensureWorkerScript, log, asrWorkerIdleTimeout, asrPoolMaxWorkers)
+	svc.workers = newASRPool(svc.ensureWorkerScript, log, asrWorkerIdleTimeout, DefaultConcurrency)
 	svc.disks = newDiskGates()
 	return svc
 }
@@ -90,6 +90,16 @@ func NewService(store *Store, dataDir, ffmpegBin string, emit func(string, ...an
 // not transcribing, releasing the GPU memory they hold. A running job keeps
 // its process until the job ends.
 func (s *Service) RetireIdleWorkers() { s.workers.retireIdle() }
+
+// SetConcurrency applies the configured worker cap to the resident pool. A
+// lower cap retires idle workers immediately and busy ones when their current
+// job ends, so changing the setting never interrupts a transcription.
+func (s *Service) SetConcurrency(concurrency int) {
+	if concurrency < MinConcurrency || concurrency > MaxConcurrency {
+		concurrency = DefaultConcurrency
+	}
+	s.workers.setMax(concurrency)
+}
 
 // SetWorkerKeepAlive wires the check for whether subtitle tasks are still
 // queued or running. While it reports true an idle recognition process is kept
@@ -100,10 +110,15 @@ func (s *Service) SetWorkerKeepAlive(keep func() bool) { s.workers.setKeepAlive(
 // Models returns the on-demand model catalog/download manager.
 func (s *Service) Models() *ModelManager { return s.models }
 
-// SetConfigLoader wires the runtime configuration source.
+// SetConfigLoader wires the runtime configuration source and applies the
+// configured worker cap right away so startup matches the saved setting.
 func (s *Service) SetConfigLoader(load func() (Config, error)) {
-	if load != nil {
-		s.loadConfig = load
+	if load == nil {
+		return
+	}
+	s.loadConfig = load
+	if cfg, err := load(); err == nil {
+		s.SetConcurrency(cfg.Normalize().Concurrency)
 	}
 }
 

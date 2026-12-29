@@ -340,7 +340,12 @@ func main() {
 	lib.SetSubtitleService(subtitleSvc)
 	lib.SetSubtitlePauseSettings(settingsStore.SubtitlePaused, settingsStore.SetSubtitlePaused)
 	lib.SetSubtitleConfigSettings(settingsStore.SubtitleConfig, settingsStore.SetSubtitleConfig)
-	if err := taskexec.RegisterSubtitle(taskManager, subtitleSvc); err != nil {
+	subtitleCfg, cfgErr := settingsStore.SubtitleConfig()
+	if cfgErr != nil {
+		log.Warn("read subtitle config failed; using defaults", "err", cfgErr)
+		subtitleCfg = subtitle.DefaultConfig()
+	}
+	if err := taskexec.RegisterSubtitle(taskManager, subtitleSvc, subtitleCfg.Concurrency); err != nil {
 		log.Error("register subtitle task executor failed", "err", err)
 		fatalExit(dataDir)
 	}

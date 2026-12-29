@@ -21,6 +21,9 @@ func TestSubtitleConfigDefaults(t *testing.T) {
 	if cfg.Style != subtitle.StyleWarm {
 		t.Fatalf("default style = %q, want %q", cfg.Style, subtitle.StyleWarm)
 	}
+	if cfg.Concurrency != subtitle.DefaultConcurrency {
+		t.Fatalf("default concurrency = %d, want %d", cfg.Concurrency, subtitle.DefaultConcurrency)
+	}
 }
 
 func TestSubtitleConfigRoundTripAndValidation(t *testing.T) {
@@ -36,6 +39,7 @@ func TestSubtitleConfigRoundTripAndValidation(t *testing.T) {
 		WriteSidecar:   false,
 		Style:          subtitle.StyleClassic,
 		DownloadSource: subtitle.SourceModelScope,
+		Concurrency:    2,
 	}
 	if err := s.SetSubtitleConfig(want); err != nil {
 		t.Fatalf("SetSubtitleConfig: %v", err)

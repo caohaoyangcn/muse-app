@@ -84,6 +84,9 @@ func ValidateConfig(cfg Config) error {
 	if !ValidStyle(normalized.Style) {
 		return fmt.Errorf("不支持的字幕样式：%s", normalized.Style)
 	}
+	if normalized.Concurrency < MinConcurrency || normalized.Concurrency > MaxConcurrency {
+		return fmt.Errorf("字幕并发数必须在 %d-%d 之间", MinConcurrency, MaxConcurrency)
+	}
 	return nil
 }
 

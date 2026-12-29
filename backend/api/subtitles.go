@@ -552,7 +552,9 @@ func (l *Library) SubtitleSetup() (*SubtitleSetupState, error) {
 }
 
 // SetSubtitleConfig validates and persists the subtitle model/environment
-// configuration edited on 设置 → 字幕.
+// configuration edited on 设置 → 字幕. The concurrency setting is applied to
+// both the recognition worker pool and the task scheduler immediately, without
+// restarting the app or interrupting running tasks.
 func (l *Library) SetSubtitleConfig(cfg subtitle.Config) error {
 	if err := subtitle.ValidateConfig(cfg); err != nil {
 		return err
@@ -560,11 +562,20 @@ func (l *Library) SetSubtitleConfig(cfg subtitle.Config) error {
 	if l.subtitleConfigSave == nil {
 		return errors.New("字幕设置存储未初始化")
 	}
-	if err := l.subtitleConfigSave(cfg.Normalize()); err != nil {
+	normalized := cfg.Normalize()
+	if err := l.subtitleConfigSave(normalized); err != nil {
 		return err
 	}
-	if l.subtitles != nil && l.subtitleConfigLoad != nil {
-		l.subtitles.SetConfigLoader(l.subtitleConfigLoad)
+	if l.subtitles != nil {
+		l.subtitles.SetConcurrency(normalized.Concurrency)
+		if l.subtitleConfigLoad != nil {
+			l.subtitles.SetConfigLoader(l.subtitleConfigLoad)
+		}
+	}
+	if l.tasks != nil {
+		if err := l.tasks.SetConcurrency(tasks.TypeSubtitle, normalized.Concurrency); err != nil && l.log != nil {
+			l.log.Warn("apply subtitle task concurrency failed", "err", err)
+		}
 	}
 	return nil
 }

@@ -71,20 +71,13 @@ type asrWorker struct {
 	parked uint64
 }
 
-// asrPoolMaxWorkers caps how many recognition processes are alive at once.
-// Memory per worker depends on the model: large-v3 int8_float16 holds about
-// 2 GB, while large-v3-turbo holds roughly 1 GB, so four turbo workers fit
-// comfortably on an 8 GB card; five workers occasionally hit allocation
-// failures. Further tasks wait for a free worker instead of competing for VRAM.
-// The task runner runs the same number of subtitle tasks so every worker can
-// stay busy transcribing.
-const asrPoolMaxWorkers = 4
-
 // asrPool hands each job a loaded process with the matching key and keeps up
 // to max processes alive at once: busy ones are never shared, idle ones are
 // reused by key, and when the cap is reached a job waits for one to be freed
 // (or evicts the least recently used idle process of another key). A nil
-// keepAlive retires idle processes on the idle timeout alone.
+// keepAlive retires idle processes on the idle timeout alone. The cap is
+// user-configurable; lowering it kills idle workers immediately and retires
+// busy ones as soon as their current job ends.
 type asrPool struct {
 	script    func() (string, error)
 	log       *slog.Logger
@@ -176,6 +169,28 @@ func (p *asrPool) retireIdle() {
 	}
 }
 
+// setMax changes the cap on live recognition processes at runtime. Raising it
+// wakes jobs waiting for a slot; lowering it kills idle workers right away and
+// leaves busy ones to finish their current job before they are retired.
+func (p *asrPool) setMax(max int) {
+	p.mu.Lock()
+	p.max = max
+	var excess []*asrWorker
+	if max > 0 {
+		for p.live > max && len(p.idle) > 0 {
+			last := len(p.idle) - 1
+			excess = append(excess, p.idle[last])
+			p.idle = slices.Delete(p.idle, last, last+1)
+			p.live--
+		}
+	}
+	p.notifyLocked()
+	p.mu.Unlock()
+	for _, w := range excess {
+		w.kill()
+	}
+}
+
 // acquire takes an idle worker for the key, starts one, or waits for a live
 // slot when the cap is reached. A dead idle worker is noticed by the job that
 // takes it (see errWorkerGone), not here.
@@ -221,9 +236,16 @@ func (p *asrPool) acquire(ctx context.Context, key asrWorkerKey) (*asrWorker, er
 	}
 }
 
-// release parks a worker that finished its job. Its idle clock starts here.
+// release parks a worker that finished its job. Its idle clock starts here. If
+// the cap was lowered while the worker was busy, it is retired instead of
+// parked so the pool shrinks to the new setting.
 func (p *asrPool) release(w *asrWorker) {
 	p.mu.Lock()
+	if p.max > 0 && p.live > p.max {
+		p.mu.Unlock()
+		p.killWorker(w)
+		return
+	}
 	p.idleSeq++
 	w.parked = p.idleSeq
 	p.idle = append(p.idle, w)

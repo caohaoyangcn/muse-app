@@ -134,6 +134,26 @@ func (m *Manager) Register(spec ExecutorSpec) error {
 	return nil
 }
 
+// SetConcurrency updates how many tasks of one type may run at once. Raising
+// the cap claims queued work immediately; lowering it lets already running
+// tasks finish and starts no new ones until active falls below the new cap.
+func (m *Manager) SetConcurrency(taskType Type, concurrency int) error {
+	if concurrency < 1 {
+		concurrency = 1
+	}
+	m.mu.Lock()
+	spec, ok := m.specs[taskType]
+	if !ok {
+		m.mu.Unlock()
+		return fmt.Errorf("no executor registered for task type %q", taskType)
+	}
+	spec.Concurrency = concurrency
+	m.specs[taskType] = spec
+	m.mu.Unlock()
+	m.nudge()
+	return nil
+}
+
 // Start launches the dispatcher. Recovery runs on the first dispatch tick:
 // expired leases return to queued, and persisted queued tasks resume naturally.
 func (m *Manager) Start() {
