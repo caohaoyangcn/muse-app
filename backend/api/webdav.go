@@ -12,9 +12,10 @@ import (
 
 // WebDAVEntry is one local favorite exposed through the read-only LAN WebDAV
 // view. Remote cloud favorites are excluded: only files Muse can open locally
-// are served. HasZh says whether the generated Simplified Chinese subtitle is
-// available from the subtitle store, independent of whether a sidecar was
-// written to the video directory. Muse does not expose Japanese tracks.
+// are served. HasZh says whether the generated Chinese subtitle exists;
+// HasAss says whether the styled bilingual ASS (Chinese primary + Japanese
+// secondary) is present. Legacy records only have the SRT fallback, so the
+// two flags are reported separately. Japanese-only tracks are never exposed.
 type WebDAVEntry struct {
 	ID                int64  `json:"id"`
 	Path              string `json:"path"`
@@ -22,6 +23,7 @@ type WebDAVEntry struct {
 	FileSize          int64  `json:"fileSize"`
 	UpdatedAt         int64  `json:"updatedAt"`
 	HasZh             bool   `json:"hasZh"`
+	HasAss            bool   `json:"hasAss"`
 	SubtitleUpdatedAt int64  `json:"subtitleUpdatedAt"`
 }
 
@@ -68,16 +70,27 @@ func (l *Library) WebDAVEntries() ([]WebDAVEntry, error) {
 			entry.HasZh = avail.HasZh
 			entry.SubtitleUpdatedAt = avail.UpdatedAt
 		}
+		if entry.HasZh && l.subtitles != nil {
+			entry.HasAss = l.subtitles.HasASS(v.ID)
+		}
 		out = append(out, entry)
 	}
 	return out, nil
 }
 
-// SubtitleSRT returns the generated Simplified Chinese subtitle bytes for the
-// LAN WebDAV view, always prefixed with a UTF-8 BOM.
+// SubtitleSRT returns the generated Simplified Chinese fallback subtitle bytes
+// for the LAN WebDAV view, always prefixed with a UTF-8 BOM.
 func (l *Library) SubtitleSRT(videoID int64, lang string) ([]byte, error) {
 	if l.subtitles == nil {
 		return nil, os.ErrNotExist
 	}
 	return l.subtitles.SRT(videoID, lang)
+}
+
+// SubtitleASS returns the styled bilingual ASS bytes for the LAN WebDAV view.
+func (l *Library) SubtitleASS(videoID int64) ([]byte, error) {
+	if l.subtitles == nil {
+		return nil, os.ErrNotExist
+	}
+	return l.subtitles.ASS(videoID)
 }

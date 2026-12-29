@@ -24,6 +24,7 @@ type webdavFixture struct {
 	baseURL  string
 	videoDir string
 	zhPath   string
+	assPath  string
 	jaPath   string
 	onlyJA   string
 	virtual  []string // virtual path segments of the first video
@@ -96,6 +97,11 @@ func newWebDAVTestServer(t *testing.T) *webdavFixture {
 	writeSub(first.ID, "ja", "1\r\n00:00:01,000 --> 00:00:02,000\r\nこんにちは\r\n")
 	writeSub(first.ID, "zh", "1\r\n00:00:01,000 --> 00:00:02,000\r\n你好\r\n")
 	writeSub(second.ID, "ja", "1\r\n00:00:01,000 --> 00:00:02,000\r\n元気\r\n")
+	assPath := filepath.Join(subDir, strconv.FormatInt(first.ID, 10), "zh.ass")
+	assBody := "[Script Info]\nScriptType: v4.00+\n\n[V4+ Styles]\nStyle: ZH,Microsoft YaHei,58\nStyle: JA,Microsoft YaHei,34\n\n[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,ZH,,0,0,0,,{\\rZH}你好\\N{\\rJA}こんにちは\n"
+	if err := os.WriteFile(assPath, []byte(assBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for _, res := range []subtitle.FinishResult{
 		{Status: subtitle.StatusReady, HasZh: true, SegmentCount: 1},
 		{Status: subtitle.StatusReady, HasZh: false, SegmentCount: 1},
@@ -124,6 +130,7 @@ func newWebDAVTestServer(t *testing.T) *webdavFixture {
 		baseURL:  "http://127.0.0.1:" + strconv.Itoa(info.Port),
 		videoDir: videoDir,
 		zhPath:   filepath.Join(subDir, strconv.FormatInt(first.ID, 10), "zh.srt"),
+		assPath:  assPath,
 		jaPath:   filepath.Join(subDir, strconv.FormatInt(first.ID, 10), "ja.srt"),
 		onlyJA:   filepath.Join(subDir, strconv.FormatInt(second.ID, 10), "ja.srt"),
 		virtual:  virtualPathSegments(mediaPath),
@@ -214,12 +221,12 @@ func TestWebDAVPROPFINDListingsVideosAndChineseSidecar(t *testing.T) {
 		t.Fatalf("status = %d, want 207: %s", res.StatusCode, body)
 	}
 	text := string(body)
-	for _, want := range []string{"Sample.mp4", "Sample.srt", "JAOnly.mkv"} {
+	for _, want := range []string{"Sample.mp4", "Sample.srt", "Sample.ass", "JAOnly.mkv"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("PROPFIND body missing %q:\n%s", want, text)
 		}
 	}
-	for _, forbidden := range []string{"Sample.ja.srt", "JAOnly.srt", ".zh.srt"} {
+	for _, forbidden := range []string{"Sample.ja.srt", "JAOnly.srt", "JAOnly.ass", ".zh.srt"} {
 		if strings.Contains(text, forbidden) {
 			t.Errorf("PROPFIND body must not expose %q:\n%s", forbidden, text)
 		}
@@ -266,6 +273,20 @@ func TestWebDAVServesVideoWithRangeAndSubtitlesWithBOM(t *testing.T) {
 		t.Fatalf("zh subtitle content = %q", zhBody)
 	}
 
+	assRes, assBody := webdavDo(t, http.MethodGet, f.fileURL(t, f.virtual, "Sample.ass"), "", true)
+	if assRes.StatusCode != http.StatusOK {
+		t.Fatalf("ass status = %d", assRes.StatusCode)
+	}
+	if !bytes.HasPrefix(assBody, []byte("\xef\xbb\xbf")) {
+		t.Fatalf("ass subtitle must start with a UTF-8 BOM: %q", assBody)
+	}
+	if !bytes.Contains(assBody, []byte("{\\rZH}你好\\N{\\rJA}こんにちは")) {
+		t.Fatalf("ass subtitle content = %q", assBody)
+	}
+	if got := assRes.Header.Get("Content-Type"); !strings.Contains(got, "x-ssa") {
+		t.Fatalf("ass Content-Type = %q, want text/x-ssa", got)
+	}
+
 	if res, body := webdavDo(t, http.MethodGet, f.fileURL(t, f.virtual, "Sample.ja.srt"), "", true); res.StatusCode != http.StatusNotFound {
 		t.Fatalf("legacy Japanese subtitle status=%d body=%q, want 404", res.StatusCode, body)
 	}
@@ -274,6 +295,9 @@ func TestWebDAVServesVideoWithRangeAndSubtitlesWithBOM(t *testing.T) {
 	}
 	if _, err := os.Stat(f.zhPath); err != nil {
 		t.Fatalf("fixture zh file missing: %v", err)
+	}
+	if _, err := os.Stat(f.assPath); err != nil {
+		t.Fatalf("fixture ass file missing: %v", err)
 	}
 	if _, err := os.Stat(f.onlyJA); err != nil {
 		t.Fatalf("fixture ja file missing: %v", err)
@@ -354,11 +378,11 @@ func TestWebDAVEntriesEndpointCarriesSubtitleAvailability(t *testing.T) {
 		byName[entry.FileName] = entry
 	}
 	sample, ok := byName["Sample.mp4"]
-	if !ok || !sample.HasZh {
-		t.Fatalf("Sample.mp4 entry = %+v, want Chinese subtitle available", sample)
+	if !ok || !sample.HasZh || !sample.HasAss {
+		t.Fatalf("Sample.mp4 entry = %+v, want Chinese and styled bilingual subtitles available", sample)
 	}
 	jaOnly, ok := byName["JAOnly.mkv"]
-	if !ok || jaOnly.HasZh {
+	if !ok || jaOnly.HasZh || jaOnly.HasAss {
 		t.Fatalf("JAOnly.mkv entry = %+v, want no Chinese subtitle", jaOnly)
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -139,6 +141,30 @@ func translateSystemPrompt(src *VideoSource) string {
 	b.WriteString("4. 严格按输入行数返回 JSON 数组，每个元素为 {\"i\": 输入编号, \"zh\": \"简体中文译文\"}。")
 	b.WriteString("编号必须与输入完全一致，顺序一致；只输出 JSON 数组，不要输出 ja 字段、解释或 Markdown 代码块。\n")
 	appendVideoContext(&b, src)
+	return b.String()
+}
+
+// backfillJapaneseSystemPrompt is the reverse translation stage used when
+// upgrading historical subtitles: existing Simplified Chinese cues are
+// translated back to natural Japanese, without touching their timestamps.
+func backfillJapaneseSystemPrompt(src *VideoSource) string {
+	var b strings.Builder
+	b.WriteString("你是专业的日中字幕翻译员。输入是按行编号、已经校对过的简体中文成人影片字幕。\n")
+	b.WriteString("请逐行翻译回自然、口语化、忠实的日语：\n")
+	b.WriteString("1. 保留原意、语气、人名与称呼，不审查、不净化、不扩写，不添加原文没有的信息。\n")
+	b.WriteString("2. 不合并、不拆分、不删除行；每个输入编号必须对应一个输出元素。\n")
+	b.WriteString("3. 严格按输入行数返回 JSON 数组，每个元素为 {\"i\": 输入编号, \"ja\": \"日语译文\"}。")
+	b.WriteString("编号必须与输入完全一致，顺序一致；只输出 JSON 数组，不要输出 zh 字段、解释或 Markdown 代码块。\n")
+	appendVideoContext(&b, src)
+	return b.String()
+}
+
+func backfillUserPrompt(lines []Line) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "请把以下 %d 行简体中文字幕翻译回日语：\n", len(lines))
+	for i, line := range lines {
+		fmt.Fprintf(&b, "%d. %s\n", i+1, strings.TrimSpace(line.ZH))
+	}
 	return b.String()
 }
 
@@ -569,6 +595,136 @@ func translationQualityWarning(out []Line, missing []bool) string {
 		parts = append(parts, fmt.Sprintf("%d 行译文疑似未翻译（假名残留或照抄日文原文）", suspect))
 	}
 	return strings.Join(parts, "；")
+}
+
+// applyBackfillBatch merges a reverse-translation reply onto existing Chinese
+// cues. Chinese text and timestamps are never dropped; a missing Japanese line
+// is counted so the task can be marked partial.
+func applyBackfillBatch(lines []Line, items []LLMItem) (out []Line, missingJa int) {
+	out = make([]Line, 0, len(lines))
+	for i, line := range lines {
+		ja := cleanField(items[i].JA)
+		if ja == "" {
+			missingJa++
+		}
+		out = append(out, Line{Start: line.Start, End: line.End, JA: ja, ZH: line.ZH})
+	}
+	return out, missingJa
+}
+
+// fallbackBackfillLines keeps every Chinese cue renderable when one reverse
+// translation batch fails: the cue still ships as Chinese-only rather than
+// disappearing from the bilingual track.
+func fallbackBackfillLines(lines []Line) []Line {
+	out := make([]Line, 0, len(lines))
+	for _, line := range lines {
+		out = append(out, Line{Start: line.Start, End: line.End, JA: "", ZH: line.ZH})
+	}
+	return out
+}
+
+// backfillBatch translates existing Chinese cues back into Japanese. It mirrors
+// translateBatch's split-on-parse-error behavior so one malformed response does
+// not cost the whole batch its Japanese line.
+func (s *Service) backfillBatch(ctx context.Context, src *VideoSource, lines []Line) ([]Line, error) {
+	if s.chat == nil || !s.chat.Available() {
+		return lines, errors.New("LLM 未配置")
+	}
+	return s.backfillBatchDepth(ctx, src, lines, 0)
+}
+
+func (s *Service) backfillBatchDepth(ctx context.Context, src *VideoSource, lines []Line, depth int) ([]Line, error) {
+	out, err := s.backfillBatchOnce(ctx, src, lines)
+	if err == nil || depth >= maxLLMSplitDepth || len(lines) < 2*minLLMSplitBatch {
+		return out, err
+	}
+	var parseErr *batchParseError
+	if !errors.As(err, &parseErr) {
+		return nil, err
+	}
+	mid := len(lines) / 2
+	left, leftErr := s.backfillBatchDepth(ctx, src, lines[:mid], depth+1)
+	if leftErr != nil {
+		return nil, leftErr
+	}
+	right, rightErr := s.backfillBatchDepth(ctx, src, lines[mid:], depth+1)
+	if rightErr != nil {
+		return nil, rightErr
+	}
+	return append(left, right...), nil
+}
+
+func (s *Service) backfillBatchOnce(ctx context.Context, src *VideoSource, lines []Line) ([]Line, error) {
+	system := backfillJapaneseSystemPrompt(src)
+	items, err := s.chatBatch(ctx, system, backfillUserPrompt(lines), len(lines))
+	if err != nil {
+		return nil, err
+	}
+	out, _ := applyBackfillBatch(lines, items)
+	return out, nil
+}
+
+type cueMatchKey struct {
+	startMs int64
+	endMs   int64
+	zh      string
+}
+
+func cueMillisecond(seconds float64) int64 {
+	if seconds < 0 {
+		return 0
+	}
+	return int64(seconds*1000 + 0.5)
+}
+
+// hydrateJapaneseFromTranslateCache recovers Japanese lines that older Muse
+// versions already obtained during their polish/translate passes and wrote to
+// subtitles/<id>/llm/translate-*.json. Those batches carry both JA and ZH plus
+// timestamps, so historical Chinese subtitles can be upgraded to bilingual ASS
+// without paying for the reverse translation again. Cues that do not match a
+// cached line exactly (timestamp + Chinese text) stay empty and are translated
+// by the LLM in RunBackfillTask.
+func hydrateJapaneseFromTranslateCache(lines []Line, llmDir string) int {
+	entries, err := os.ReadDir(llmDir)
+	if err != nil {
+		return 0
+	}
+	index := make(map[cueMatchKey][]string)
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasPrefix(name, "translate-") || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(llmDir, name))
+		if err != nil {
+			continue
+		}
+		var cached []Line
+		if err := json.Unmarshal(data, &cached); err != nil {
+			continue
+		}
+		for _, line := range cached {
+			ja := cleanField(line.JA)
+			if ja == "" {
+				continue
+			}
+			key := cueMatchKey{cueMillisecond(line.Start), cueMillisecond(line.End), cleanField(line.ZH)}
+			index[key] = append(index[key], ja)
+		}
+	}
+	matched := 0
+	for i := range lines {
+		if strings.TrimSpace(lines[i].JA) != "" {
+			matched++
+			continue
+		}
+		key := cueMatchKey{cueMillisecond(lines[i].Start), cueMillisecond(lines[i].End), cleanField(lines[i].ZH)}
+		if candidates := index[key]; len(candidates) > 0 {
+			lines[i].JA = candidates[0]
+			matched++
+		}
+	}
+	return matched
 }
 
 // batchCacheKey names one stage's cached result. Hashing the exact system and

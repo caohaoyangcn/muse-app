@@ -170,6 +170,10 @@ func TestServiceIntegration(t *testing.T) {
 	if err != nil || !strings.Contains(string(sidecar), "-->") {
 		t.Fatalf("Chinese sidecar missing or empty: %v", err)
 	}
+	assSidecar, err := os.ReadFile(filepath.Join(dir, base+".ass"))
+	if err != nil || !strings.Contains(string(assSidecar), "[V4+ Styles]") || !strings.Contains(string(assSidecar), `\rJA`) {
+		t.Fatalf("bilingual ASS sidecar missing or empty: %v", err)
+	}
 	if _, err := os.Stat(filepath.Join(dir, base+".ja.srt")); !os.IsNotExist(err) {
 		t.Fatalf("Japanese sidecar must not be generated: %v", err)
 	}
@@ -190,7 +194,10 @@ func TestServiceIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, base+".srt")); !os.IsNotExist(err) {
-		t.Fatalf("sidecar was not removed: %v", err)
+		t.Fatalf("srt sidecar was not removed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, base+".ass")); !os.IsNotExist(err) {
+		t.Fatalf("ass sidecar was not removed: %v", err)
 	}
 	fmt.Println("ok")
 }

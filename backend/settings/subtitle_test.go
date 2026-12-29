@@ -18,6 +18,9 @@ func TestSubtitleConfigDefaults(t *testing.T) {
 	if !cfg.TranslateZh || !cfg.WriteSidecar {
 		t.Fatalf("output switches should default on: %+v", cfg)
 	}
+	if cfg.Style != subtitle.StyleWarm {
+		t.Fatalf("default style = %q, want %q", cfg.Style, subtitle.StyleWarm)
+	}
 }
 
 func TestSubtitleConfigRoundTripAndValidation(t *testing.T) {
@@ -31,6 +34,7 @@ func TestSubtitleConfigRoundTripAndValidation(t *testing.T) {
 		Language:       "ja",
 		TranslateZh:    false,
 		WriteSidecar:   false,
+		Style:          subtitle.StyleClassic,
 		DownloadSource: subtitle.SourceModelScope,
 	}
 	if err := s.SetSubtitleConfig(want); err != nil {

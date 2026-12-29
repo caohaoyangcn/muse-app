@@ -48,6 +48,11 @@ type SubtitleSetupState struct {
 	ModelReady       bool                       `json:"modelReady"`
 	ModelProblem     string                     `json:"modelProblem,omitempty"`
 	Ready            bool                       `json:"ready"`
+	// BackfillPending counts historical records with Chinese subtitles but no
+	// styled bilingual ASS yet.
+	BackfillPending int    `json:"backfillPending"`
+	BackfillReady   bool   `json:"backfillReady"`
+	BackfillProblem string `json:"backfillProblem,omitempty"`
 }
 
 // SetSubtitleService wires the subtitle pipeline into the façade.
@@ -205,6 +210,103 @@ func (l *Library) EnqueueVideoSubtitle(videoID int64, force bool) (*VideoSubtitl
 		}
 	}
 	return l.VideoSubtitle(videoID)
+}
+
+// enqueueVideoSubtitleBackfill queues the cheap reverse-translation path for
+// one historical Chinese-only record. It deliberately does not call Prepare:
+// the ASR cache and existing zh.srt must stay untouched.
+func (l *Library) enqueueVideoSubtitleBackfill(videoID int64) error {
+	svc, manager, err := l.requireSubtitle()
+	if err != nil {
+		return err
+	}
+	if err := svc.BackfillCheck(); err != nil {
+		return err
+	}
+	rec, err := svc.Get(videoID)
+	if err != nil {
+		return err
+	}
+	if rec == nil || !rec.HasZh {
+		return errors.New("该影片还没有中文字幕，无法回填双语")
+	}
+	if l.videos == nil {
+		return errors.New("视频服务未初始化")
+	}
+	v, err := l.videos.GetAny(videoID)
+	if err != nil {
+		return err
+	}
+	if v.DeletedAt > 0 {
+		return errors.New("回收站中的影片无法回填双语")
+	}
+	sourcePath := v.Path
+	if sourcePath == "" {
+		sourcePath = v.RemotePath
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"mode":        "backfill",
+		"sourceDrive": sourceDrive(sourcePath),
+	})
+	task, _, err := manager.Enqueue(tasks.NewTask{
+		Type:         tasks.TypeSubtitle,
+		Title:        "回填双语字幕",
+		Description:  "把已有中文字幕翻译成日文，生成双语 ASS 与中文 SRT 兜底",
+		SubjectKind:  tasks.SubjectVideo,
+		SubjectID:    strconv.FormatInt(videoID, 10),
+		SubjectTitle: l.taskVideoTitle(videoID),
+		VideoID:      videoID,
+		Trigger:      tasks.TriggerManual,
+		Payload:      payload,
+		DedupeKey:    "subtitle:" + strconv.FormatInt(videoID, 10),
+		MaxAttempts:  3,
+	})
+	if err != nil {
+		return err
+	}
+	if l.subtitlePaused() && task.ID > 0 && task.State != tasks.StateFinished {
+		if pauseErr := manager.Pause(task.ID); pauseErr != nil && l.log != nil {
+			l.log.Warn("pause queued subtitle backfill failed", "task", task.ID, "err", pauseErr)
+		}
+	}
+	return nil
+}
+
+// EnqueueVideoSubtitleBackfill upgrades one historical Chinese subtitle to the
+// bilingual ASS + SRT pair by translating its Chinese cues back into Japanese.
+func (l *Library) EnqueueVideoSubtitleBackfill(videoID int64) (*VideoSubtitleState, error) {
+	if _, _, err := l.requireSubtitle(); err != nil {
+		return nil, err
+	}
+	if err := l.enqueueVideoSubtitleBackfill(videoID); err != nil {
+		return nil, err
+	}
+	return l.VideoSubtitle(videoID)
+}
+
+// BackfillMissingSubtitles queues backfill tasks for every historical record
+// that has Chinese subtitles but no bilingual ASS yet. Invalid or trashed
+// videos are skipped; the returned count is how many were queued.
+func (l *Library) BackfillMissingSubtitles() (int, error) {
+	svc, _, err := l.requireSubtitle()
+	if err != nil {
+		return 0, err
+	}
+	if err := svc.BackfillCheck(); err != nil {
+		return 0, err
+	}
+	ids := svc.PendingBackfillIDs()
+	queued := 0
+	for _, id := range ids {
+		if err := l.enqueueVideoSubtitleBackfill(id); err != nil {
+			if l.log != nil {
+				l.log.Warn("enqueue subtitle backfill failed", "video", id, "err", err)
+			}
+			continue
+		}
+		queued++
+	}
+	return queued, nil
 }
 
 // CancelVideoSubtitle cancels active subtitle work for one favorite. Generated
@@ -437,6 +539,12 @@ func (l *Library) SubtitleSetup() (*SubtitleSetupState, error) {
 		ModelReady:       problem == "",
 		ModelProblem:     problem,
 		Ready:            problem == "" && env.Available,
+		BackfillPending:  len(svc.PendingBackfillIDs()),
+		BackfillReady:    true,
+	}
+	if checkErr := svc.BackfillCheck(); checkErr != nil {
+		state.BackfillReady = false
+		state.BackfillProblem = checkErr.Error()
 	}
 	return state, nil
 }

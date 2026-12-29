@@ -13,6 +13,7 @@ import (
 // SubtitleService is the subtitle pipeline surface the executor drives.
 type SubtitleService interface {
 	RunTask(ctx context.Context, videoID int64, reporter subtitle.Reporter) subtitle.RunResult
+	RunBackfillTask(ctx context.Context, videoID int64, reporter subtitle.Reporter) subtitle.RunResult
 	MarkPaused(videoID int64)
 	MarkCancelled(videoID int64)
 }
@@ -49,7 +50,15 @@ func (e *SubtitleExecutor) Run(ctx context.Context, execution tasks.Execution, r
 			Message:   "字幕任务无效",
 		}
 	}
-	result := e.Subs.RunTask(ctx, videoID, subtitleReporter{r: reporter})
+	var payload struct {
+		Mode string `json:"mode"`
+	}
+	_ = json.Unmarshal(execution.Task.Payload, &payload)
+	run := e.Subs.RunTask
+	if payload.Mode == "backfill" {
+		run = e.Subs.RunBackfillTask
+	}
+	result := run(ctx, videoID, subtitleReporter{r: reporter})
 	if ctx.Err() != nil {
 		// The kernel records the pause/cancel/shutdown transition; the domain
 		// row only needs to reflect what the user will see.

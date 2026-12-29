@@ -1,6 +1,8 @@
-// Package subtitle turns a favorite's audio track into Simplified Chinese
-// subtitles. Japanese ASR/proofreading text is an internal intermediate only;
-// no Japanese subtitle files or tracks are emitted.
+// Package subtitle turns a favorite's audio track into bilingual subtitles:
+// Simplified Chinese is the primary line and the polished Japanese text sits
+// below it as a smaller secondary line in the styled ASS output. A plain
+// Chinese SRT/VTT is written alongside as a fallback for players without ASS
+// support.
 //
 // The heavy speech recognition runs in the existing faster-whisper virtual
 // environment as a subprocess (worker/asr_worker.py). LLM proofreading and
@@ -70,6 +72,9 @@ type Config struct {
 	// WriteSidecar copies generated subtitles next to the source video so
 	// external players pick them up automatically.
 	WriteSidecar bool `json:"writeSidecar"`
+	// Style selects the embedded ASS look of the bilingual subtitle (see
+	// Style* constants). It never changes cue text or timestamps.
+	Style string `json:"style"`
 	// DownloadSource chooses where lazy model downloads come from.
 	DownloadSource string `json:"downloadSource"`
 }
@@ -88,6 +93,7 @@ func DefaultConfig() Config {
 		Language:       "ja",
 		TranslateZh:    true,
 		WriteSidecar:   true,
+		Style:          DefaultStyle,
 		DownloadSource: SourceAuto,
 	}
 }
@@ -101,6 +107,7 @@ func (c Config) Normalize() Config {
 	c.Device = strings.ToLower(strings.TrimSpace(c.Device))
 	c.ComputeType = strings.ToLower(strings.TrimSpace(c.ComputeType))
 	c.Language = strings.TrimSpace(c.Language)
+	c.Style = strings.ToLower(strings.TrimSpace(c.Style))
 	c.DownloadSource = strings.ToLower(strings.TrimSpace(c.DownloadSource))
 
 	if c.ModelID == "" {
@@ -114,6 +121,9 @@ func (c Config) Normalize() Config {
 	}
 	if c.Language == "" {
 		c.Language = d.Language
+	}
+	if c.Style == "" {
+		c.Style = d.Style
 	}
 	if c.DownloadSource == "" {
 		c.DownloadSource = d.DownloadSource
@@ -134,6 +144,10 @@ type Record struct {
 	// and startup cleanup clears values left by older versions.
 	HasJA bool `json:"hasJa"`
 	HasZh bool `json:"hasZh"`
+	// HasASS reports whether the styled bilingual zh.ass exists on disk. It is
+	// computed on read and never persisted, so historical records generated
+	// before ASS output keep HasZh=true with HasASS=false until backfilled.
+	HasASS bool `json:"hasAss"`
 	// DurationMs is the probed audio length used for progress percentages.
 	DurationMs int64 `json:"durationMs"`
 	// SegmentCount is the number of emitted subtitle cues.

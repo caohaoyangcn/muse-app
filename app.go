@@ -393,6 +393,24 @@ func (a *App) EnqueueVideoSubtitle(videoID int64, force bool) (*api.VideoSubtitl
 	return a.lib.EnqueueVideoSubtitle(videoID, force)
 }
 
+// EnqueueVideoSubtitleBackfill upgrades one historical Chinese subtitle into
+// the bilingual ASS + SRT pair by translating its Chinese cues to Japanese.
+func (a *App) EnqueueVideoSubtitleBackfill(videoID int64) (*api.VideoSubtitleState, error) {
+	if a.lib == nil {
+		return nil, fmt.Errorf("library not initialized")
+	}
+	return a.lib.EnqueueVideoSubtitleBackfill(videoID)
+}
+
+// BackfillMissingSubtitles queues reverse-translation backfill for all
+// historical Chinese-only subtitles.
+func (a *App) BackfillMissingSubtitles() (int, error) {
+	if a.lib == nil {
+		return 0, fmt.Errorf("library not initialized")
+	}
+	return a.lib.BackfillMissingSubtitles()
+}
+
 // CancelVideoSubtitle cancels active subtitle work for one favorite.
 func (a *App) CancelVideoSubtitle(videoID int64) error {
 	if a.lib == nil {

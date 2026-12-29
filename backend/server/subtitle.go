@@ -70,6 +70,28 @@ func (s *Server) handleEnqueueVideoSubtitle(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, state)
 }
 
+func (s *Server) handleEnqueueVideoSubtitleBackfill(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	state, err := s.lib.EnqueueVideoSubtitleBackfill(id)
+	if err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, state)
+}
+
+func (s *Server) handleBackfillMissingSubtitles(w http.ResponseWriter, r *http.Request) {
+	queued, err := s.lib.BackfillMissingSubtitles()
+	if err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, map[string]int{"queued": queued})
+}
+
 func (s *Server) handleCancelVideoSubtitle(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseID(w, r.PathValue("id"))
 	if !ok {

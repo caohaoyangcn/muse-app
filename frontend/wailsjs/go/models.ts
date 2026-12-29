@@ -118,6 +118,9 @@ export namespace api {
 	    modelReady: boolean;
 	    modelProblem?: string;
 	    ready: boolean;
+	    backfillPending: number;
+	    backfillReady: boolean;
+	    backfillProblem?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new SubtitleSetupState(source);
@@ -132,6 +135,9 @@ export namespace api {
 	        this.modelReady = source["modelReady"];
 	        this.modelProblem = source["modelProblem"];
 	        this.ready = source["ready"];
+	        this.backfillPending = source["backfillPending"];
+	        this.backfillReady = source["backfillReady"];
+	        this.backfillProblem = source["backfillProblem"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1199,6 +1205,7 @@ export namespace subtitle {
 	    language: string;
 	    translateZh: boolean;
 	    writeSidecar: boolean;
+	    style: string;
 	    downloadSource: string;
 	
 	    static createFrom(source: any = {}) {
@@ -1215,6 +1222,7 @@ export namespace subtitle {
 	        this.language = source["language"];
 	        this.translateZh = source["translateZh"];
 	        this.writeSidecar = source["writeSidecar"];
+	        this.style = source["style"];
 	        this.downloadSource = source["downloadSource"];
 	    }
 	}
@@ -1316,6 +1324,7 @@ export namespace subtitle {
 	    language: string;
 	    hasJa: boolean;
 	    hasZh: boolean;
+	    hasAss: boolean;
 	    durationMs: number;
 	    segmentCount: number;
 	    jaPath?: string;
@@ -1346,6 +1355,7 @@ export namespace subtitle {
 	        this.language = source["language"];
 	        this.hasJa = source["hasJa"];
 	        this.hasZh = source["hasZh"];
+	        this.hasAss = source["hasAss"];
 	        this.durationMs = source["durationMs"];
 	        this.segmentCount = source["segmentCount"];
 	        this.jaPath = source["jaPath"];

@@ -32,6 +32,8 @@ export function AddWatchDir(arg1:string):Promise<watch.WatchedDir>;
 
 export function ArchiveCloudConnection(arg1:number):Promise<number>;
 
+export function BackfillMissingSubtitles():Promise<number>;
+
 export function BrowseCloud(arg1:number,arg2:string):Promise<Array<cloud.Entry>>;
 
 export function CancelSubtitleModelDownload(arg1:string):Promise<subtitle.DownloadState>;
@@ -83,6 +85,8 @@ export function EmptyTrash():Promise<number>;
 export function EnableCloudConnection(arg1:number):Promise<void>;
 
 export function EnqueueVideoSubtitle(arg1:number,arg2:boolean):Promise<api.VideoSubtitleState>;
+
+export function EnqueueVideoSubtitleBackfill(arg1:number):Promise<api.VideoSubtitleState>;
 
 export function EnsureVideoPreview(arg1:number):Promise<video.PreviewState>;
 

@@ -519,13 +519,16 @@ func TestSidecarPath(t *testing.T) {
 	}
 }
 
-func TestSidecarTargetsEmitOnlyChineseSidecar(t *testing.T) {
+func TestSidecarTargetsEmitBilingualASSAndChineseSRTFallback(t *testing.T) {
 	targets, legacy := sidecarTargets(`H:\lib\SSIS-001.mp4`, "SSIS-001.mp4", true)
-	if len(targets) != 1 {
-		t.Fatalf("targets = %+v, want only the untagged Chinese sidecar", targets)
+	if len(targets) != 2 {
+		t.Fatalf("targets = %+v, want styled ASS plus SRT fallback", targets)
 	}
-	if targets[0].path != `H:\lib\SSIS-001.srt` || targets[0].lang != "zh" {
-		t.Fatalf("default target = %+v, want Chinese SSIS-001.srt", targets[0])
+	if targets[0].path != `H:\lib\SSIS-001.ass` || targets[0].lang != "zh" || targets[0].format != "ass" {
+		t.Fatalf("primary target = %+v, want bilingual SSIS-001.ass", targets[0])
+	}
+	if targets[1].path != `H:\lib\SSIS-001.srt` || targets[1].lang != "zh" || targets[1].format != "srt" {
+		t.Fatalf("fallback target = %+v, want plain SSIS-001.srt", targets[1])
 	}
 	if len(legacy) != 2 || legacy[0] != `H:\lib\SSIS-001.ja.srt` || legacy[1] != `H:\lib\SSIS-001.zh.srt` {
 		t.Fatalf("legacy = %v, want old .ja.srt and .zh.srt removed", legacy)
@@ -535,8 +538,318 @@ func TestSidecarTargetsEmitOnlyChineseSidecar(t *testing.T) {
 	if len(targets) != 0 {
 		t.Fatalf("targets without Chinese = %+v, want none (never emit Japanese)", targets)
 	}
-	if len(legacy) != 3 || legacy[0] != `H:\lib\SSIS-001.srt` || legacy[1] != `H:\lib\SSIS-001.ja.srt` || legacy[2] != `H:\lib\SSIS-001.zh.srt` {
+	if len(legacy) != 4 || legacy[0] != `H:\lib\SSIS-001.ass` || legacy[1] != `H:\lib\SSIS-001.srt` || legacy[2] != `H:\lib\SSIS-001.ja.srt` || legacy[3] != `H:\lib\SSIS-001.zh.srt` {
 		t.Fatalf("legacy = %v, want stale untagged/.ja/.zh sidecars removed", legacy)
+	}
+}
+
+func TestRenderASSWarmStyleIsBilingualChinesePrimaryJapaneseSecondary(t *testing.T) {
+	lines := []Line{
+		{Start: 0.5, End: 3.45, JA: "こんにちは", ZH: "你好"},
+		{Start: 4, End: 5, JA: "だめ", ZH: ""},
+		{Start: 6, End: 7, JA: "確認", ZH: "确认"},
+		{Start: 8, End: 9, JA: "同じ", ZH: "同じ"},
+	}
+	ass := RenderASS(lines, StyleWarm)
+	if !strings.HasPrefix(ass, utf8BOM) {
+		t.Fatalf("ass must start with a UTF-8 BOM: %q", ass[:min(8, len(ass))])
+	}
+	for _, want := range []string{
+		"[Script Info]",
+		"PlayResX: 1920",
+		"PlayResY: 1080",
+		"[V4+ Styles]",
+		"Style: ZH,Microsoft YaHei,58,&H00ECF8FF,&H000000FF,",
+		"Style: JA,Microsoft YaHei,34,&H008EC9E8,&H000000FF,",
+		"Dialogue: 0,0:00:00.50,0:00:03.45,ZH,,0,0,0,,{\\rZH}你好\\N{\\rJA}こんにちは",
+	} {
+		if !strings.Contains(ass, want) {
+			t.Fatalf("ASS missing %q:\n%s", want, ass)
+		}
+	}
+	if got := strings.Count(ass, "Dialogue:"); got != 3 {
+		t.Fatalf("Dialogue lines = %d, want 3 (empty ZH skipped, untranslated duplicate folded)\n%s", got, ass)
+	}
+	if strings.Contains(ass, "{\\rJA}同じ") {
+		t.Fatalf("duplicate fallback line must not repeat below Chinese:\n%s", ass)
+	}
+	if !strings.Contains(ass, "0:00:06.00,0:00:07.00,ZH,,0,0,0,,{\\rZH}确认\\N{\\rJA}確認") {
+		t.Fatalf("translated line lost its Japanese secondary text:\n%s", ass)
+	}
+}
+
+func TestRenderASSKeepsTheWrappedChineseLines(t *testing.T) {
+	// The shared Chinese formatter normalises punctuation and wraps a long
+	// cue into two balanced lines. ASS must carry that break as a hard break;
+	// flattening it would leave a stray space in the middle of a sentence.
+	lines := []Line{
+		{Start: 1, End: 4, JA: "今日はとてもいい天気ですね", ZH: "今天天气真是非常好，我们一起出去玩吧。"},
+		{Start: 5, End: 7, JA: "どこに行くの？", ZH: "— 你去哪儿？\n— 我回家。"},
+	}
+	ass := RenderASS(lines, StyleWarm)
+	for _, want := range []string{
+		`{\rZH}今天天气真是非常好\N我们一起出去玩吧\N{\rJA}今日はとてもいい天気ですね`,
+		`{\rZH}— 你去哪儿？\N— 我回家\N{\rJA}どこに行くの？`,
+	} {
+		if !strings.Contains(ass, want) {
+			t.Fatalf("ASS missing %q:\n%s", want, ass)
+		}
+	}
+	if strings.Contains(ass, `今天天气真是非常好 \N`) || strings.Contains(ass, "，") {
+		t.Fatalf("the Chinese line break must not leave a stray space or raw punctuation:\n%s", ass)
+	}
+}
+
+func TestRenderASSVariantsUseDistinctEmbeddedStyles(t *testing.T) {
+	line := []Line{{Start: 1, End: 2, JA: "元気ですか", ZH: "你好吗"}}
+	cases := []struct {
+		style string
+		want  string
+	}{
+		{StyleClassic, "Style: ZH,Microsoft YaHei,58,&H00FFFFFF,&H000000FF,&H1F000000,"},
+		{StylePlate, ",3,12,0,2,60,60,56,1"},
+		{StylePop, "Style: JA,Microsoft YaHei,38,&H0066E0FF,&H000000FF,&H00000000,"},
+		{StyleSoft, "{\\rZH\\blur3.5}你好吗\\N{\\rJA\\blur3}元気ですか"},
+	}
+	for _, tc := range cases {
+		ass := RenderASS(line, tc.style)
+		if !strings.Contains(ass, tc.want) {
+			t.Errorf("%s style missing %q:\n%s", tc.style, tc.want, ass)
+		}
+		if tc.style != StyleSoft && strings.Contains(ass, "\\blur") {
+			t.Errorf("%s must keep crisp outlines: %s", tc.style, ass)
+		}
+	}
+	if got := RenderASS(line, "bogus"); got != RenderASS(line, DefaultStyle) {
+		t.Fatal("unknown style must fall back to the default look")
+	}
+}
+
+func TestRenderASSEscapesControlCharacters(t *testing.T) {
+	ass := RenderASS([]Line{{Start: 1, End: 2, JA: `a{b}c\d`, ZH: `你好{世界}\`}}, StyleWarm)
+	if strings.Contains(ass, `{\\rZH}你好{世界}`) {
+		t.Fatalf("literal braces must be escaped:\n%s", ass)
+	}
+	if !strings.Contains(ass, `你好\{世界\}\\`) {
+		t.Fatalf("escaped text missing:\n%s", ass)
+	}
+}
+
+func TestParseSRTReadsHistoricalChineseCues(t *testing.T) {
+	data := "\ufeff1\r\n00:00:01,250 --> 00:00:03,500\r\n你好\r\n世界\r\n\r\n" +
+		"2\r\n00:00:04.000 --> 00:00:05.000 X1:10\r\n再見\r\n\r\n" +
+		"not-a-cue\r\n00:00:06,000 --> 00:00:07,000\r\n\r\n"
+	lines := ParseSRT([]byte(data))
+	if len(lines) != 2 {
+		t.Fatalf("lines = %+v, want 2 valid cues", lines)
+	}
+	if lines[0].Start != 1.25 || lines[0].End != 3.5 || lines[0].ZH != "你好 世界" {
+		t.Fatalf("first cue = %+v", lines[0])
+	}
+	if lines[1].Start != 4 || lines[1].End != 5 || lines[1].ZH != "再見" {
+		t.Fatalf("second cue = %+v", lines[1])
+	}
+}
+
+func TestBackfillTranscribesHistoricalChineseIntoStyledBilingualOutputs(t *testing.T) {
+	dir := t.TempDir()
+	db, _, err := database.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	store := NewStore(db)
+
+	videoDir := t.TempDir()
+	videoPath := filepath.Join(videoDir, "SSIS-001.mp4")
+	if err := os.WriteFile(videoPath, []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	videoSubDir := filepath.Join(dir, RelativeDir, "9")
+	if err := os.MkdirAll(videoSubDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	zhSRT := "\ufeff1\r\n00:00:01,000 --> 00:00:02,000\r\n你好\r\n\r\n2\r\n00:00:03,000 --> 00:00:04,000\r\n再见\r\n\r\n"
+	if err := os.WriteFile(filepath.Join(videoSubDir, "zh.srt"), []byte(zhSRT), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Finish(9, FinishResult{
+		Status: StatusReady, HasZh: true, SegmentCount: 2,
+		ZhRelativePath: RelativeDir + "/9/zh.srt", DurationMs: 4321,
+		SourceSize: 5, SourceMTime: 99,
+	}, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := NewService(store, dir, "", nil, nil)
+	seenPrompt := ""
+	svc.chat = &fakeChat{fn: func(prompt string) (string, error) {
+		seenPrompt = prompt
+		return `[{"i":1,"ja":"こんにちは"},{"i":2,"ja":"さようなら"}]`, nil
+	}}
+	svc.SetVideoSource(func(id int64) (*VideoSource, error) {
+		return &VideoSource{ID: id, Path: videoPath, FileName: "SSIS-001.mp4"}, nil
+	})
+
+	if ids := svc.PendingBackfillIDs(); len(ids) != 1 || ids[0] != 9 {
+		t.Fatalf("PendingBackfillIDs = %v, want [9]", ids)
+	}
+	res := svc.RunBackfillTask(context.Background(), 9, nil)
+	if res.Outcome != OutcomeSucceeded {
+		t.Fatalf("RunBackfillTask = %+v, want succeeded", res)
+	}
+	if !strings.Contains(seenPrompt, "1. 你好") || !strings.Contains(seenPrompt, "2. 再见") {
+		t.Fatalf("backfill prompt did not use Chinese cues: %q", seenPrompt)
+	}
+
+	rec, err := svc.Get(9)
+	if err != nil || rec == nil {
+		t.Fatalf("record read: rec=%+v err=%v", rec, err)
+	}
+	if !rec.HasZh || !rec.HasASS || rec.Status != StatusReady || rec.SegmentCount != 2 {
+		t.Fatalf("record after backfill = %+v", rec)
+	}
+	if rec.DurationMs != 4321 || rec.SourceSize != 5 || rec.LLMModel != "test-model" {
+		t.Fatalf("backfill lost historical metadata: %+v", rec)
+	}
+	if ids := svc.PendingBackfillIDs(); len(ids) != 0 {
+		t.Fatalf("PendingBackfillIDs after backfill = %v, want empty", ids)
+	}
+	zhASS, err := os.ReadFile(filepath.Join(videoSubDir, "zh.ass"))
+	if err != nil || !strings.Contains(string(zhASS), `{\rZH}你好\N{\rJA}こんにちは`) {
+		t.Fatalf("zh.ass was not upgraded to bilingual: %v %q", err, zhASS)
+	}
+	sidecarASS, err := os.ReadFile(filepath.Join(videoDir, "SSIS-001.ass"))
+	if err != nil || !strings.Contains(string(sidecarASS), `{\rJA}さようなら`) {
+		t.Fatalf("bilingual ASS sidecar missing: %v %q", err, sidecarASS)
+	}
+	sidecarSRT, err := os.ReadFile(filepath.Join(videoDir, "SSIS-001.srt"))
+	if err != nil || !strings.Contains(string(sidecarSRT), "你好") || strings.Contains(string(sidecarSRT), "こんにちは") {
+		t.Fatalf("SRT fallback must remain Chinese-only: %v %q", err, sidecarSRT)
+	}
+}
+
+func TestBackfillReusesJapaneseFromHistoricalTranslateCache(t *testing.T) {
+	dir := t.TempDir()
+	db, _, err := database.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	store := NewStore(db)
+	videoSubDir := filepath.Join(dir, RelativeDir, "11")
+	if err := os.MkdirAll(filepath.Join(videoSubDir, "llm"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	zhSRT := "\ufeff1\r\n00:00:01,000 --> 00:00:02,000\r\n你好\r\n\r\n2\r\n00:00:03,000 --> 00:00:04,000\r\n再见\r\n\r\n"
+	if err := os.WriteFile(filepath.Join(videoSubDir, "zh.srt"), []byte(zhSRT), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cached := `[{"start":1,"end":2,"ja":"こんにちは","zh":"你好"},{"start":3,"end":4,"ja":"さようなら","zh":"再见"}]`
+	if err := os.WriteFile(filepath.Join(videoSubDir, "llm", "translate-000-old.json"), []byte(cached), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Finish(11, FinishResult{Status: StatusReady, HasZh: true, SegmentCount: 2}, 1); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeChat{fn: func(string) (string, error) {
+		return "", fmt.Errorf("historical Japanese cache should avoid LLM calls")
+	}}
+	svc := NewService(store, dir, "", nil, nil)
+	svc.chat = fake
+	svc.SetVideoSource(func(id int64) (*VideoSource, error) {
+		return &VideoSource{ID: id, FileName: "REBD-1035.mp4"}, nil
+	})
+	res := svc.RunBackfillTask(context.Background(), 11, nil)
+	if res.Outcome != OutcomeSucceeded {
+		t.Fatalf("RunBackfillTask = %+v, want succeeded from cache", res)
+	}
+	if fake.calls != 0 {
+		t.Fatalf("LLM calls = %d, want 0 when every line matches the historical cache", fake.calls)
+	}
+	zhASS, err := os.ReadFile(filepath.Join(videoSubDir, "zh.ass"))
+	if err != nil || !strings.Contains(string(zhASS), `{\rZH}你好\N{\rJA}こんにちは`) {
+		t.Fatalf("zh.ass did not reuse cached Japanese: %v %q", err, zhASS)
+	}
+}
+
+func TestBackfillMarksPartialWhenSomeJapaneseLinesMissing(t *testing.T) {
+	dir := t.TempDir()
+	db, _, err := database.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	store := NewStore(db)
+	videoSubDir := filepath.Join(dir, RelativeDir, "10")
+	if err := os.MkdirAll(videoSubDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	zhSRT := "\ufeff1\r\n00:00:01,000 --> 00:00:02,000\r\n你好\r\n\r\n2\r\n00:00:03,000 --> 00:00:04,000\r\n再见\r\n\r\n"
+	if err := os.WriteFile(filepath.Join(videoSubDir, "zh.srt"), []byte(zhSRT), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Finish(10, FinishResult{Status: StatusReady, HasZh: true, SegmentCount: 2}, 1); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(store, dir, "", nil, nil)
+	svc.chat = &fakeChat{fn: func(string) (string, error) {
+		return `[{"i":1,"ja":"こんにちは"},{"i":2,"ja":""}]`, nil
+	}}
+	svc.SetVideoSource(func(id int64) (*VideoSource, error) {
+		return &VideoSource{ID: id, FileName: "ABW-002.mp4"}, nil
+	})
+	res := svc.RunBackfillTask(context.Background(), 10, nil)
+	if res.Outcome != OutcomePartial || !strings.Contains(res.Message, "1 行缺少日文译文") {
+		t.Fatalf("RunBackfillTask = %+v, want partial with missing-Japanese warning", res)
+	}
+	rec, _ := svc.Get(10)
+	if rec == nil || rec.Status != StatusPartial || !rec.HasASS {
+		t.Fatalf("partial record = %+v", rec)
+	}
+	zhASS, err := os.ReadFile(filepath.Join(videoSubDir, "zh.ass"))
+	if err != nil || !strings.Contains(string(zhASS), `{\rZH}再见`) {
+		t.Fatalf("Chinese-only cue must still render: %v %q", err, zhASS)
+	}
+}
+
+func TestWriteOutputsWritesASSAndSRTSidecars(t *testing.T) {
+	dataDir := t.TempDir()
+	videoDir := t.TempDir()
+	videoPath := filepath.Join(videoDir, "SSIS-001.mp4")
+	if err := os.WriteFile(videoPath, []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(nil, dataDir, "", nil, nil)
+	cfg := DefaultConfig()
+	lines := []Line{{Start: 1, End: 2.5, JA: "こんにちは", ZH: "你好"}}
+	sidecars, warnings, err := svc.writeOutputs(42, &VideoSource{ID: 42, Path: videoPath, FileName: "SSIS-001.mp4"}, lines, true, cfg)
+	if err != nil || len(warnings) != 0 {
+		t.Fatalf("writeOutputs: sidecars=%v warnings=%v err=%v", sidecars, warnings, err)
+	}
+	if len(sidecars) != 2 {
+		t.Fatalf("sidecars = %v, want both .ass and .srt", sidecars)
+	}
+	ass, err := os.ReadFile(filepath.Join(videoDir, "SSIS-001.ass"))
+	if err != nil || !strings.Contains(string(ass), "{\\rZH}你好\\N{\\rJA}こんにちは") {
+		t.Fatalf("bilingual ASS sidecar missing: %v %q", err, ass)
+	}
+	srt, err := os.ReadFile(filepath.Join(videoDir, "SSIS-001.srt"))
+	if err != nil || !strings.Contains(string(srt), "你好") || strings.Contains(string(srt), "こんにちは") {
+		t.Fatalf("SRT fallback must stay Chinese-only: %v %q", err, srt)
+	}
+	zhASS, err := os.ReadFile(filepath.Join(dataDir, RelativeDir, "42", "zh.ass"))
+	if err != nil || !strings.Contains(string(zhASS), "[V4+ Styles]") {
+		t.Fatalf("data-dir zh.ass missing: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(videoDir, "SSIS-001.zh.srt"), []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.writeOutputs(42, &VideoSource{ID: 42, Path: videoPath, FileName: "SSIS-001.mp4"}, lines, true, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(videoDir, "SSIS-001.zh.srt")); !os.IsNotExist(err) {
+		t.Fatalf("legacy tagged sidecar should be removed: %v", err)
 	}
 }
 
@@ -551,10 +864,12 @@ func TestCleanupLegacyJapaneseOutputsRemovesJapaneseTracksAndServesChineseOnly(t
 
 	videoDir := t.TempDir()
 	zhSidecar := filepath.Join(videoDir, "SSIS-001.srt")
+	assSidecar := filepath.Join(videoDir, "SSIS-001.ass")
 	jaSidecar := filepath.Join(videoDir, "SSIS-001.ja.srt")
 	noZhSidecar := filepath.Join(videoDir, "ABW-002.srt")
 	for path, body := range map[string]string{
 		zhSidecar:   "1\r\n00:00:01,000 --> 00:00:02,000\r\n你好\r\n",
+		assSidecar:  "[Script Info]\r\n",
 		jaSidecar:   "1\r\n00:00:01,000 --> 00:00:02,000\r\nこんにちは\r\n",
 		noZhSidecar: "1\r\n00:00:01,000 --> 00:00:02,000\r\n元気\r\n",
 	} {
@@ -583,7 +898,7 @@ func TestCleanupLegacyJapaneseOutputsRemovesJapaneseTracksAndServesChineseOnly(t
 
 	if err := store.Finish(1, FinishResult{
 		Status: StatusReady, HasZh: true, SegmentCount: 1,
-		ZhRelativePath: RelativeDir + "/1/zh.srt", SidecarFiles: []string{zhSidecar, jaSidecar},
+		ZhRelativePath: RelativeDir + "/1/zh.srt", SidecarFiles: []string{assSidecar, zhSidecar, jaSidecar},
 	}, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -605,6 +920,9 @@ func TestCleanupLegacyJapaneseOutputsRemovesJapaneseTracksAndServesChineseOnly(t
 	if data, err := os.ReadFile(zhSidecar); err != nil || !strings.Contains(string(data), "你好") {
 		t.Fatalf("Chinese sidecar must stay intact: %v %q", err, data)
 	}
+	if data, err := os.ReadFile(assSidecar); err != nil || !strings.Contains(string(data), "[Script Info]") {
+		t.Fatalf("bilingual ASS sidecar must stay intact: %v %q", err, data)
+	}
 	for _, removed := range []string{
 		jaSidecar, noZhSidecar,
 		filepath.Join(dir1, "ja.srt"), filepath.Join(dir1, "ja.vtt"), filepath.Join(dir2, "ja.srt"),
@@ -619,7 +937,7 @@ func TestCleanupLegacyJapaneseOutputsRemovesJapaneseTracksAndServesChineseOnly(t
 		}
 	}
 	rec1, err := store.Get(1)
-	if err != nil || rec1 == nil || rec1.HasJA || len(rec1.SidecarFiles) != 1 || rec1.SidecarFiles[0] != zhSidecar {
+	if err != nil || rec1 == nil || rec1.HasJA || len(rec1.SidecarFiles) != 2 || rec1.SidecarFiles[0] != assSidecar || rec1.SidecarFiles[1] != zhSidecar {
 		t.Fatalf("record 1 after cleanup = %+v, err=%v", rec1, err)
 	}
 	rec2, err := store.Get(2)

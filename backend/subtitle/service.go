@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -129,7 +130,16 @@ func (s *Service) emitUpdate(videoID int64) {
 }
 
 // Get returns one video's subtitle record, or (nil, nil) when none exists.
-func (s *Service) Get(videoID int64) (*Record, error) { return s.store.Get(videoID) }
+// HasASS is filled from disk so the UI can offer backfill for historical
+// Chinese-only records.
+func (s *Service) Get(videoID int64) (*Record, error) {
+	rec, err := s.store.Get(videoID)
+	if err != nil || rec == nil {
+		return rec, err
+	}
+	rec.HasASS = s.hasASSFile(videoID, rec)
+	return rec, nil
+}
 
 // Stats returns record counts grouped by status.
 func (s *Service) Stats() (map[string]int, error) { return s.store.CountByStatus() }
@@ -213,6 +223,7 @@ func (s *Service) CleanupLegacyJapaneseOutputs() {
 		dir := s.subtitleDir(rec.VideoID)
 		_ = os.Remove(filepath.Join(dir, "ja.srt"))
 		_ = os.Remove(filepath.Join(dir, "ja.vtt"))
+		_ = os.Remove(filepath.Join(dir, "ja.ass"))
 		kept := make([]string, 0, len(rec.SidecarFiles))
 		removed := false
 		for _, raw := range rec.SidecarFiles {
@@ -222,8 +233,10 @@ func (s *Service) CleanupLegacyJapaneseOutputs() {
 				continue
 			}
 			lower := strings.ToLower(path)
-			taggedJA := strings.HasSuffix(lower, ".ja.srt") || strings.HasSuffix(lower, ".ja.vtt")
-			untaggedJA := !rec.HasZh && strings.HasSuffix(lower, ".srt") &&
+			taggedJA := strings.HasSuffix(lower, ".ja.srt") || strings.HasSuffix(lower, ".ja.vtt") ||
+				strings.HasSuffix(lower, ".ja.ass")
+			untaggedJA := !rec.HasZh &&
+				(strings.HasSuffix(lower, ".srt") || strings.HasSuffix(lower, ".ass")) &&
 				!strings.HasSuffix(lower, ".zh.srt")
 			if taggedJA || untaggedJA {
 				if abs, err := filepath.Abs(path); err == nil {
@@ -257,6 +270,7 @@ func (s *Service) CleanupLegacyJapaneseOutputs() {
 		dir := filepath.Join(root, entry.Name())
 		_ = os.Remove(filepath.Join(dir, "ja.srt"))
 		_ = os.Remove(filepath.Join(dir, "ja.vtt"))
+		_ = os.Remove(filepath.Join(dir, "ja.ass"))
 	}
 }
 
@@ -278,10 +292,10 @@ func (s *Service) Availability() (map[int64]Languages, error) {
 	return s.store.ListLanguages()
 }
 
-// SRT returns the Simplified Chinese SRT body. The bytes always carry a UTF-8
-// BOM so Windows players and WebDAV clients decode CJK text correctly, including
-// older data-dir copies written before the BOM rule existed. Japanese subtitle
-// tracks are never emitted or served.
+// SRT returns the plain Simplified Chinese fallback SRT body. The bytes always
+// carry a UTF-8 BOM so Windows players and WebDAV clients decode CJK text
+// correctly, including older data-dir copies written before the BOM rule
+// existed. The styled bilingual track is served by ASS.
 func (s *Service) SRT(videoID int64, lang string) ([]byte, error) {
 	rec, err := s.store.Get(videoID)
 	if err != nil {
@@ -308,7 +322,7 @@ func (s *Service) SRT(videoID int64, lang string) ([]byte, error) {
 }
 
 // VTT returns the Simplified Chinese WebVTT body for LAN playback. lang may be
-// "zh" or ""; Japanese tracks are never emitted or served.
+// "zh" or "".
 func (s *Service) VTT(videoID int64, lang string) ([]byte, error) {
 	rec, err := s.store.Get(videoID)
 	if err != nil {
@@ -329,6 +343,306 @@ func (s *Service) VTT(videoID int64, lang string) ([]byte, error) {
 		return nil, err
 	}
 	return data, nil
+}
+
+// ASS returns the styled bilingual ASS body (Chinese primary line, smaller
+// Japanese secondary line). The UTF-8 BOM matches the SRT fallback so Windows
+// players decode CJK text correctly.
+func (s *Service) ASS(videoID int64) ([]byte, error) {
+	rec, err := s.store.Get(videoID)
+	if err != nil {
+		return nil, err
+	}
+	if rec == nil || !rec.HasZh {
+		return nil, os.ErrNotExist
+	}
+	path := filepath.Join(s.subtitleDir(videoID), "zh.ass")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.HasPrefix(data, []byte(utf8BOM)) {
+		data = append([]byte(utf8BOM), data...)
+	}
+	return data, nil
+}
+
+// HasASS reports whether a styled bilingual ASS file exists for the video.
+// Older records generated before ASS output keep HasZh=true but only have the
+// SRT fallback, so the WebDAV tree uses this to expose only files that exist.
+func (s *Service) HasASS(videoID int64) bool {
+	if s == nil || s.store == nil {
+		return false
+	}
+	rec, err := s.store.Get(videoID)
+	if err != nil || rec == nil {
+		return false
+	}
+	return s.hasASSFile(videoID, rec)
+}
+
+func (s *Service) hasASSFile(videoID int64, rec *Record) bool {
+	if rec == nil || !rec.HasZh {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(s.subtitleDir(videoID), "zh.ass"))
+	return err == nil && !info.IsDir() && info.Size() > 0
+}
+
+// PendingBackfillIDs lists historical records that have Chinese subtitles but
+// no styled bilingual ASS yet.
+func (s *Service) PendingBackfillIDs() []int64 {
+	if s == nil || s.store == nil {
+		return nil
+	}
+	recs, err := s.store.listRecords()
+	if err != nil {
+		s.log.Warn("list subtitle records for backfill failed", "err", err)
+		return nil
+	}
+	ids := make([]int64, 0)
+	for _, rec := range recs {
+		if s.hasASSFile(rec.VideoID, rec) {
+			continue
+		}
+		if rec.HasZh {
+			ids = append(ids, rec.VideoID)
+		}
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	return ids
+}
+
+// BackfillCheck reports whether the LLM needed for reverse translation is
+// configured and its subtitle-purpose switch is enabled.
+func (s *Service) BackfillCheck() error {
+	if s.chat == nil {
+		return errors.New("尚未配置 LLM，无法把中文字幕翻译成日文；请先到 设置 → LLM 配置")
+	}
+	if !chatAllowsSubtitlePolish(s.chat) {
+		return errors.New("LLM 的「字幕润色」用途未启用；请到 设置 → LLM 配置 → 用途 开启")
+	}
+	if !s.chat.Available() {
+		return errors.New("LLM 当前不可用，无法把中文字幕翻译成日文；请先到 设置 → LLM 配置")
+	}
+	return nil
+}
+
+// RunBackfillTask upgrades one historical Chinese-only subtitle into the
+// styled bilingual ASS + SRT pair by translating existing zh.srt back into
+// Japanese with the LLM. It never runs ASR and never clears the ASR cache, so
+// it is cheap for an existing library and safe to retry batch by batch.
+func (s *Service) RunBackfillTask(ctx context.Context, videoID int64, reporter Reporter) RunResult {
+	cfg := s.Config()
+	if s.videoSource == nil {
+		return failedResult("subtitle_config", "字幕服务未初始化", false)
+	}
+	rec, err := s.store.Get(videoID)
+	if err != nil {
+		return failedResult("subtitle_source", "无法读取字幕记录："+err.Error(), false)
+	}
+	if rec == nil || !rec.HasZh {
+		return failedResult("subtitle_source", "该影片还没有中文字幕，无法回填双语", false)
+	}
+	srtPath := filepath.Join(s.subtitleDir(videoID), "zh.srt")
+	data, err := os.ReadFile(srtPath)
+	if err != nil {
+		return failedResult("subtitle_source", "中文字幕文件不可用，无法回填双语", false)
+	}
+	lines := ParseSRT(data)
+	if len(lines) == 0 {
+		return failedResult("subtitle_empty", "中文字幕里没有可翻译的台词", false)
+	}
+	if problem := s.BackfillCheck(); problem != nil {
+		return failedResult("subtitle_config", problem.Error(), false)
+	}
+	src, srcErr := s.videoSource(videoID)
+	if srcErr != nil || src == nil {
+		if srcErr != nil {
+			s.log.Warn("read video source for subtitle backfill failed", "video", videoID, "err", srcErr)
+		}
+		src = &VideoSource{ID: videoID, FileName: filepath.Base(rec.ZhRelativePath)}
+	}
+
+	now := s.nowMs()
+	language := rec.Language
+	if strings.TrimSpace(language) == "" {
+		language = cfg.Language
+	}
+	if err := s.store.MarkRunning(videoID, language, rec.ASRModel, now); err != nil {
+		s.log.Warn("mark subtitle backfill running failed", "video", videoID, "err", err)
+	}
+	s.emitUpdate(videoID)
+
+	lastStore := time.Time{}
+	lastWrittenPct := -1.0
+	step := "回填日语"
+	report := func(done, total int, message string) {
+		pct := 0.0
+		if total > 0 && done > 0 {
+			pct = float64(done) / float64(total)
+		}
+		nowTime := time.Now()
+		if lastWrittenPct >= 0 && pct-lastWrittenPct < 0.01 && nowTime.Sub(lastStore) < 3*time.Second && pct < 1 {
+			return
+		}
+		lastStore = nowTime
+		lastWrittenPct = pct
+		if reporter != nil {
+			_ = reporter.Progress(done, total, "行", step, message, src.FileName)
+		}
+		_ = s.store.UpdateProgress(videoID, pct*0.95, step, message, s.nowMs())
+		s.emitUpdate(videoID)
+	}
+
+	llmDir := filepath.Join(s.subtitleDir(videoID), "llm")
+	_ = os.MkdirAll(llmDir, 0o755)
+	modelName := s.chat.Model()
+	hydrated := hydrateJapaneseFromTranslateCache(lines, llmDir)
+	system := backfillJapaneseSystemPrompt(src)
+	out := make([]Line, 0, len(lines))
+	totalBatches := (len(lines) + llmBatchSize - 1) / llmBatchSize
+	warnings := make([]string, 0)
+	batchFailures := 0
+	missingJa := 0
+	for b := 0; b < totalBatches; b++ {
+		if ctx.Err() != nil {
+			return RunResult{Outcome: OutcomeCancelled}
+		}
+		lo := b * llmBatchSize
+		hi := lo + llmBatchSize
+		if hi > len(lines) {
+			hi = len(lines)
+		}
+		batch := lines[lo:hi]
+		msg := fmt.Sprintf("第 %d/%d 批", b+1, totalBatches)
+		report(lo, len(lines), msg)
+		result := append([]Line(nil), batch...)
+		missingIdx := make([]int, 0, len(batch))
+		for i := range batch {
+			if strings.TrimSpace(batch[i].JA) == "" {
+				missingIdx = append(missingIdx, i)
+			}
+		}
+		if len(missingIdx) > 0 {
+			missingLines := make([]Line, len(missingIdx))
+			for i, idx := range missingIdx {
+				missingLines[i] = batch[idx]
+			}
+			user := backfillUserPrompt(missingLines)
+			cachePath := filepath.Join(llmDir, batchCacheKey("backfill-ja", b, modelName, system, user))
+			translated, cached := loadLLMBatchCache(cachePath, len(missingLines))
+			if !cached {
+				res, err := s.backfillBatch(ctx, src, missingLines)
+				if err != nil {
+					if ctx.Err() != nil {
+						return RunResult{Outcome: OutcomeCancelled}
+					}
+					batchFailures++
+					warnings = append(warnings, fmt.Sprintf("第 %d 批日文回填失败，保留中文字幕（%v）", b+1, err))
+					res = fallbackBackfillLines(missingLines)
+				} else if saveErr := saveLLMBatchCache(cachePath, res); saveErr != nil {
+					s.log.Warn("save subtitle llm cache failed", "video", videoID, "stage", "backfill-ja", "err", saveErr)
+				}
+				translated = res
+			}
+			for i, idx := range missingIdx {
+				result[idx].JA = translated[i].JA
+			}
+		}
+		for _, line := range result {
+			if strings.TrimSpace(line.JA) == "" {
+				missingJa++
+			}
+		}
+		out = append(out, result...)
+		report(hi, len(lines), msg)
+	}
+	if hydrated > 0 {
+		s.log.Info("subtitle backfill reused cached japanese", "video", videoID, "hydrated", hydrated)
+	}
+	if ctx.Err() != nil {
+		return RunResult{Outcome: OutcomeCancelled}
+	}
+
+	if missingJa > 0 {
+		warnings = append(warnings, fmt.Sprintf("%d 行缺少日文译文，仅显示中文字幕", missingJa))
+	}
+	// Sidecars are written only when the source video is currently mounted;
+	// otherwise the upgraded subtitles still live in the Muse data directory.
+	writeSrc := *src
+	if strings.TrimSpace(writeSrc.Path) == "" || writeSrc.Remote {
+		writeSrc.Path = ""
+	} else if info, statErr := os.Stat(writeSrc.Path); statErr != nil || info.IsDir() {
+		warnings = append(warnings, "影片文件当前不可用，双语字幕只保存在 Muse 数据目录")
+		writeSrc.Path = ""
+	}
+	sidecars, writeWarnings, err := s.writeOutputs(videoID, &writeSrc, out, true, cfg)
+	if writeSrc.Path == "" {
+		// Keep tracking any sidecars written by an earlier version so Delete
+		// can still remove them once the source disk is mounted again.
+		sidecars = append([]string(nil), rec.SidecarFiles...)
+	}
+	if err != nil {
+		finishErr := "写入字幕文件失败：" + err.Error()
+		_ = s.store.Finish(videoID, FinishResult{
+			Status: StatusFailed, HasZh: rec.HasZh, Error: finishErr, Message: finishErr,
+			DurationMs: rec.DurationMs, SegmentCount: rec.SegmentCount,
+			ZhRelativePath: rec.ZhRelativePath, SidecarFiles: rec.SidecarFiles,
+			SourceSize: rec.SourceSize, SourceMTime: rec.SourceMTime,
+			ASRModel: rec.ASRModel, ASRVersion: rec.ASRVersion,
+			LLM: rec.LLMModel, PromptVersion: rec.PromptVersion,
+		}, s.nowMs())
+		s.emitUpdate(videoID)
+		return failedResult("subtitle_io", finishErr, true)
+	}
+	warnings = append(warnings, writeWarnings...)
+
+	status := StatusReady
+	outcome := OutcomeSucceeded
+	if batchFailures > 0 || missingJa > 0 {
+		status = StatusPartial
+		outcome = OutcomePartial
+	}
+	message := fmt.Sprintf("已回填日文并生成中日双语字幕，共 %d 条", len(out))
+	if len(warnings) > 0 {
+		message += "；" + strings.Join(warnings, "；")
+	}
+	finish := FinishResult{
+		Status:         status,
+		HasZh:          true,
+		DurationMs:     rec.DurationMs,
+		SegmentCount:   len(out),
+		ZhRelativePath: RelativeDir + "/" + strconv.FormatInt(videoID, 10) + "/zh.srt",
+		SidecarFiles:   sidecars,
+		SourceSize:     rec.SourceSize,
+		SourceMTime:    rec.SourceMTime,
+		ASRModel:       rec.ASRModel,
+		ASRVersion:     rec.ASRVersion,
+		LLM:            modelName,
+		PromptVersion:  rec.PromptVersion,
+		Message:        message,
+	}
+	if finish.PromptVersion == "" {
+		finish.PromptVersion = PromptVersion
+	}
+	if status == StatusPartial {
+		finish.Error = strings.Join(warnings, "；")
+		if finish.Error == "" {
+			finish.Error = "部分日文回填未完成"
+		}
+	}
+	if err := s.store.Finish(videoID, finish, s.nowMs()); err != nil {
+		s.log.Warn("save subtitle backfill result failed", "video", videoID, "err", err)
+	}
+	s.emitUpdate(videoID)
+	s.log.Info("subtitle backfilled", "video", videoID, "lines", len(out), "status", status, "warnings", len(warnings))
+	return RunResult{Outcome: outcome, Message: message, Error: finish.Error, ErrorCode: func() string {
+		if status == StatusPartial {
+			return "subtitle_partial"
+		}
+		return ""
+	}()}
 }
 
 // RunResult helpers.
@@ -649,9 +963,9 @@ func (s *Service) RunTask(ctx context.Context, videoID int64, reporter Reporter)
 		status = StatusPartial
 		outcome = OutcomePartial
 	}
-	message := fmt.Sprintf("已生成简体中文字幕，共 %d 条", len(finalLines))
+	message := fmt.Sprintf("已生成中日双语字幕，共 %d 条", len(finalLines))
 	if !hasZh {
-		message = fmt.Sprintf("未生成简体中文字幕（共识别 %d 条日语台词）", len(finalLines))
+		message = fmt.Sprintf("未生成中文字幕（共识别 %d 条日语台词）", len(finalLines))
 	}
 	if len(warnings) > 0 {
 		message += "；" + strings.Join(warnings, "；")
@@ -980,13 +1294,19 @@ func (s *Service) writeOutputs(videoID int64, src *VideoSource, lines []Line, ha
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, nil, err
 	}
-	// Japanese ASR/polish text is only an intermediate for translation. Older
-	// versions wrote ja.srt/ja.vtt and a tagged <video>.ja.srt sidecar; remove
-	// them so players such as MPC-HC cannot pick Japanese over Chinese.
+	// Older versions wrote ja.srt/ja.vtt and a tagged <video>.ja.srt sidecar;
+	// remove them so players such as MPC-HC cannot pick a stale Japanese-only
+	// track over the new bilingual pair.
 	_ = os.Remove(filepath.Join(dir, "ja.srt"))
 	_ = os.Remove(filepath.Join(dir, "ja.vtt"))
+	_ = os.Remove(filepath.Join(dir, "ja.ass"))
 	zhSRT := ""
+	zhASS := ""
 	if hasZh {
+		zhASS = RenderASS(lines, cfg.Style)
+		if err := writeAtomic(filepath.Join(dir, "zh.ass"), []byte(zhASS)); err != nil {
+			return nil, nil, err
+		}
 		zhSRT = RenderSRT(lines, "zh")
 		if err := writeAtomic(filepath.Join(dir, "zh.srt"), []byte(zhSRT)); err != nil {
 			return nil, nil, err
@@ -995,6 +1315,7 @@ func (s *Service) writeOutputs(videoID int64, src *VideoSource, lines []Line, ha
 			return nil, nil, err
 		}
 	} else {
+		_ = os.Remove(filepath.Join(dir, "zh.ass"))
 		_ = os.Remove(filepath.Join(dir, "zh.srt"))
 		_ = os.Remove(filepath.Join(dir, "zh.vtt"))
 	}
@@ -1006,7 +1327,11 @@ func (s *Service) writeOutputs(videoID int64, src *VideoSource, lines []Line, ha
 		}
 		if cfg.WriteSidecar {
 			for _, target := range targets {
-				if err := writeAtomic(target.path, []byte(zhSRT)); err != nil {
+				content := zhSRT
+				if target.format == "ass" {
+					content = zhASS
+				}
+				if err := writeAtomic(target.path, []byte(content)); err != nil {
 					warnings = append(warnings, fmt.Sprintf("写入影片目录字幕 %s 失败（%v）", filepath.Base(target.path), err))
 					continue
 				}

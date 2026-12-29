@@ -15,6 +15,7 @@ const (
 	keySubtitleLanguage     = "subtitle_language"
 	keySubtitleTranslateZh  = "subtitle_translate_zh"
 	keySubtitleWriteSidecar = "subtitle_write_sidecar"
+	keySubtitleStyle        = "subtitle_style"
 	// keySubtitleLLMEnabled is the legacy subtitle LLM switch; new saves use
 	// the unified LLM purpose (llm_subtitle_polish) instead.
 	keySubtitleLLMEnabled     = "subtitle_llm_enabled"
@@ -54,6 +55,7 @@ func (s *Store) SubtitleConfig() (subtitle.Config, error) {
 		readString(keySubtitleDevice, &cfg.Device),
 		readString(keySubtitleComputeType, &cfg.ComputeType),
 		readString(keySubtitleLanguage, &cfg.Language),
+		readString(keySubtitleStyle, &cfg.Style),
 		readString(keySubtitleDownloadSource, &cfg.DownloadSource),
 		readBool(keySubtitleTranslateZh, &cfg.TranslateZh),
 		readBool(keySubtitleWriteSidecar, &cfg.WriteSidecar),
@@ -89,6 +91,9 @@ func (s *Store) SetSubtitleConfig(cfg subtitle.Config) error {
 		return err
 	}
 	if err := s.set(keySubtitleLanguage, normalized.Language); err != nil {
+		return err
+	}
+	if err := s.set(keySubtitleStyle, normalized.Style); err != nil {
 		return err
 	}
 	if err := s.set(keySubtitleDownloadSource, normalized.DownloadSource); err != nil {

@@ -14,6 +14,28 @@ import (
 	"muse-app/backend/platform"
 )
 
+// Subtitle style IDs for the styled ASS output. The values are persisted in
+// settings and mirrored by the style picker in 设置 → 字幕.
+const (
+	StyleClassic = "classic"
+	StylePlate   = "plate"
+	StyleWarm    = "warm"
+	StylePop     = "pop"
+	StyleSoft    = "soft"
+	// DefaultStyle is the selected 暖金典雅 look.
+	DefaultStyle = StyleWarm
+)
+
+// ValidStyle reports whether style is one of the embedded ASS variants.
+func ValidStyle(style string) bool {
+	switch strings.ToLower(strings.TrimSpace(style)) {
+	case StyleClassic, StylePlate, StyleWarm, StylePop, StyleSoft:
+		return true
+	default:
+		return false
+	}
+}
+
 // ValidDevice reports whether device is one of the accepted inference devices.
 func ValidDevice(device string) bool {
 	switch strings.ToLower(strings.TrimSpace(device)) {
@@ -58,6 +80,9 @@ func ValidateConfig(cfg Config) error {
 	}
 	if len(normalized.Language) > 16 {
 		return fmt.Errorf("识别语言无效")
+	}
+	if !ValidStyle(normalized.Style) {
+		return fmt.Errorf("不支持的字幕样式：%s", normalized.Style)
 	}
 	return nil
 }

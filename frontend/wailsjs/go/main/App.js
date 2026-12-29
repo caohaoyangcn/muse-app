@@ -38,6 +38,10 @@ export function ArchiveCloudConnection(arg1) {
   return window['go']['main']['App']['ArchiveCloudConnection'](arg1);
 }
 
+export function BackfillMissingSubtitles() {
+  return window['go']['main']['App']['BackfillMissingSubtitles']();
+}
+
 export function BrowseCloud(arg1, arg2) {
   return window['go']['main']['App']['BrowseCloud'](arg1, arg2);
 }
@@ -140,6 +144,10 @@ export function EnableCloudConnection(arg1) {
 
 export function EnqueueVideoSubtitle(arg1, arg2) {
   return window['go']['main']['App']['EnqueueVideoSubtitle'](arg1, arg2);
+}
+
+export function EnqueueVideoSubtitleBackfill(arg1) {
+  return window['go']['main']['App']['EnqueueVideoSubtitleBackfill'](arg1);
 }
 
 export function EnsureVideoPreview(arg1) {

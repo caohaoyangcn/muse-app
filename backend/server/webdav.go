@@ -23,12 +23,12 @@ import (
 
 // handleWebDAV serves a read-only, library-backed WebDAV view for native
 // players such as Infuse. The virtual tree mirrors each local favorite's
-// directory path, and next to every video it exposes the one subtitle Muse
-// generates: the untagged "<video>.srt" containing Simplified Chinese. Japanese
-// tracks are never exposed, so clients cannot auto-select Japanese over Chinese.
-// That is the same naming rule the sidecar writer uses, so Infuse discovers the
-// subtitle like a normal folder while the video bytes are still served directly
-// with HTTP Range support.
+// directory path, and next to every video it exposes Muse's subtitles: the
+// untagged "<video>.ass" with the styled Chinese + Japanese bilingual script
+// and the "<video>.srt" Simplified Chinese fallback. Japanese-only tracks are
+// never exposed. That is the same naming rule the sidecar writer uses, so
+// Infuse discovers the subtitles like normal files while video bytes are still
+// served directly with HTTP Range support.
 func (s *Server) handleWebDAV(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodOptions:
@@ -100,7 +100,11 @@ func (s *Server) handleWebDAVGet(w http.ResponseWriter, r *http.Request, fs *dav
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", "application/x-subrip; charset=utf-8")
+	contentType := "application/x-subrip; charset=utf-8"
+	if node.subFormat == "ass" {
+		contentType = "text/x-ssa; charset=utf-8"
+	}
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Content-Disposition", "inline")
@@ -130,7 +134,10 @@ type davNode struct {
 	video    *api.WebDAVEntry
 	// subLang is non-empty for the virtual sidecar subtitle files; the bytes
 	// come from the subtitle data dir, not necessarily from sidecars on disk.
+	// subFormat is "ass" for the styled bilingual script and "srt" for the
+	// Chinese fallback.
 	subLang   string
+	subFormat string
 	subBytes  []byte
 	subErr    error
 	subLoaded bool
@@ -179,17 +186,20 @@ func newDAVFS(lib *api.Library) (*davFS, error) {
 			ext = filepath.Ext(video.FileName)
 		}
 		base := strings.TrimSuffix(name, ext)
-		addSubtitle := func(subName, lang string) {
+		addSubtitle := func(subName, lang, format string) {
 			if subName == name {
 				return
 			}
 			if _, exists := dir.children[subName]; exists {
 				return
 			}
-			dir.children[subName] = &davNode{name: subName, video: &video, subLang: lang}
+			dir.children[subName] = &davNode{name: subName, video: &video, subLang: lang, subFormat: format}
 		}
 		if video.HasZh {
-			addSubtitle(base+".srt", "zh")
+			addSubtitle(base+".srt", "zh", "srt")
+		}
+		if video.HasAss {
+			addSubtitle(base+".ass", "zh", "ass")
 		}
 	}
 	return &davFS{lib: lib, root: root}, nil
@@ -276,7 +286,11 @@ func (fs *davFS) subtitleData(node *davNode) ([]byte, error) {
 		return node.subBytes, node.subErr
 	}
 	node.subLoaded = true
-	node.subBytes, node.subErr = fs.lib.SubtitleSRT(node.video.ID, node.subLang)
+	if node.subFormat == "ass" {
+		node.subBytes, node.subErr = fs.lib.SubtitleASS(node.video.ID)
+	} else {
+		node.subBytes, node.subErr = fs.lib.SubtitleSRT(node.video.ID, node.subLang)
+	}
 	return node.subBytes, node.subErr
 }
 
