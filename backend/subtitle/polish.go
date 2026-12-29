@@ -252,22 +252,65 @@ func applyPolishBatch(lines []Line, items []LLMItem) (out []Line, dropped int) {
 }
 
 // applyTranslateBatch merges one translation-only reply onto polished Japanese
-// lines. Translation never drops or reorders lines; a missing translation
-// leaves the polished Japanese in place and is counted as a warning.
+// lines. Translation never drops or reorders lines; a missing translation is
+// counted as a warning and falls back to the polished Japanese in ZH so the
+// rendered Chinese file never silently loses the cue.
 func applyTranslateBatch(lines []Line, items []LLMItem) (out []Line, missingZh int) {
 	out = make([]Line, 0, len(lines))
 	for i, line := range lines {
 		zh := cleanField(items[i].ZH)
 		if zh == "" {
 			missingZh++
+			zh = cleanField(line.JA)
 		}
 		out = append(out, Line{Start: line.Start, End: line.End, JA: line.JA, ZH: zh})
 	}
 	return out, missingZh
 }
 
-// chatBatch sends one stage request and retries once when the model replies
-// with an unparseable shape. The retry repeats the exact same stage prompt.
+// fallbackTranslatedLines keeps every polished line renderable when a whole
+// translation batch fails: ZH receives the polished Japanese so the cue is
+// still written instead of being skipped as empty.
+func fallbackTranslatedLines(lines []Line) []Line {
+	out := make([]Line, 0, len(lines))
+	for _, line := range lines {
+		zh := cleanField(line.ZH)
+		if zh == "" {
+			zh = cleanField(line.JA)
+		}
+		out = append(out, Line{Start: line.Start, End: line.End, JA: line.JA, ZH: zh})
+	}
+	return out
+}
+
+// batchParseError marks a reply that arrived but could not be parsed into the
+// required indexed array. Translation uses it to decide whether splitting the
+// batch into smaller requests is worthwhile; transport errors are not split.
+type batchParseError struct{ err error }
+
+func (e *batchParseError) Error() string { return e.err.Error() }
+func (e *batchParseError) Unwrap() error { return e.err }
+
+const llmBatchAttempts = 3
+
+func waitRetry(ctx context.Context, delay time.Duration) error {
+	if delay <= 0 {
+		return ctx.Err()
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+// chatBatch sends one stage request and retries transient transport failures
+// and unparseable replies up to llmBatchAttempts times. Parse retries repeat
+// the stage prompt with a short correction note so the model keeps line
+// alignment.
 func (s *Service) chatBatch(ctx context.Context, system, user string, n int) ([]LLMItem, error) {
 	opts := llm.ChatOptions{
 		MaxTokens:       max(4096, n*120),
@@ -275,23 +318,32 @@ func (s *Service) chatBatch(ctx context.Context, system, user string, n int) ([]
 		Timeout:         DefaultBatchTimeout,
 		ReasoningEffort: "none",
 	}
-	raw, err := s.chat.Chat(ctx, system, user, opts)
-	if err != nil {
-		return nil, err
-	}
-	items, err := parseLLMBatch(raw, n)
-	if err != nil {
-		retryUser := user + "\n\n注意：上一次输出无法解析（" + err.Error() + "）。请只输出与输入行数完全相同的 JSON 数组，不要输出其它文字。"
-		raw, retryErr := s.chat.Chat(ctx, system, retryUser, opts)
-		if retryErr != nil {
-			return nil, retryErr
+	var lastErr error
+	parseHint := ""
+	for attempt := 0; attempt < llmBatchAttempts; attempt++ {
+		if attempt > 0 {
+			if err := waitRetry(ctx, s.llmRetryDelay*time.Duration(attempt)); err != nil {
+				return nil, err
+			}
 		}
-		items, err = parseLLMBatch(raw, n)
+		prompt := user
+		if parseHint != "" {
+			prompt = user + "\n\n注意：上一次输出无法解析（" + parseHint + "）。请只输出与输入行数完全相同的 JSON 数组，不要输出其它文字。"
+		}
+		raw, err := s.chat.Chat(ctx, system, prompt, opts)
 		if err != nil {
-			return nil, err
+			lastErr = err
+			parseHint = ""
+			continue
 		}
+		items, err := parseLLMBatch(raw, n)
+		if err == nil {
+			return items, nil
+		}
+		lastErr = &batchParseError{err: err}
+		parseHint = err.Error()
 	}
-	return items, nil
+	return nil, lastErr
 }
 
 // polishBatch runs stage 1: Japanese proofreading and non-speech removal.
@@ -312,11 +364,54 @@ func (s *Service) polishBatch(ctx context.Context, src *VideoSource, lines []Lin
 	return out, warning, nil
 }
 
+// minLLMSplitBatch stops recursive splitting once a batch is small enough that
+// a malformed reply is no longer plausibly caused by output length, and
+// maxLLMSplitDepth bounds worst-case request amplification on refusals.
+const (
+	minLLMSplitBatch = 4
+	maxLLMSplitDepth = 2
+)
+
 // translateBatch runs stage 2: Simplified Chinese translation of polished lines.
+// When a full batch returns malformed JSON after chatBatch retries, it splits
+// the batch in half and retries the halves so one bad response does not cost
+// the whole batch its translation.
 func (s *Service) translateBatch(ctx context.Context, src *VideoSource, lines []Line) ([]Line, string, error) {
 	if s.chat == nil || !s.chat.Available() {
 		return lines, "", errors.New("LLM 未配置")
 	}
+	return s.translateBatchDepth(ctx, src, lines, 0)
+}
+
+func (s *Service) translateBatchDepth(ctx context.Context, src *VideoSource, lines []Line, depth int) ([]Line, string, error) {
+	out, warning, err := s.translateBatchOnce(ctx, src, lines)
+	if err == nil || depth >= maxLLMSplitDepth || len(lines) < 2*minLLMSplitBatch {
+		return out, warning, err
+	}
+	var parseErr *batchParseError
+	if !errors.As(err, &parseErr) {
+		return nil, "", err
+	}
+	mid := len(lines) / 2
+	left, leftWarn, leftErr := s.translateBatchDepth(ctx, src, lines[:mid], depth+1)
+	if leftErr != nil {
+		return nil, "", leftErr
+	}
+	right, rightWarn, rightErr := s.translateBatchDepth(ctx, src, lines[mid:], depth+1)
+	if rightErr != nil {
+		return nil, "", rightErr
+	}
+	combined := leftWarn
+	if rightWarn != "" {
+		if combined != "" {
+			combined += "；"
+		}
+		combined += rightWarn
+	}
+	return append(left, right...), combined, nil
+}
+
+func (s *Service) translateBatchOnce(ctx context.Context, src *VideoSource, lines []Line) ([]Line, string, error) {
 	system := translateSystemPrompt(src)
 	items, err := s.chatBatch(ctx, system, llmUserPrompt(lines), len(lines))
 	if err != nil {
@@ -325,7 +420,7 @@ func (s *Service) translateBatch(ctx context.Context, src *VideoSource, lines []
 	out, missingZh := applyTranslateBatch(lines, items)
 	warning := ""
 	if missingZh > 0 {
-		warning = fmt.Sprintf("%d 行缺少中文译文", missingZh)
+		warning = fmt.Sprintf("%d 行缺少中文译文，已保留日语原文", missingZh)
 	}
 	return out, warning, nil
 }

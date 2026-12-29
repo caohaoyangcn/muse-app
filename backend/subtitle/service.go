@@ -45,10 +45,11 @@ type Service struct {
 	emit      func(string, ...any)
 	log       *slog.Logger
 
-	loadConfig  func() (Config, error)
-	chat        ChatClient
-	videoSource func(videoID int64) (*VideoSource, error)
-	now         func() time.Time
+	loadConfig    func() (Config, error)
+	chat          ChatClient
+	videoSource   func(videoID int64) (*VideoSource, error)
+	now           func() time.Time
+	llmRetryDelay time.Duration
 
 	models *ModelManager
 
@@ -62,12 +63,13 @@ func NewService(store *Store, dataDir, ffmpegBin string, emit func(string, ...an
 		log = slog.Default()
 	}
 	return &Service{
-		store:     store,
-		dataDir:   dataDir,
-		ffmpegBin: ffmpegBin,
-		emit:      emit,
-		log:       log,
-		now:       time.Now,
+		store:         store,
+		dataDir:       dataDir,
+		ffmpegBin:     ffmpegBin,
+		emit:          emit,
+		log:           log,
+		now:           time.Now,
+		llmRetryDelay: time.Second,
 		loadConfig: func() (Config, error) {
 			return DefaultConfig(), nil
 		},
@@ -565,12 +567,12 @@ func (s *Service) RunTask(ctx context.Context, videoID int64, reporter Reporter)
 						}
 						batchFailures++
 						warnings = append(warnings, fmt.Sprintf("第 %d 批中文翻译失败，保留已润色日语（%v）", b+1, err))
-						res = polished
+						res = fallbackTranslatedLines(polished)
 					} else {
 						if warn != "" {
+							batchFailures++
 							warnings = append(warnings, fmt.Sprintf("第 %d 批：%s", b+1, warn))
-						}
-						if saveErr := saveLLMBatchCache(translateCache, res); saveErr != nil {
+						} else if saveErr := saveLLMBatchCache(translateCache, res); saveErr != nil {
 							s.log.Warn("save subtitle llm cache failed", "video", videoID, "stage", "translate", "err", saveErr)
 						}
 					}
@@ -588,6 +590,25 @@ func (s *Service) RunTask(ctx context.Context, videoID int64, reporter Reporter)
 			report(hi, len(lines), "行", "AI 校对与翻译", fmt.Sprintf("第 %d/%d 批", b+1, totalBatches))
 		}
 		finalLines = out
+	}
+
+	// Never emit a Chinese subtitle whose cue count silently fell behind the
+	// polished lines: a missing translation must keep the Japanese fallback
+	// visible, and any remaining mismatch is reported as partial.
+	if hasZh {
+		rendered := 0
+		for i := range finalLines {
+			if cueText(finalLines[i], "zh") == "" {
+				finalLines[i].ZH = finalLines[i].JA
+			}
+			if cueText(finalLines[i], "zh") != "" {
+				rendered++
+			}
+		}
+		if rendered != len(finalLines) {
+			batchFailures++
+			warnings = append(warnings, fmt.Sprintf("字幕条目不完整：应有 %d 条，实际 %d 条", len(finalLines), rendered))
+		}
 	}
 
 	// 5. Render and write outputs: canonical copy in the data dir, optional

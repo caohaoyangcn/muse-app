@@ -1,6 +1,7 @@
 package subtitle
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"muse-app/backend/database"
+	"muse-app/backend/llm"
 )
 
 func TestCleanSegmentsDropsHallucinationsAndLowConfidence(t *testing.T) {
@@ -273,8 +275,102 @@ func TestTranslateStageKeepsAlignmentAndReportsMissingZh(t *testing.T) {
 	if out[0].Start != 2 || out[0].JA != "今日は" || out[0].ZH != "今天" {
 		t.Fatalf("unexpected first translated line: %+v", out[0])
 	}
-	if out[1].JA != "いい" || out[1].ZH != "" {
-		t.Fatalf("missing translation must keep polished Japanese: %+v", out[1])
+	if out[1].JA != "いい" || out[1].ZH != "いい" {
+		t.Fatalf("missing translation must fall back to polished Japanese in ZH: %+v", out[1])
+	}
+}
+
+type fakeChat struct {
+	calls int
+	fn    func(prompt string) (string, error)
+}
+
+func (f *fakeChat) Chat(_ context.Context, _ string, user string, _ llm.ChatOptions) (string, error) {
+	f.calls++
+	return f.fn(user)
+}
+
+func (f *fakeChat) Available() bool { return true }
+func (f *fakeChat) Model() string   { return "test-model" }
+
+func TestChatBatchRetriesTransientFailure(t *testing.T) {
+	svc := NewService(nil, t.TempDir(), "", nil, nil)
+	svc.llmRetryDelay = 0
+	fake := &fakeChat{}
+	fake.fn = func(prompt string) (string, error) {
+		if fake.calls == 1 {
+			return "", fmt.Errorf("LLM 服务暂时不可用（502）")
+		}
+		return `[{"i":1,"zh":"今天"}]`, nil
+	}
+	svc.chat = fake
+	out, warn, err := svc.translateBatch(context.Background(), nil, []Line{{Start: 0, End: 1, JA: "今日は"}})
+	if err != nil || warn != "" {
+		t.Fatalf("translateBatch: out=%+v warn=%q err=%v", out, warn, err)
+	}
+	if fake.calls != 2 || len(out) != 1 || out[0].ZH != "今天" {
+		t.Fatalf("calls=%d out=%+v, want retry then translated line", fake.calls, out)
+	}
+}
+
+func TestTranslateBatchSplitsMalformedBatch(t *testing.T) {
+	svc := NewService(nil, t.TempDir(), "", nil, nil)
+	svc.llmRetryDelay = 0
+	fake := &fakeChat{}
+	fake.fn = func(prompt string) (string, error) {
+		switch {
+		case strings.HasPrefix(prompt, "请处理以下 8 行"):
+			return `[{"i":1,"zh":"{bad"`, nil
+		case strings.HasPrefix(prompt, "请处理以下 4 行"):
+			return `[{"i":1,"zh":"译文一"},{"i":2,"zh":"译文二"},{"i":3,"zh":"译文三"},{"i":4,"zh":"译文四"}]`, nil
+		default:
+			return `[]`, nil
+		}
+	}
+	svc.chat = fake
+	lines := []Line{
+		{Start: 0, End: 1, JA: "一"},
+		{Start: 1, End: 2, JA: "二"},
+		{Start: 2, End: 3, JA: "三"},
+		{Start: 3, End: 4, JA: "四"},
+		{Start: 4, End: 5, JA: "五"},
+		{Start: 5, End: 6, JA: "六"},
+		{Start: 6, End: 7, JA: "七"},
+		{Start: 7, End: 8, JA: "八"},
+	}
+	out, warn, err := svc.translateBatch(context.Background(), nil, lines)
+	if err != nil || warn != "" {
+		t.Fatalf("translateBatch: out=%+v warn=%q err=%v", out, warn, err)
+	}
+	if len(out) != 8 {
+		t.Fatalf("len(out)=%d, want 8", len(out))
+	}
+	for i, line := range out {
+		if line.ZH == "" {
+			t.Fatalf("line %d lost translation: %+v", i, line)
+		}
+	}
+	if fake.calls != llmBatchAttempts+2 {
+		t.Fatalf("calls=%d, want full-batch retries plus two half batches", fake.calls)
+	}
+}
+
+func TestTranslateFailureFallbackKeepsEveryCue(t *testing.T) {
+	polished := []Line{
+		{Start: 0, End: 1, JA: "今日は"},
+		{Start: 1, End: 2, JA: "いい"},
+	}
+	out := fallbackTranslatedLines(polished)
+	if len(out) != 2 {
+		t.Fatalf("len(out)=%d, want 2", len(out))
+	}
+	for i, line := range out {
+		if line.ZH != polished[i].JA {
+			t.Fatalf("fallback line %d ZH=%q, want polished Japanese %q", i, line.ZH, polished[i].JA)
+		}
+	}
+	if got := strings.Count(RenderSRT(out, "zh"), "-->"); got != 2 {
+		t.Fatalf("rendered cues=%d, want 2 (fallback must not drop lines)", got)
 	}
 }
 
