@@ -60,7 +60,7 @@ func cueTranslationIssue(ja, zh string, missing bool) string {
 // replace: an untranslated echo is never accepted, and a clean line is never
 // overwritten with one that reintroduces kana.
 func acceptRepair(ja, prev, cand string) bool {
-	cand = cleanField(cand)
+	cand = cleanSubtitleField(cand)
 	if cand == "" {
 		return false
 	}

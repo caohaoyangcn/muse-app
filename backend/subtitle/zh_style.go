@@ -37,7 +37,7 @@ var (
 // punctuation plus at most two balanced lines. Dual-speaker dialogue lines
 // (starting with an em dash) are kept as two intact lines.
 func formatChineseCue(text string) string {
-	raw := strings.TrimSpace(strings.ReplaceAll(text, `\n`, "\n"))
+	raw := strings.TrimSpace(strings.ReplaceAll(stripContinuationMarkers(text), `\n`, "\n"))
 	if raw == "" {
 		return ""
 	}

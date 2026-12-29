@@ -119,10 +119,7 @@ func cueText(line Line, lang string) string {
 	if lang == "zh" {
 		return formatChineseCue(strings.TrimSpace(line.ZH))
 	}
-	text := strings.TrimSpace(line.JA)
-	if lang != "ja" {
-		text = strings.TrimSpace(line.JA)
-	}
+	text := strings.TrimSpace(stripContinuationMarkers(line.JA))
 	// Japanese/internal cues stay a single line: collapse any stray newlines.
 	text = strings.Join(strings.Fields(text), " ")
 	return text
@@ -280,7 +277,7 @@ func assCueText(line Line, variant assVariant) string {
 	if zh == "" {
 		return ""
 	}
-	ja := collapseCueText(line.JA)
+	ja := collapseCueText(stripContinuationMarkers(line.JA))
 	var b strings.Builder
 	b.WriteString(assStyleTag("ZH", variant.zh))
 	b.WriteString(zh)

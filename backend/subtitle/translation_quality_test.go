@@ -2,6 +2,8 @@ package subtitle
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -269,5 +271,37 @@ func TestCachedReplyKeepsCurrentCueTiming(t *testing.T) {
 	got = retimeCachedLines(cached[:1], requested)
 	if len(got) != 1 || got[0].End != 94.30 {
 		t.Fatalf("a shorter cached reply must keep its length and take the timing: %+v", got)
+	}
+}
+
+func TestContinuationMarkersAreStrippedFromLLMOutputsAndRenders(t *testing.T) {
+	polished, dropped := applyPolishBatch(
+		[]Line{{Start: 0, End: 2, JA: "マジで", ContinuesIntoNext: true}},
+		[]LLMItem{{I: 1, JA: "[下句继续] マジで"}},
+	)
+	if dropped != 0 || len(polished) != 1 || polished[0].JA != "マジで" {
+		t.Fatalf("polish output kept a continuation marker: %+v", polished)
+	}
+	translated, missing := applyTranslateBatch(
+		[]Line{{Start: 0, End: 2, JA: "[下句继续] マジで", ContinuesIntoNext: true}},
+		[]LLMItem{{I: 1, ZH: "[接上句] 真的"}},
+	)
+	if missing != 0 || len(translated) != 1 || translated[0].ZH != "真的" || strings.Contains(translated[0].JA, "下句继续") {
+		t.Fatalf("translation output kept a continuation marker: %+v", translated)
+	}
+
+	ass := RenderASS([]Line{{Start: 0, End: 2, JA: "[接上句] 首", ZH: "头"}}, DefaultStyle)
+	srt := RenderSRT([]Line{{Start: 0, End: 2, JA: "[接上句] 首", ZH: "[下句继续] 头"}}, "zh")
+	if strings.Contains(ass, "接上句") || strings.Contains(srt, "下句继续") {
+		t.Fatalf("continuation marker leaked into rendered subtitles: ass=%q srt=%q", ass, srt)
+	}
+
+	cache := filepath.Join(t.TempDir(), "translate-000.json")
+	if err := os.WriteFile(cache, []byte(`[{"start":0,"end":2,"ja":"[下句继续] マジで","zh":"[接上句] 真的"}]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cached, ok := loadLLMBatchCache(cache, 1)
+	if !ok || len(cached) != 1 || cached[0].JA != "マジで" || cached[0].ZH != "真的" {
+		t.Fatalf("cached reply kept continuation markers: %+v ok=%v", cached, ok)
 	}
 }

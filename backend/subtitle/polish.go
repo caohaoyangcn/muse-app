@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -278,6 +279,22 @@ func cleanField(text string) string {
 	return strings.TrimSpace(text)
 }
 
+// continuationMarkerRe matches the bracketed fragment hints sent to the LLM.
+// Models occasionally echo them back inside ja/zh despite the prompt asking
+// them not to; they must never reach a subtitle file.
+var continuationMarkerRe = regexp.MustCompile(`\s*(?:\[\s*(?:接上句|下句继续)\s*\]|［\s*(?:接上句|下句继续)\s*］|【\s*(?:接上句|下句继续)\s*】)\s*`)
+
+func stripContinuationMarkers(text string) string {
+	if !strings.Contains(text, "接上句") && !strings.Contains(text, "下句继续") {
+		return text
+	}
+	return strings.TrimSpace(continuationMarkerRe.ReplaceAllString(text, " "))
+}
+
+func cleanSubtitleField(text string) string {
+	return cleanField(stripContinuationMarkers(text))
+}
+
 // applyPolishBatch merges one Japanese-only reply back onto the timed lines.
 // Dropped lines are removed from the output; translation happens later. When
 // a dropped line breaks a continuation pair, the surviving neighbour loses its
@@ -287,7 +304,7 @@ func applyPolishBatch(lines []Line, items []LLMItem) (out []Line, dropped int) {
 	out = make([]Line, 0, len(lines))
 	origIndex := make([]int, 0, len(lines))
 	for i, line := range lines {
-		ja := cleanField(items[i].JA)
+		ja := cleanSubtitleField(items[i].JA)
 		if ja == "" {
 			dropped++
 			continue
@@ -325,15 +342,15 @@ func applyPolishBatch(lines []Line, items []LLMItem) (out []Line, dropped int) {
 func applyTranslateBatch(lines []Line, items []LLMItem) (out []Line, missingZh int) {
 	out = make([]Line, 0, len(lines))
 	for i, line := range lines {
-		zh := cleanField(items[i].ZH)
+		zh := cleanSubtitleField(items[i].ZH)
 		if zh == "" {
 			missingZh++
-			zh = cleanField(line.JA)
+			zh = cleanSubtitleField(line.JA)
 		}
 		out = append(out, Line{
 			Start:             line.Start,
 			End:               line.End,
-			JA:                line.JA,
+			JA:                stripContinuationMarkers(line.JA),
 			ZH:                zh,
 			ContinuesFromPrev: line.ContinuesFromPrev,
 			ContinuesIntoNext: line.ContinuesIntoNext,
@@ -348,14 +365,14 @@ func applyTranslateBatch(lines []Line, items []LLMItem) (out []Line, missingZh i
 func fallbackTranslatedLines(lines []Line) []Line {
 	out := make([]Line, 0, len(lines))
 	for _, line := range lines {
-		zh := cleanField(line.ZH)
+		zh := cleanSubtitleField(line.ZH)
 		if zh == "" {
-			zh = cleanField(line.JA)
+			zh = cleanSubtitleField(line.JA)
 		}
 		out = append(out, Line{
 			Start:             line.Start,
 			End:               line.End,
-			JA:                line.JA,
+			JA:                stripContinuationMarkers(line.JA),
 			ZH:                zh,
 			ContinuesFromPrev: line.ContinuesFromPrev,
 			ContinuesIntoNext: line.ContinuesIntoNext,
@@ -648,7 +665,7 @@ func (s *Service) translateBatchOnce(ctx context.Context, src *VideoSource, line
 	out, _ := applyTranslateBatch(lines, items)
 	missing := make([]bool, len(lines))
 	for i := range lines {
-		if cleanField(items[i].ZH) == "" {
+		if cleanSubtitleField(items[i].ZH) == "" {
 			missing[i] = true
 		}
 	}
@@ -721,7 +738,7 @@ func (s *Service) repairChunk(ctx context.Context, src *VideoSource, out []Line,
 	for k, idx := range indices {
 		cand := items[k].ZH
 		if acceptRepair(out[idx].JA, out[idx].ZH, cand) {
-			out[idx].ZH = cleanField(cand)
+			out[idx].ZH = cleanSubtitleField(cand)
 			missing[idx] = false
 		}
 	}
@@ -757,7 +774,7 @@ func translationQualityWarning(out []Line, missing []bool) string {
 func applyBackfillBatch(lines []Line, items []LLMItem) (out []Line, missingJa int) {
 	out = make([]Line, 0, len(lines))
 	for i, line := range lines {
-		ja := cleanField(items[i].JA)
+		ja := cleanSubtitleField(items[i].JA)
 		if ja == "" {
 			missingJa++
 		}

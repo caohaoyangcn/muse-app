@@ -1172,6 +1172,10 @@ func loadLLMBatchCache(path string, expected int) ([]Line, bool) {
 	if len(lines) > expected || (expected > 0 && len(lines) == 0) {
 		return nil, false
 	}
+	for i := range lines {
+		lines[i].JA = stripContinuationMarkers(lines[i].JA)
+		lines[i].ZH = stripContinuationMarkers(lines[i].ZH)
+	}
 	return lines, true
 }
 
