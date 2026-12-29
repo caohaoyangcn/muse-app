@@ -490,7 +490,14 @@ func (s *Service) RunTask(ctx context.Context, videoID int64, reporter Reporter)
 	}
 
 	// 3. Deterministic cleaning and cue building before any LLM sees the text.
+	// Moan/backchannel spam is dropped here so the LLM never sees (and the
+	// viewer never reads) cue after cue of "あー…はぁ…".
 	lines := BuildLines(CleanSegments(segments), MaxLineRunes)
+	lines, vocalisations := FilterVocalisations(lines)
+	if vocalisations > 0 {
+		s.log.Info("filtered vocalisation cues", "video", videoID,
+			"dropped", vocalisations, "kept", len(lines))
+	}
 	if len(lines) == 0 {
 		return fail("subtitle_empty", "未识别到可用的日语语音（可能整段为音乐或非对白）", false)
 	}
