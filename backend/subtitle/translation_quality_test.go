@@ -210,3 +210,29 @@ func TestBuildLinesHoldsShortCuesLongEnoughToRead(t *testing.T) {
 		t.Fatalf("long cues must keep their timing: %+v", lines)
 	}
 }
+
+func TestCachedReplyKeepsCurrentCueTiming(t *testing.T) {
+	// A reply cached by an earlier run carries that run's timings, here an
+	// end time that runs into the next cue. Only its text may be reused.
+	requested := []Line{
+		{Start: 93.74, End: 94.30, JA: "それに"},
+		{Start: 94.32, End: 97.35, JA: "プライベートの話にまで踏み込みすぎです"},
+	}
+	cached := []Line{
+		{Start: 93.74, End: 94.74, JA: "それに、", ZH: "而且"},
+		{Start: 94.32, End: 97.35, JA: "プライベートの話にまで踏み込みすぎです", ZH: "连私人话题都介入得太多了"},
+	}
+	got := retimeCachedLines(cached, requested)
+	if got[0].Start != 93.74 || got[0].End != 94.30 || got[0].ZH != "而且" || got[0].JA != "それに、" {
+		t.Fatalf("cached text must survive with the current timing: %+v", got[0])
+	}
+	if got[1].End > got[1].Start+maxCueSeconds || got[1].Start != 94.32 || got[1].ZH != cached[1].ZH {
+		t.Fatalf("unchanged cues must be left alone: %+v", got[1])
+	}
+
+	// A reply that legitimately dropped trailing lines still maps the ones it kept.
+	got = retimeCachedLines(cached[:1], requested)
+	if len(got) != 1 || got[0].End != 94.30 {
+		t.Fatalf("a shorter cached reply must keep its length and take the timing: %+v", got)
+	}
+}

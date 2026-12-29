@@ -550,6 +550,9 @@ func (s *Service) RunTask(ctx context.Context, videoID int64, reporter Reporter)
 			polishUser := llmUserPrompt(batch)
 			polishCache := filepath.Join(llmDir, batchCacheKey("polish", b, modelName, polishSystem, polishUser))
 			polished, ok := loadLLMBatchCache(polishCache, len(batch))
+			if ok {
+				polished = retimeCachedLines(polished, batch)
+			}
 			if !ok {
 				res, warn, err := s.polishBatch(ctx, src, batch)
 				if err != nil {
@@ -577,6 +580,9 @@ func (s *Service) RunTask(ctx context.Context, videoID int64, reporter Reporter)
 				translateUser := llmUserPrompt(polished)
 				translateCache := filepath.Join(llmDir, batchCacheKey("translate", b, modelName, translateSystem, translateUser))
 				translated, cached := loadLLMBatchCache(translateCache, len(polished))
+				if cached {
+					translated = retimeCachedLines(translated, polished)
+				}
 				if !cached {
 					res, warn, err := s.translateBatch(ctx, src, polished)
 					if err != nil {
@@ -930,6 +936,19 @@ func lastLines(text string, n int) string {
 }
 
 // ---- LLM batch cache ----
+
+// retimeCachedLines keeps the text of a cached reply but takes the cue timings
+// from the lines the reply was requested for. The cache stores whole cues, so
+// without this a later change to cue timing would be undone by an old reply.
+func retimeCachedLines(cached, requested []Line) []Line {
+	for i := range cached {
+		if i < len(requested) {
+			cached[i].Start = requested[i].Start
+			cached[i].End = requested[i].End
+		}
+	}
+	return cached
+}
 
 func loadLLMBatchCache(path string, expected int) ([]Line, bool) {
 	data, err := os.ReadFile(path)
