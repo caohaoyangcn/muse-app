@@ -55,6 +55,10 @@ type Service struct {
 	// every running subtitle task.
 	workers *asrPool
 
+	// disks serializes audio extraction per source volume so two tasks never
+	// split one drive's read bandwidth between them.
+	disks *diskGates
+
 	probeMu    sync.Mutex
 	probeCache *probeCacheEntry
 }
@@ -78,6 +82,7 @@ func NewService(store *Store, dataDir, ffmpegBin string, emit func(string, ...an
 		models: NewModelManager(dataDir, emit, log),
 	}
 	svc.workers = newASRPool(svc.ensureWorkerScript, log, asrWorkerIdleTimeout, asrPoolMaxWorkers)
+	svc.disks = newDiskGates()
 	return svc
 }
 
@@ -716,6 +721,7 @@ func (s *Service) RunTask(ctx context.Context, videoID int64, reporter Reporter)
 	lastStore := time.Time{}
 	lastWrittenPct := -1.0
 	lastStepName := ""
+	lastMessage := ""
 	report := func(done, total int, unit, step, message string) {
 		pct := 0.0
 		if total > 0 && done > 0 {
@@ -729,10 +735,11 @@ func (s *Service) RunTask(ctx context.Context, videoID int64, reporter Reporter)
 			pct-lastWrittenPct < 0.01 && nowTime.Sub(lastStore) < 3*time.Second && pct < 1 {
 			return
 		}
-		if step != lastStepName || nowTime.Sub(lastStore) >= 3*time.Second || pct >= 1 {
+		if step != lastStepName || message != lastMessage || nowTime.Sub(lastStore) >= 3*time.Second || pct >= 1 {
 			lastStore = nowTime
 			lastWrittenPct = pct
 			lastStepName = step
+			lastMessage = message
 			if reporter != nil {
 				_ = reporter.Progress(done, total, unit, step, message, src.FileName)
 			}
@@ -752,10 +759,25 @@ func (s *Service) RunTask(ctx context.Context, videoID int64, reporter Reporter)
 	}
 
 	// 1. Extract the audio track once and reuse it across chunk worker runs.
+	// Only one extraction runs per source volume at a time: a slow drive split
+	// between two ffmpeg processes finishes neither sooner, and the waiting
+	// task can still extract as soon as the first one moves on to ASR.
 	wavPath := filepath.Join(workDir, "audio.wav")
 	if !wavUsable(wavPath) {
+		diskKey := sourceDiskKey(src.Path)
 		report(0, 0, "", "抽取音频", "正在从影片提取音轨")
-		if err := s.extractAudio(ctx, src.Path, wavPath); err != nil {
+		release, ok := s.disks.acquire(ctx, diskKey, func() {
+			report(0, 0, "", "抽取音频", fmt.Sprintf("等待 %s 盘上的音轨提取完成", diskKey))
+		})
+		if !ok {
+			return RunResult{Outcome: OutcomeCancelled}
+		}
+		err := func() error {
+			defer release()
+			report(0, 0, "", "抽取音频", "正在从影片提取音轨")
+			return s.extractAudio(ctx, src.Path, wavPath)
+		}()
+		if err != nil {
 			if ctx.Err() != nil {
 				return RunResult{Outcome: OutcomeCancelled}
 			}

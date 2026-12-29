@@ -120,8 +120,10 @@ func RegisterSubtitle(manager *tasks.Manager, svc SubtitleService) error {
 
 // subtitleSourceDrive is the scheduler resource key for subtitle tasks: two
 // concurrent tasks should read different source disks whenever the queue allows
-// it. Older tasks without the hint return an empty key and keep plain FIFO
-// ordering.
+// it. When every claimable task shares a busy disk the scheduler still runs
+// them, and the subtitle service serializes their audio extraction per volume
+// so one drive is never split between two ffmpeg processes. Older tasks
+// without the hint return an empty key and keep plain FIFO ordering.
 func subtitleSourceDrive(task tasks.Task) string {
 	var payload struct {
 		SourceDrive string `json:"sourceDrive"`
