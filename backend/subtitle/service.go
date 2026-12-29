@@ -1,7 +1,6 @@
 package subtitle
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha1"
@@ -52,6 +51,10 @@ type Service struct {
 
 	models *ModelManager
 
+	// workers holds the resident speech-recognition processes shared by
+	// every running subtitle task.
+	workers *asrPool
+
 	probeMu    sync.Mutex
 	probeCache *probeCacheEntry
 }
@@ -61,7 +64,7 @@ func NewService(store *Store, dataDir, ffmpegBin string, emit func(string, ...an
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{
+	svc := &Service{
 		store:         store,
 		dataDir:       dataDir,
 		ffmpegBin:     ffmpegBin,
@@ -74,7 +77,14 @@ func NewService(store *Store, dataDir, ffmpegBin string, emit func(string, ...an
 		},
 		models: NewModelManager(dataDir, emit, log),
 	}
+	svc.workers = newASRPool(svc.ensureWorkerScript, log, asrWorkerIdleTimeout)
+	return svc
 }
+
+// RetireIdleWorkers stops the resident speech-recognition processes that are
+// not transcribing, releasing the GPU memory they hold. A running job keeps
+// its process until the job ends.
+func (s *Service) RetireIdleWorkers() { s.workers.retireIdle() }
 
 // Models returns the on-demand model catalog/download manager.
 func (s *Service) Models() *ModelManager { return s.models }
@@ -771,6 +781,13 @@ func (s *Service) RunTask(ctx context.Context, videoID int64, reporter Reporter)
 	asrDir := filepath.Join(s.subtitleDir(videoID), "asr")
 	_ = os.MkdirAll(asrDir, 0o755)
 	model := modelFingerprint(cfg.ModelDir)
+	workerKey := asrWorkerKey{
+		python:      cfg.PythonPath,
+		model:       cfg.ModelDir,
+		fingerprint: model,
+		device:      cfg.Device,
+		compute:     cfg.ComputeType,
+	}
 	var segments []Segment
 	for i, span := range spans {
 		if ctx.Err() != nil {
@@ -792,7 +809,11 @@ func (s *Service) RunTask(ctx context.Context, videoID int64, reporter Reporter)
 				}
 			}
 			report(int(span.start), int(duration), "秒", "语音识别", stepMsg)
-			segs, err := s.runWorker(ctx, cfg, chunkWav, filepath.Join(workDir, fmt.Sprintf("chunk-%03d.json", i)), func(processed float64) {
+			// The worker process is started lazily on the first cache miss and
+			// outlives this task, so later chunks and later films skip the
+			// model load.
+			job := asrJob{Audio: chunkWav, Output: filepath.Join(workDir, fmt.Sprintf("chunk-%03d.json", i)), Language: cfg.Language}
+			segs, err := s.workers.transcribe(ctx, workerKey, job, func(processed float64) {
 				report(int(span.start+processed), int(duration), "秒", "语音识别", stepMsg)
 			})
 			if len(spans) > 1 {
@@ -1153,89 +1174,6 @@ func (s *Service) ensureWorkerScript() (string, error) {
 		return "", err
 	}
 	return path, nil
-}
-
-type workerEvent struct {
-	Type      string  `json:"type"`
-	Stage     string  `json:"stage"`
-	Processed float64 `json:"processed"`
-	Duration  float64 `json:"duration"`
-	Message   string  `json:"message"`
-	Segments  int     `json:"segments"`
-}
-
-func (s *Service) runWorker(ctx context.Context, cfg Config, wavPath, outPath string, onProgress func(processed float64)) ([]Segment, error) {
-	script, err := s.ensureWorkerScript()
-	if err != nil {
-		return nil, fmt.Errorf("无法释放识别脚本：%w", err)
-	}
-	_ = os.Remove(outPath)
-	args := []string{
-		"-u", script,
-		"--audio", wavPath,
-		"--model", cfg.ModelDir,
-		"--language", cfg.Language,
-		"--output", outPath,
-		"--device", cfg.Device,
-		"--compute-type", cfg.ComputeType,
-	}
-	cmd := platform.CommandContext(ctx, cfg.PythonPath, args...)
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("无法启动识别进程：%w", err)
-	}
-
-	workerMsg := ""
-	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || !strings.HasPrefix(line, "{") {
-			continue
-		}
-		var ev workerEvent
-		if err := json.Unmarshal([]byte(line), &ev); err != nil {
-			continue
-		}
-		switch ev.Type {
-		case "progress":
-			if onProgress != nil {
-				onProgress(ev.Processed)
-			}
-		case "error":
-			workerMsg = ev.Message
-		}
-	}
-	waitErr := cmd.Wait()
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	if waitErr != nil {
-		msg := workerMsg
-		if msg == "" {
-			msg = lastLines(strings.TrimSpace(stderr.String()), 3)
-		}
-		if msg == "" {
-			msg = waitErr.Error()
-		}
-		return nil, errors.New(msg)
-	}
-	data, err := os.ReadFile(outPath)
-	if err != nil {
-		return nil, fmt.Errorf("识别进程未生成结果文件：%w", err)
-	}
-	var parsed struct {
-		Segments []Segment `json:"segments"`
-	}
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		return nil, fmt.Errorf("识别结果无法解析：%w", err)
-	}
-	return parsed.Segments, nil
 }
 
 func lastLines(text string, n int) string {

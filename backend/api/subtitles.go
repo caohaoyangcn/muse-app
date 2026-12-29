@@ -384,10 +384,11 @@ func (l *Library) SubtitlePipelineState() (*SubtitlePipelineState, error) {
 
 // PauseSubtitlePipeline is the one-click "don't use the GPU now" switch: it
 // persists the paused flag and pauses every queued or running subtitle task.
-// The running faster-whisper process is killed at the next cooperative stop;
-// finished ASR chunks and LLM batches are cached for resume.
+// The running faster-whisper process is killed at the next cooperative stop,
+// and idle recognition processes are stopped at once rather than after their
+// idle timeout; finished ASR chunks and LLM batches are cached for resume.
 func (l *Library) PauseSubtitlePipeline() (*SubtitlePipelineState, error) {
-	if _, manager, err := l.requireSubtitle(); err != nil {
+	if subs, manager, err := l.requireSubtitle(); err != nil {
 		return nil, err
 	} else {
 		if l.subtitlePausedSave != nil {
@@ -407,6 +408,7 @@ func (l *Library) PauseSubtitlePipeline() (*SubtitlePipelineState, error) {
 				l.log.Warn("pause subtitle task failed", "task", t.ID, "err", err)
 			}
 		}
+		subs.RetireIdleWorkers()
 	}
 	return l.SubtitlePipelineState()
 }
