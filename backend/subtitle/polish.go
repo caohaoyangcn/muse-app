@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -18,6 +19,12 @@ import (
 // stays comfortably inside the model's output budget while amortizing the
 // system prompt over a meaningful chunk of a film.
 const llmBatchSize = 80
+
+// llmBatchConcurrency is how many batches may be waiting on the LLM at once.
+// Proofreading and translation spend almost all their time in the network
+// request, so overlapping a few batches shortens the phase without flooding
+// the provider; results are stitched back in batch order.
+const llmBatchConcurrency = 3
 
 // LLMItem is one line returned by the model. Index is the 1-based position in
 // the batch sent to the model. Stage 1 fills JA; stage 2 fills ZH.
@@ -418,6 +425,153 @@ func (s *Service) chatBatch(ctx context.Context, system, user string, n int) ([]
 		parseHint = err.Error()
 	}
 	return nil, lastErr
+}
+
+// llmBatchOutcome is what one batch's proofreading and translation produced.
+type llmBatchOutcome struct {
+	lines     []Line
+	failures  int
+	warnings  []string
+	hasZh     bool
+	cancelled bool
+}
+
+// runLLMBatches proofreads and translates lines in independent batches, a few
+// in flight at once. The outcome is the same as running the batches one by
+// one: lines and warnings are stitched back in batch order, and cancelled is
+// set when the context stopped the phase before every batch finished.
+func (s *Service) runLLMBatches(ctx context.Context, videoID int64, src *VideoSource, lines []Line, llmDir, modelName string, translateZh bool, progress func(completed, total int, message string)) (out []Line, hasZh bool, failures int, warnings []string, cancelled bool) {
+	totalBatches := (len(lines) + llmBatchSize - 1) / llmBatchSize
+	jobs := make(chan int, totalBatches)
+	for b := 0; b < totalBatches; b++ {
+		jobs <- b
+	}
+	close(jobs)
+	type batchResult struct {
+		index int
+		llmBatchOutcome
+	}
+	results := make(chan batchResult, totalBatches)
+	var wg sync.WaitGroup
+	for w := 0; w < min(llmBatchConcurrency, totalBatches); w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for b := range jobs {
+				lo := b * llmBatchSize
+				hi := min(lo+llmBatchSize, len(lines))
+				res := s.runLLMBatch(ctx, videoID, src, lines[lo:hi], b, llmDir, modelName, translateZh)
+				results <- batchResult{index: b, llmBatchOutcome: res}
+			}
+		}()
+	}
+	go func() {
+		wg.Wait()
+		close(results)
+	}()
+
+	ordered := make([]llmBatchOutcome, totalBatches)
+	completed := 0
+	anyCancelled := false
+	for res := range results {
+		ordered[res.index] = res.llmBatchOutcome
+		anyCancelled = anyCancelled || res.cancelled
+		completed++
+		if progress != nil {
+			progress(min(completed*llmBatchSize, len(lines)), totalBatches, fmt.Sprintf("已完成 %d/%d 批", completed, totalBatches))
+		}
+	}
+	if anyCancelled || completed < totalBatches {
+		return nil, false, 0, nil, true
+	}
+	out = make([]Line, 0, len(lines))
+	for _, res := range ordered {
+		out = append(out, res.lines...)
+		failures += res.failures
+		warnings = append(warnings, res.warnings...)
+		hasZh = hasZh || res.hasZh
+	}
+	return out, hasZh, failures, warnings, false
+}
+
+// runLLMBatch proofreads (stage 1) and translates (stage 2) one batch of lines.
+// Each batch reads and writes only its own cache files, so batches can run at
+// the same time.
+func (s *Service) runLLMBatch(ctx context.Context, videoID int64, src *VideoSource, batch []Line, b int, llmDir, modelName string, translateZh bool) llmBatchOutcome {
+	var out llmBatchOutcome
+	if ctx.Err() != nil {
+		out.cancelled = true
+		return out
+	}
+	// Stage 1: Japanese-only proofreading and non-speech removal.
+	polishSystem := polishSystemPrompt(src)
+	polishUser := llmUserPrompt(batch)
+	polishCache := filepath.Join(llmDir, batchCacheKey("polish", b, modelName, polishSystem, polishUser))
+	polished, ok := loadLLMBatchCache(polishCache, len(batch))
+	if ok {
+		polished = retimeCachedLines(polished, batch)
+	}
+	if !ok {
+		res, warn, err := s.polishBatch(ctx, src, batch)
+		if err != nil {
+			if ctx.Err() != nil {
+				out.cancelled = true
+				return out
+			}
+			out.failures++
+			out.warnings = append(out.warnings, fmt.Sprintf("第 %d 批日语润色失败，保留原始日语（%v）", b+1, err))
+			res = batch
+		} else {
+			if warn != "" {
+				out.warnings = append(out.warnings, fmt.Sprintf("第 %d 批：%s", b+1, warn))
+			}
+			if saveErr := saveLLMBatchCache(polishCache, res); saveErr != nil {
+				s.log.Warn("save subtitle llm cache failed", "video", videoID, "stage", "polish", "err", saveErr)
+			}
+		}
+		polished = res
+	}
+
+	// Stage 2: translate only the polished Japanese lines.
+	result := polished
+	if translateZh && len(polished) > 0 {
+		translateSystem := translateSystemPrompt(src)
+		translateUser := llmUserPrompt(polished)
+		translateCache := filepath.Join(llmDir, batchCacheKey("translate", b, modelName, translateSystem, translateUser))
+		translated, cached := loadLLMBatchCache(translateCache, len(polished))
+		if cached {
+			translated = retimeCachedLines(translated, polished)
+		}
+		if !cached {
+			res, warn, err := s.translateBatch(ctx, src, polished)
+			if err != nil {
+				if ctx.Err() != nil {
+					out.cancelled = true
+					return out
+				}
+				out.failures++
+				out.warnings = append(out.warnings, fmt.Sprintf("第 %d 批中文翻译失败，保留已润色日语（%v）", b+1, err))
+				res = fallbackTranslatedLines(polished)
+			} else {
+				if warn != "" {
+					out.failures++
+					out.warnings = append(out.warnings, fmt.Sprintf("第 %d 批：%s", b+1, warn))
+				} else if saveErr := saveLLMBatchCache(translateCache, res); saveErr != nil {
+					s.log.Warn("save subtitle llm cache failed", "video", videoID, "stage", "translate", "err", saveErr)
+				}
+			}
+			translated = res
+		}
+		result = translated
+	}
+
+	for _, line := range result {
+		if strings.TrimSpace(line.ZH) != "" {
+			out.hasZh = true
+		}
+	}
+	out.lines = result
+	return out
 }
 
 // polishBatch runs stage 1: Japanese proofreading and non-speech removal.

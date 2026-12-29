@@ -872,88 +872,18 @@ func (s *Service) RunTask(ctx context.Context, videoID int64, reporter Reporter)
 		llmDir := filepath.Join(s.subtitleDir(videoID), "llm")
 		_ = os.MkdirAll(llmDir, 0o755)
 		modelName := s.chat.Model()
-		out := make([]Line, 0, len(lines))
 		totalBatches := (len(lines) + llmBatchSize - 1) / llmBatchSize
-		for b := 0; b < totalBatches; b++ {
-			if ctx.Err() != nil {
-				return RunResult{Outcome: OutcomeCancelled}
-			}
-			lo := b * llmBatchSize
-			hi := lo + llmBatchSize
-			if hi > len(lines) {
-				hi = len(lines)
-			}
-			batch := lines[lo:hi]
-			report(lo, len(lines), "行", "AI 校对与翻译", fmt.Sprintf("第 %d/%d 批", b+1, totalBatches))
-
-			// Stage 1: Japanese-only proofreading and non-speech removal.
-			polishSystem := polishSystemPrompt(src)
-			polishUser := llmUserPrompt(batch)
-			polishCache := filepath.Join(llmDir, batchCacheKey("polish", b, modelName, polishSystem, polishUser))
-			polished, ok := loadLLMBatchCache(polishCache, len(batch))
-			if ok {
-				polished = retimeCachedLines(polished, batch)
-			}
-			if !ok {
-				res, warn, err := s.polishBatch(ctx, src, batch)
-				if err != nil {
-					if ctx.Err() != nil {
-						return RunResult{Outcome: OutcomeCancelled}
-					}
-					batchFailures++
-					warnings = append(warnings, fmt.Sprintf("第 %d 批日语润色失败，保留原始日语（%v）", b+1, err))
-					res = batch
-				} else {
-					if warn != "" {
-						warnings = append(warnings, fmt.Sprintf("第 %d 批：%s", b+1, warn))
-					}
-					if saveErr := saveLLMBatchCache(polishCache, res); saveErr != nil {
-						s.log.Warn("save subtitle llm cache failed", "video", videoID, "stage", "polish", "err", saveErr)
-					}
-				}
-				polished = res
-			}
-
-			// Stage 2: translate only the polished Japanese lines.
-			result := polished
-			if translateZh && len(polished) > 0 {
-				translateSystem := translateSystemPrompt(src)
-				translateUser := llmUserPrompt(polished)
-				translateCache := filepath.Join(llmDir, batchCacheKey("translate", b, modelName, translateSystem, translateUser))
-				translated, cached := loadLLMBatchCache(translateCache, len(polished))
-				if cached {
-					translated = retimeCachedLines(translated, polished)
-				}
-				if !cached {
-					res, warn, err := s.translateBatch(ctx, src, polished)
-					if err != nil {
-						if ctx.Err() != nil {
-							return RunResult{Outcome: OutcomeCancelled}
-						}
-						batchFailures++
-						warnings = append(warnings, fmt.Sprintf("第 %d 批中文翻译失败，保留已润色日语（%v）", b+1, err))
-						res = fallbackTranslatedLines(polished)
-					} else {
-						if warn != "" {
-							batchFailures++
-							warnings = append(warnings, fmt.Sprintf("第 %d 批：%s", b+1, warn))
-						} else if saveErr := saveLLMBatchCache(translateCache, res); saveErr != nil {
-							s.log.Warn("save subtitle llm cache failed", "video", videoID, "stage", "translate", "err", saveErr)
-						}
-					}
-					translated = res
-				}
-				result = translated
-			}
-
-			for _, line := range result {
-				if strings.TrimSpace(line.ZH) != "" {
-					hasZh = true
-				}
-			}
-			out = append(out, result...)
-			report(hi, len(lines), "行", "AI 校对与翻译", fmt.Sprintf("第 %d/%d 批", b+1, totalBatches))
+		report(0, len(lines), "行", "AI 校对与翻译", fmt.Sprintf("共 %d 批", totalBatches))
+		out, batchHasZh, failures, batchWarnings, cancelled := s.runLLMBatches(ctx, videoID, src, lines, llmDir, modelName, translateZh,
+			func(done, total int, message string) {
+				report(done, total, "行", "AI 校对与翻译", message)
+			})
+		if cancelled {
+			return RunResult{Outcome: OutcomeCancelled}
 		}
+		batchFailures += failures
+		warnings = append(warnings, batchWarnings...)
+		hasZh = batchHasZh
 		finalLines = out
 	}
 
