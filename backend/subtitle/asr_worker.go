@@ -64,6 +64,9 @@ type asrWorker struct {
 	pid      int
 	nextID   int
 	killOnce sync.Once
+	// parked numbers the release that put the worker into the pool's idle
+	// list; guarded by the pool's mutex.
+	parked uint64
 }
 
 // asrPool keeps at most one idle process per worker key and hands a busy one
@@ -74,8 +77,9 @@ type asrPool struct {
 	log     *slog.Logger
 	idleFor time.Duration
 
-	mu   sync.Mutex
-	idle []*asrWorker
+	mu      sync.Mutex
+	idle    []*asrWorker
+	idleSeq uint64
 }
 
 func newASRPool(script func() (string, error), log *slog.Logger, idleFor time.Duration) *asrPool {
@@ -142,14 +146,24 @@ func (p *asrPool) acquire(ctx context.Context, key asrWorkerKey) (*asrWorker, er
 // release parks a worker that finished its job. Its idle clock starts here.
 func (p *asrPool) release(w *asrWorker) {
 	p.mu.Lock()
+	p.idleSeq++
+	w.parked = p.idleSeq
 	p.idle = append(p.idle, w)
+	seq := p.idleSeq
 	p.mu.Unlock()
-	time.AfterFunc(p.idleFor, func() { p.expire(w) })
+	time.AfterFunc(p.idleFor, func() { p.expire(w, seq) })
 }
 
-func (p *asrPool) expire(w *asrWorker) {
+// expire retires a worker that has been idle since the release numbered seq.
+// Every release starts its own timer, so a worker that took another job and
+// was parked again is left to the timer of that later release: an earlier one
+// must not retire it shortly after it went idle a second time.
+func (p *asrPool) expire(w *asrWorker, seq uint64) {
 	p.mu.Lock()
 	i := slices.Index(p.idle, w)
+	if i >= 0 && w.parked != seq {
+		i = -1
+	}
 	if i >= 0 {
 		p.idle = slices.Delete(p.idle, i, i+1)
 	}

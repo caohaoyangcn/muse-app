@@ -301,6 +301,40 @@ func TestASRPoolRetiresAnIdleWorkerAfterTheTimeout(t *testing.T) {
 	}
 }
 
+func TestASRPoolDoesNotRetireAWorkerOnTheTimerOfAnEarlierJob(t *testing.T) {
+	// Each finished job starts an idle timer. A worker that did a later job
+	// and has only just gone idle again must outlive the earlier job's timer.
+	p := newTestWorkerPool(t, time.Second)
+	ctx := context.Background()
+
+	first, err := runTestJob(t, ctx, p, testWorkerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(400 * time.Millisecond)
+	if _, err := runTestJob(t, ctx, p, testWorkerKey); err != nil {
+		t.Fatal(err)
+	}
+	// Past the first job's timer, well before the second job's.
+	time.Sleep(750 * time.Millisecond)
+	third, err := runTestJob(t, ctx, p, testWorkerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pidOf(t, third) != pidOf(t, first) {
+		t.Fatalf("worker retired early: job ran on %q, want the one from %q", third, first)
+	}
+
+	waitFor(t, 10*time.Second, func() bool { return p.idleWorkerCount() == 0 })
+	fourth, err := runTestJob(t, ctx, p, testWorkerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pidOf(t, fourth) == pidOf(t, first) {
+		t.Fatalf("worker kept past its idle timeout: %q", fourth)
+	}
+}
+
 func TestASRPoolRetireIdleStopsTheWorkerWithoutWaitingForTheTimeout(t *testing.T) {
 	p := newTestWorkerPool(t, time.Hour)
 	ctx := context.Background()
