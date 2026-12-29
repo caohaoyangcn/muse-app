@@ -2109,6 +2109,17 @@ function TitleTranslationSection({ onOpenLLMConfig }: { onOpenLLMConfig: () => v
 }
 
 
+const SUBTITLE_CONCURRENCY_OPTIONS = [
+  { label: "1（最省显存）", value: "1" },
+  { label: "2", value: "2" },
+  { label: "3（默认，推荐）", value: "3" },
+  { label: "4", value: "4" },
+  { label: "5", value: "5" },
+  { label: "6", value: "6" },
+  { label: "7", value: "7" },
+  { label: "8（需充足显存）", value: "8" },
+];
+
 /** Mini preview of one bilingual subtitle look inside the settings picker. */
 function SubtitleStyleThumb({ option }: { option: SubtitleStyleOption }) {
   const preview = option.preview;
@@ -2760,6 +2771,24 @@ function SubtitleSettingsSection({ onOpenLLMConfig }: { onOpenLLMConfig: () => v
             <p className="mb-0 mt-1.5 text-[11px] leading-[1.6] text-[var(--muted)]">
               内置运行环境默认使用 CPU 识别；检测到 NVIDIA 显卡时会优先尝试 GPU，失败自动回退 CPU。Large
               模型在 CPU 上较慢，可改选 Medium 或 Small。
+            </p>
+          </div>
+
+          <div className="mt-3.5">
+            <label className="mb-1.5 block text-[12px] font-medium" htmlFor="subtitle-concurrency">
+              字幕任务并发数
+            </label>
+            <Selector
+              isDisabled={saving || busy !== null}
+              isLabelHidden
+              label="字幕任务并发数"
+              onChange={(value) => updateDraft({ concurrency: Number(value) })}
+              options={SUBTITLE_CONCURRENCY_OPTIONS}
+              value={String(draft.concurrency || 3)}
+              width={260}
+            />
+            <p className="mb-0 mt-1.5 text-[11px] leading-[1.6] text-[var(--muted)]">
+              同时进行的字幕任务数，也是最多加载的语音识别进程数。默认 3；显存紧张或出现显存不足时调低，显存充足时可适当调高。保存后立即生效，不会中断正在运行的任务。
             </p>
           </div>
 

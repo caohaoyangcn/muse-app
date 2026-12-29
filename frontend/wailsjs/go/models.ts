@@ -1207,6 +1207,7 @@ export namespace subtitle {
 	    writeSidecar: boolean;
 	    style: string;
 	    downloadSource: string;
+	    concurrency: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Config(source);
@@ -1224,6 +1225,7 @@ export namespace subtitle {
 	        this.writeSidecar = source["writeSidecar"];
 	        this.style = source["style"];
 	        this.downloadSource = source["downloadSource"];
+	        this.concurrency = source["concurrency"];
 	    }
 	}
 	export class DownloadState {

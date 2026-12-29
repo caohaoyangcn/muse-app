@@ -164,6 +164,7 @@ let mockSubtitleConfig: SubtitleConfig = {
   writeSidecar: true,
   style: "warm",
   downloadSource: "auto",
+  concurrency: 3,
 };
 const mockSubtitleEnvironment: SubtitleEnvironmentStatus = {
   pythonPath: "runtime\\python\\python.exe",
