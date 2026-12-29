@@ -28,6 +28,9 @@ const (
 	// larger pause means the words were not spoken as one continuous cue, even
 	// if Whisper merged them into one ASR segment.
 	maxWordGapSeconds = 2.0
+	// minCueSeconds is how long a cue stays on screen when the following
+	// silence allows it; a dense neighbour caps it earlier.
+	minCueSeconds = 1.0
 )
 
 // hallucinationMarkers are stock Whisper phrases emitted over music / silence.
@@ -202,6 +205,21 @@ func BuildLines(segments []Segment, maxRunes int) []Line {
 			if next > lines[i].Start+0.2 {
 				lines[i].End = next
 			}
+		}
+	}
+	// A cue needs time on screen to be read. Whisper often collapses the word
+	// timestamps of a short utterance ("はい", a name, a question) into a few
+	// dozen milliseconds; hold such cues longer, extending only into the
+	// silence that follows and never past the next cue.
+	for i := range lines {
+		end := lines[i].Start + minCueSeconds
+		if i+1 < len(lines) {
+			if next := lines[i+1].Start - 0.02; next > lines[i].End && next < end {
+				end = next
+			}
+		}
+		if end > lines[i].End {
+			lines[i].End = end
 		}
 	}
 	repairContinuationChain(lines)

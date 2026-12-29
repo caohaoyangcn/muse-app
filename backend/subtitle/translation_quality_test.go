@@ -169,3 +169,29 @@ func TestTranslationQualityChecks(t *testing.T) {
 		t.Fatal("a candidate that reintroduces kana must not replace a clean line")
 	}
 }
+
+func TestBuildLinesHoldsShortCuesLongEnoughToRead(t *testing.T) {
+	// Whisper collapsed this whole question into 40 ms of word timestamps.
+	collapsed := Segment{Start: 4411.74, End: 4411.78, Text: "お腹は?", Words: []Word{
+		{Start: 4411.74, End: 4411.78, Word: "お"},
+		{Start: 4411.78, End: 4411.78, Word: "腹は?"},
+	}}
+	lines := BuildLines([]Segment{collapsed}, MaxLineRunes)
+	if len(lines) != 1 || lines[0].End-lines[0].Start < minCueSeconds-1e-9 {
+		t.Fatalf("a collapsed cue should stay on screen for %v s, got %+v", minCueSeconds, lines)
+	}
+
+	// The hold reaches to the next cue but never past it, and leaves the start
+	// where the word was spoken.
+	lines = BuildLines([]Segment{collapsed, {Start: 4412.0, End: 4414.0, Text: "お腹いっぱいです"}}, MaxLineRunes)
+	if len(lines) != 2 || lines[0].Start != 4411.74 || lines[0].End > 4412.0-0.02+1e-9 ||
+		lines[0].End <= collapsed.End || lines[0].End-lines[0].Start >= minCueSeconds {
+		t.Fatalf("the hold must stop short of the next cue: %+v", lines)
+	}
+
+	// A cue that is already long is not touched.
+	lines = BuildLines([]Segment{{Start: 10, End: 16, Text: "今日はいい天気ですね。"}}, MaxLineRunes)
+	if len(lines) != 1 || lines[0].End-lines[0].Start > maxCueSeconds+1e-9 {
+		t.Fatalf("long cues must keep their timing: %+v", lines)
+	}
+}

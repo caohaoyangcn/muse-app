@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -218,7 +219,9 @@ func TestBuildLinesFoldsTinyLeadingFragmentIntoMainPhrase(t *testing.T) {
 	if line.JA != "マサイ向こう向いて" {
 		t.Fatalf("unexpected text: %q", line.JA)
 	}
-	if line.Start < 7822.0 || line.End != 7823.06 {
+	// The cue starts at the real speech and is held for the minimum reading
+	// time instead of inheriting the ten-minute span.
+	if line.Start < 7822.0 || line.Start > 7822.24 || math.Abs(line.End-(line.Start+minCueSeconds)) > 1e-9 {
 		t.Fatalf("fragment was not moved to the real speech time: %+v", line)
 	}
 	if line.End-line.Start > maxCueSeconds {
@@ -241,10 +244,12 @@ func TestBuildLinesSplitsLargeWordGapAndCapsDuration(t *testing.T) {
 	if len(lines) != 2 {
 		t.Fatalf("expected two speech clusters, got %+v", lines)
 	}
-	if lines[0].Start != 1 || lines[0].End != 1.9 {
+	// Each cue starts where its words were spoken; with silence following, it
+	// is held for the minimum reading time.
+	if lines[0].Start != 1 || math.Abs(lines[0].End-(1+minCueSeconds)) > 1e-9 {
 		t.Fatalf("first cue has wrong timing: %+v", lines[0])
 	}
-	if lines[1].Start != 520 || lines[1].End != 520.9 {
+	if lines[1].Start != 520 || math.Abs(lines[1].End-(520+minCueSeconds)) > 1e-9 {
 		t.Fatalf("second cue has wrong timing: %+v", lines[1])
 	}
 
