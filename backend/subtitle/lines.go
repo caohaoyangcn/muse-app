@@ -1,6 +1,9 @@
 package subtitle
 
 import (
+	"math"
+	"regexp"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -16,6 +19,11 @@ const (
 	// Whisper word timestamps can land on separate VAD chunks minutes apart, so
 	// a single short phrase must never own a multi-minute display interval.
 	maxCueSeconds = 8.0
+	// maxCueDisplaySeconds is the split target for one sentence. A longer
+	// sentence is cut at a Japanese clause boundary even when it fits the
+	// character budget, because a single cue lingering for 10+ seconds is hard
+	// to read.
+	maxCueDisplaySeconds = 7.0
 	// maxWordGapSeconds separates words into independent speech clusters. A
 	// larger pause means the words were not spoken as one continuous cue, even
 	// if Whisper merged them into one ASR segment.
@@ -196,7 +204,22 @@ func BuildLines(segments []Segment, maxRunes int) []Line {
 			}
 		}
 	}
+	repairContinuationChain(lines)
 	return lines
+}
+
+// repairContinuationChain clears continuation markers that no longer point at
+// an adjacent cue. Overlap resolution can reorder or shorten cues; a marker
+// must only survive when the paired cue is still directly next to it.
+func repairContinuationChain(lines []Line) {
+	for i := range lines {
+		if lines[i].ContinuesFromPrev && (i == 0 || !lines[i-1].ContinuesIntoNext) {
+			lines[i].ContinuesFromPrev = false
+		}
+		if lines[i].ContinuesIntoNext && (i+1 >= len(lines) || !lines[i+1].ContinuesFromPrev) {
+			lines[i].ContinuesIntoNext = false
+		}
+	}
 }
 
 // splitSegment turns one ASR segment into one or more display lines, using
@@ -440,43 +463,156 @@ func attachAfter(main, fragment wordCluster) wordCluster {
 	return wordCluster{units: units}
 }
 
-func splitCluster(cluster wordCluster, maxRunes int) []Line {
-	var lines []Line
+func concatUnits(units []wordUnit) string {
 	var b strings.Builder
-	var curStart, curEnd float64
-	curRunes := 0
-	flush := func() {
-		text := strings.TrimSpace(b.String())
-		if text != "" {
-			line := Line{Start: curStart, End: curEnd, JA: text}
-			capCueDuration(&line)
-			lines = append(lines, line)
-		}
-		b.Reset()
-		curRunes = 0
-		curStart, curEnd = 0, 0
+	for _, u := range units {
+		b.WriteString(u.text)
 	}
-	for _, u := range cluster.units {
-		if curRunes > 0 {
-			if curRunes+u.runes > maxRunes ||
-				u.start-curEnd > maxWordGapSeconds ||
-				u.end-curStart > maxCueSeconds {
-				flush()
-			}
+	return b.String()
+}
+
+func unitsSpan(units []wordUnit) (start, end float64) {
+	start, end = units[0].start, units[0].end
+	for _, u := range units[1:] {
+		if u.start < start {
+			start = u.start
 		}
-		if curRunes == 0 {
-			curStart, curEnd = u.start, u.end
-		} else if u.end > curEnd {
-			curEnd = u.end
+		if u.end > end {
+			end = u.end
+		}
+	}
+	return start, end
+}
+
+func unitsRunes(units []wordUnit) int {
+	total := 0
+	for _, u := range units {
+		total += u.runes
+	}
+	return total
+}
+
+// clauseBreakIndex returns the unit index after the last Japanese clause
+// boundary inside units, or 0 when there is no usable cut. Cuts must leave at
+// least four characters on both sides so tiny fragments are not created.
+func clauseBreakIndex(units []wordUnit) int {
+	if len(units) < 2 {
+		return 0
+	}
+	totalRunes := unitsRunes(units)
+	var b strings.Builder
+	runes := 0
+	best := 0
+	for i, u := range units {
+		if i == len(units)-1 {
+			break
 		}
 		b.WriteString(u.text)
-		curRunes += u.runes
-		if curRunes >= maxRunes/2 && endsSentence(b.String()) {
-			flush()
+		runes += u.runes
+		if runes < 4 || totalRunes-runes < 4 {
+			continue
+		}
+		trimmed := strings.TrimSpace(b.String())
+		if endsSentence(trimmed) || endsClauseConnective(trimmed) {
+			best = i + 1
 		}
 	}
-	flush()
+	return best
+}
+
+func endsClauseConnective(text string) bool {
+	for _, suffix := range []string{
+		"けれども", "けれど", "だけど", "けど", "から", "ので", "のに", "たら", "なら", "ても", "でも",
+		"し、", "て、", "で、", "が、", "、",
+	} {
+		if strings.HasSuffix(text, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+// splitCluster cuts one continuous word cluster into display cues. When the
+// next word would overflow the line, it prefers a nearby Japanese clause
+// boundary already seen in the buffer so the line breaks where the speaker
+// actually paused or ended a clause, not in the middle of a phrase.
+func splitCluster(cluster wordCluster, maxRunes int) []Line {
+	var lines []Line
+	emit := func(units []wordUnit) {
+		if len(units) == 0 {
+			return
+		}
+		text := strings.TrimSpace(concatUnits(units))
+		if text == "" {
+			return
+		}
+		start, end := unitsSpan(units)
+		line := Line{Start: start, End: end, JA: text}
+		capCueDuration(&line)
+		if len(lines) > 0 {
+			linkContinuation(&lines[len(lines)-1], &line)
+		}
+		lines = append(lines, line)
+	}
+
+	var buf []wordUnit
+	for _, u := range cluster.units {
+		if len(buf) > 0 {
+			bufStart, bufEnd := unitsSpan(buf)
+			overflow := unitsRunes(buf)+u.runes > maxRunes ||
+				u.start-bufEnd > maxWordGapSeconds ||
+				u.end-bufStart > maxCueSeconds
+			if overflow {
+				if cut := clauseBreakIndex(buf); cut > 0 && cut < len(buf) {
+					head := append([]wordUnit(nil), buf[:cut]...)
+					tail := append([]wordUnit(nil), buf[cut:]...)
+					emit(head)
+					buf = tail
+				}
+				if len(buf) > 0 {
+					bufStart, bufEnd = unitsSpan(buf)
+					overflow = unitsRunes(buf)+u.runes > maxRunes ||
+						u.start-bufEnd > maxWordGapSeconds ||
+						u.end-bufStart > maxCueSeconds
+					if overflow {
+						emit(buf)
+						buf = nil
+					}
+				}
+			}
+		}
+		buf = append(buf, u)
+		text := concatUnits(buf)
+		if unitsRunes(buf) >= maxRunes/2 && endsSentence(text) {
+			emit(buf)
+			buf = nil
+		}
+	}
+	emit(buf)
 	return lines
+}
+
+// linkContinuation marks two adjacent cues as fragments of one sentence when
+// the earlier cue did not end with sentence-final punctuation.
+func linkContinuation(prev, next *Line) {
+	if endsWithSentenceTerminator(prev.JA) {
+		return
+	}
+	prev.ContinuesIntoNext = true
+	next.ContinuesFromPrev = true
+}
+
+func endsWithSentenceTerminator(text string) bool {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return false
+	}
+	last, _ := utf8.DecodeLastRuneInString(text)
+	switch last {
+	case '。', '！', '？', '!', '?', '…':
+		return true
+	}
+	return false
 }
 
 func clampLineTiming(line *Line, seg Segment) {
@@ -498,36 +634,350 @@ func capCueDuration(line *Line) {
 	}
 }
 
-func splitProportional(text string, start, end float64, maxRunes int) []Line {
-	runes := []rune(text)
-	total := len(runes)
-	if total == 0 {
-		return nil
-	}
-	parts := (total + maxRunes - 1) / maxRunes
-	if parts <= 1 {
-		line := Line{Start: start, End: end, JA: text}
-		capCueDuration(&line)
-		return []Line{line}
-	}
-	if end <= start {
-		end = start + 0.8*float64(parts)
-	}
-	per := float64(end-start) / float64(parts)
-	lines := make([]Line, 0, parts)
-	for i := 0; i < parts; i++ {
-		lo := i * maxRunes
-		hi := lo + maxRunes
-		if hi > total {
-			hi = total
+var clauseConnectiveRe = regexp.MustCompile(`(?:けれども|けれど|だけど|けど|から|ので|のに|たら|なら|ても|でも|し、|て、|で、|が、|、)`)
+
+var bracketPairs = map[rune]rune{
+	'「': '」',
+	'『': '』',
+	'（': '）',
+	'(': ')',
+	'【': '】',
+	'“': '”',
+}
+
+func isBracketCloser(r rune) bool {
+	for _, closer := range bracketPairs {
+		if r == closer {
+			return true
 		}
-		chunk := strings.TrimSpace(string(runes[lo:hi]))
-		if chunk == "" {
+	}
+	return false
+}
+
+// bracketDepths returns the matched-bracket nesting depth before each rune.
+// Unmatched opening brackets stay at depth 0 so a stray ASR 「 never blocks
+// sentence or clause splitting for the rest of the turn.
+func bracketDepths(runes []rune) []int {
+	n := len(runes)
+	delta := make([]int, n+1)
+	type openBracket struct {
+		closer rune
+		index  int
+	}
+	var stack []openBracket
+	for idx, ch := range runes {
+		if closer, ok := bracketPairs[ch]; ok {
+			stack = append(stack, openBracket{closer: closer, index: idx})
 			continue
 		}
-		line := Line{Start: start + per*float64(i), End: start + per*float64(i+1), JA: chunk}
-		capCueDuration(&line)
-		lines = append(lines, line)
+		if !isBracketCloser(ch) {
+			continue
+		}
+		for pos := len(stack) - 1; pos >= 0; pos-- {
+			if stack[pos].closer == ch {
+				openIdx := stack[pos].index
+				stack = stack[:pos]
+				delta[openIdx+1]++
+				delta[idx+1]--
+				break
+			}
+		}
+	}
+	depths := make([]int, n+1)
+	cur := 0
+	for i := 0; i <= n; i++ {
+		cur += delta[i]
+		depths[i] = cur
+	}
+	return depths
+}
+
+func isDecorationOnly(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return true
+	}
+	for _, r := range trimmed {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// splitJapaneseSentences splits a turn into complete sentences at top-level
+// 。！？ boundaries, ignoring punctuation inside matched brackets.
+func splitJapaneseSentences(text string) []string {
+	src := strings.TrimSpace(text)
+	if src == "" {
+		return nil
+	}
+	runes := []rune(src)
+	depths := bracketDepths(runes)
+	var cuts []int
+	cuts = append(cuts, 0)
+	for i := 0; i < len(runes); {
+		ch := runes[i]
+		if strings.ContainsRune("。！？!?", ch) && depths[i+1] == 0 {
+			j := i + 1
+			for j < len(runes) && strings.ContainsRune("。！？!?…〜～ー」』）)”", runes[j]) {
+				j++
+			}
+			if 0 < j && j < len(runes) {
+				cuts = append(cuts, j)
+			}
+			i = j
+			continue
+		}
+		i++
+	}
+	cuts = append(cuts, len(runes))
+	out := make([]string, 0, len(cuts)-1)
+	for k := 0; k < len(cuts)-1; k++ {
+		part := strings.TrimSpace(string(runes[cuts[k]:cuts[k+1]]))
+		if part != "" && !isDecorationOnly(part) {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+// clauseCutCandidates returns rune positions after top-level clause connectives
+// that leave at least four characters on both sides.
+func clauseCutCandidates(src string) []int {
+	runes := []rune(src)
+	depths := bracketDepths(runes)
+	total := len(runes)
+	seen := make(map[int]struct{})
+	for _, loc := range clauseConnectiveRe.FindAllStringIndex(src, -1) {
+		end := utf8.RuneCountInString(src[:loc[1]])
+		for end < total && strings.ContainsRune("、，,", runes[end]) {
+			end++
+		}
+		if end < 4 || end > total-4 || depths[end] != 0 {
+			continue
+		}
+		seen[end] = struct{}{}
+	}
+	out := make([]int, 0, len(seen))
+	for c := range seen {
+		out = append(out, c)
+	}
+	sort.Ints(out)
+	return out
+}
+
+// forceSplitPiece bounds an unpunctuated run to maxRunes per piece, preferring
+// whitespace, punctuation, or a hiragana-to-kanji transition near the end.
+func forceSplitPiece(text string, maxRunes int) []string {
+	remaining := []rune(strings.TrimSpace(text))
+	var out []string
+	for len(remaining) > maxRunes {
+		lo := maxRunes - 4
+		if lo < 1 {
+			lo = 1
+		}
+		hi := maxRunes
+		if hi > len(remaining)-1 {
+			hi = len(remaining) - 1
+		}
+		cut := 0
+		for idx := hi; idx >= lo; idx-- {
+			prev := remaining[idx-1]
+			next := remaining[idx]
+			soft := unicode.IsSpace(prev) || strings.ContainsRune("、。！？!?…・,.;:", prev)
+			scriptChange := isHiragana(prev) && !isHiragana(next) && !strings.ContainsRune("。！？!?…〜～ー」』）)”", next)
+			if soft || scriptChange {
+				cut = idx
+				break
+			}
+		}
+		if cut == 0 {
+			cut = maxRunes
+		}
+		if head := strings.TrimSpace(string(remaining[:cut])); head != "" {
+			out = append(out, head)
+		}
+		remaining = []rune(strings.TrimSpace(string(remaining[cut:])))
+	}
+	if len(remaining) > 0 {
+		out = append(out, strings.TrimSpace(string(remaining)))
+	}
+	return out
+}
+
+func isHiragana(r rune) bool {
+	return r >= '\u3041' && r <= '\u3096'
+}
+
+// splitLongJapaneseSentence splits an overlong single sentence at safe Japanese
+// clause boundaries, picking cuts near equal-length milestones.
+func splitLongJapaneseSentence(text string, durationS float64, maxChars int, maxDisplayS float64) []string {
+	src := strings.TrimSpace(text)
+	if src == "" {
+		return nil
+	}
+	runeLen := utf8.RuneCountInString(src)
+	if runeLen <= maxChars && durationS <= maxDisplayS {
+		return []string{src}
+	}
+	charChunks := max(1, (runeLen+maxChars-1)/maxChars)
+	durChunks := 1
+	if maxDisplayS > 0 {
+		durChunks = max(1, int(math.Ceil(durationS/maxDisplayS)))
+	}
+	targetParts := max(charChunks, durChunks)
+	if targetParts <= 1 {
+		return forceSplitPiece(src, maxChars)
+	}
+	cands := clauseCutCandidates(src)
+	if len(cands) == 0 {
+		return forceSplitPiece(src, maxChars)
+	}
+	idealStep := float64(runeLen) / float64(targetParts)
+	var chosen []int
+	lastCut := 0
+	for k := 1; k < targetParts; k++ {
+		goal := idealStep * float64(k)
+		best := -1
+		bestDist := math.Inf(1)
+		for _, c := range cands {
+			if c < lastCut+5 || runeLen-c < 5 {
+				continue
+			}
+			if dist := math.Abs(float64(c) - goal); dist < bestDist {
+				bestDist = dist
+				best = c
+			}
+		}
+		if best < 0 {
+			break
+		}
+		if best-lastCut > int(float64(maxChars)*1.6) {
+			earlier := -1
+			for _, c := range cands {
+				if c >= lastCut+5 && c-lastCut <= int(float64(maxChars)*1.25) && runeLen-c >= 5 {
+					if c > earlier {
+						earlier = c
+					}
+				}
+			}
+			if earlier > 0 {
+				best = earlier
+			}
+		}
+		chosen = append(chosen, best)
+		lastCut = best
+	}
+	if len(chosen) == 0 {
+		return forceSplitPiece(src, maxChars)
+	}
+	runes := []rune(src)
+	points := append([]int{0}, chosen...)
+	points = append(points, len(runes))
+	var bounded []string
+	for i := 0; i < len(points)-1; i++ {
+		part := strings.TrimSpace(string(runes[points[i]:points[i+1]]))
+		if part == "" {
+			continue
+		}
+		bounded = append(bounded, forceSplitPiece(part, maxChars)...)
+	}
+	return bounded
+}
+
+func charTimingWeight(r rune) float64 {
+	switch r {
+	case '。', '！', '？', '!', '?':
+		return 2.6
+	case '、', '，':
+		return 1.6
+	case '…':
+		return 1.5
+	}
+	if unicode.IsSpace(r) {
+		return 0.4
+	}
+	if r < 128 {
+		return 0.6
+	}
+	return 1.0
+}
+
+// allocateProportionalSpans divides a duration among text pieces by character
+// weight (sentence-final punctuation pauses longer than ordinary kana) rather
+// than splitting the time evenly.
+func allocateProportionalSpans(parts []string, start, end float64) [][2]float64 {
+	if len(parts) == 0 {
+		return nil
+	}
+	if len(parts) == 1 {
+		return [][2]float64{{start, end}}
+	}
+	totalDur := end - start
+	if minDur := 0.05 * float64(len(parts)); totalDur < minDur {
+		totalDur = minDur
+	}
+	weights := make([]float64, len(parts))
+	sum := 0.0
+	for i, part := range parts {
+		w := 0.0
+		for _, r := range part {
+			w += charTimingWeight(r)
+		}
+		if w < 1 {
+			w = 1
+		}
+		weights[i] = w
+		sum += w
+	}
+	spans := make([][2]float64, len(parts))
+	cursor := start
+	for i, w := range weights {
+		var next float64
+		if i == len(parts)-1 {
+			next = math.Max(cursor+0.05, end)
+		} else {
+			next = cursor + totalDur*(w/sum)
+		}
+		spans[i] = [2]float64{round4(cursor), round4(next)}
+		cursor = next
+	}
+	return spans
+}
+
+func round4(v float64) float64 {
+	return math.Round(v*10000) / 10000
+}
+
+// splitProportional splits wordless ASR text into sentences first, then long
+// sentences into clauses, allocating time by character weight. Clauses from the
+// same sentence are flagged as continuations for the translator.
+func splitProportional(text string, start, end float64, maxRunes int) []Line {
+	sentences := splitJapaneseSentences(text)
+	if len(sentences) == 0 {
+		sentences = []string{text}
+	}
+	sentSpans := allocateProportionalSpans(sentences, start, end)
+	var lines []Line
+	for si, sentence := range sentences {
+		span := sentSpans[si]
+		clauses := splitLongJapaneseSentence(sentence, span[1]-span[0], maxRunes, maxCueDisplaySeconds)
+		if len(clauses) == 0 {
+			continue
+		}
+		clauseSpans := allocateProportionalSpans(clauses, span[0], span[1])
+		group := make([]Line, 0, len(clauses))
+		for ci, clause := range clauses {
+			line := Line{Start: clauseSpans[ci][0], End: clauseSpans[ci][1], JA: clause}
+			capCueDuration(&line)
+			group = append(group, line)
+		}
+		for i := 1; i < len(group); i++ {
+			group[i-1].ContinuesIntoNext = true
+			group[i].ContinuesFromPrev = true
+		}
+		lines = append(lines, group...)
 	}
 	return lines
 }

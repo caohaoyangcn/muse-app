@@ -25,6 +25,7 @@ func RenderSRT(lines []Line, lang string) string {
 			continue
 		}
 		index++
+		text = strings.ReplaceAll(text, "\n", "\r\n")
 		fmt.Fprintf(&b, "%d\r\n%s --> %s\r\n%s\r\n\r\n", index, srtTime(line.Start), srtTime(line.End), text)
 	}
 	return b.String()
@@ -39,23 +40,21 @@ func RenderVTT(lines []Line, lang string) string {
 		if text == "" {
 			continue
 		}
+		text = strings.ReplaceAll(text, "\n", "\r\n")
 		fmt.Fprintf(&b, "%s --> %s\r\n%s\r\n\r\n", vttTime(line.Start), vttTime(line.End), text)
 	}
 	return b.String()
 }
 
 func cueText(line Line, lang string) string {
-	var text string
-	switch lang {
-	case "ja":
-		text = strings.TrimSpace(line.JA)
-	case "zh":
-		text = strings.TrimSpace(line.ZH)
-	default:
+	if lang == "zh" {
+		return formatChineseCue(strings.TrimSpace(line.ZH))
+	}
+	text := strings.TrimSpace(line.JA)
+	if lang != "ja" {
 		text = strings.TrimSpace(line.JA)
 	}
-	// A single cue must stay one line: collapse any stray newlines the LLM
-	// returned inside a field.
+	// Japanese/internal cues stay a single line: collapse any stray newlines.
 	text = strings.Join(strings.Fields(text), " ")
 	return text
 }

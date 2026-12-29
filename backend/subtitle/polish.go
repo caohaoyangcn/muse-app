@@ -119,7 +119,8 @@ func polishSystemPrompt(src *VideoSource) string {
 	b.WriteString("   - 明显不是人声的行：纯喘息、拟声词、乱码重复、背景音乐；\n")
 	b.WriteString("   - ASR 幻觉或套话：ご視聴ありがとうございました、チャンネル登録、高評価、字幕提供、句読点を含めて書き起こしてください、文字起こしです 等；\n")
 	b.WriteString("   - 语音识别指令、提示词回声、字幕制作说明或与该行音频无关的元文本。\n")
-	b.WriteString("3. 严格按输入行数返回 JSON 数组，每个元素为 {\"i\": 输入编号, \"ja\": \"校对后的日语\"}。")
+	b.WriteString("3. 带 [接上句] 或 [下句继续] 标记的行是同一长句按分句切开的片段：保持片段形态，只校对本段，不要补全成完整句，不要合并或与相邻行交换内容；不要把标记写进 ja 文本。\n")
+	b.WriteString("4. 严格按输入行数返回 JSON 数组，每个元素为 {\"i\": 输入编号, \"ja\": \"校对后的日语\"}。")
 	b.WriteString("编号必须与输入完全一致，顺序一致；只输出 JSON 数组，不要输出 zh 字段、解释或 Markdown 代码块。\n")
 	appendVideoContext(&b, src)
 	return b.String()
@@ -132,9 +133,10 @@ func translateSystemPrompt(src *VideoSource) string {
 	var b strings.Builder
 	b.WriteString("你是专业的日译中字幕翻译员。输入是按行编号、已经校对过的日语成人影片字幕。\n")
 	b.WriteString("请逐行翻译成自然、口语化、忠实的简体中文字幕：\n")
-	b.WriteString("1. 保留原意、语气、人名与称呼，不审查、不净化、不扩写，不添加原文没有的信息。\n")
+	b.WriteString("1. 保留原意、语气、人名与称呼，不审查、不净化、不扩写，不添加原文没有的信息。译文必须是简体中文，不得残留日文假名，不得照抄日文原文。\n")
 	b.WriteString("2. 不合并、不拆分、不删除行；每个输入编号必须对应一个输出元素。\n")
-	b.WriteString("3. 严格按输入行数返回 JSON 数组，每个元素为 {\"i\": 输入编号, \"zh\": \"简体中文译文\"}。")
+	b.WriteString("3. 带 [接上句] 或 [下句继续] 标记的行是同一长句按分句切开的片段：按上下文译成能前后衔接的半句，各自都不要补成完整句，也不要在片段结尾加收句标点；不要把标记写进译文。\n")
+	b.WriteString("4. 严格按输入行数返回 JSON 数组，每个元素为 {\"i\": 输入编号, \"zh\": \"简体中文译文\"}。")
 	b.WriteString("编号必须与输入完全一致，顺序一致；只输出 JSON 数组，不要输出 ja 字段、解释或 Markdown 代码块。\n")
 	appendVideoContext(&b, src)
 	return b.String()
@@ -144,7 +146,14 @@ func llmUserPrompt(lines []Line) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "请处理以下 %d 行字幕草稿：\n", len(lines))
 	for i, line := range lines {
-		fmt.Fprintf(&b, "%d. %s\n", i+1, strings.TrimSpace(line.JA))
+		marker := ""
+		if line.ContinuesFromPrev {
+			marker += " [接上句]"
+		}
+		if line.ContinuesIntoNext {
+			marker += " [下句继续]"
+		}
+		fmt.Fprintf(&b, "%d.%s %s\n", i+1, marker, strings.TrimSpace(line.JA))
 	}
 	return b.String()
 }
@@ -237,16 +246,41 @@ func cleanField(text string) string {
 }
 
 // applyPolishBatch merges one Japanese-only reply back onto the timed lines.
-// Dropped lines are removed from the output; translation happens later.
+// Dropped lines are removed from the output; translation happens later. When
+// a dropped line breaks a continuation pair, the surviving neighbour loses its
+// fragment marker so the translator never treats two unrelated lines as one
+// split sentence.
 func applyPolishBatch(lines []Line, items []LLMItem) (out []Line, dropped int) {
 	out = make([]Line, 0, len(lines))
+	origIndex := make([]int, 0, len(lines))
 	for i, line := range lines {
 		ja := cleanField(items[i].JA)
 		if ja == "" {
 			dropped++
 			continue
 		}
-		out = append(out, Line{Start: line.Start, End: line.End, JA: ja})
+		out = append(out, Line{
+			Start:             line.Start,
+			End:               line.End,
+			JA:                ja,
+			ContinuesFromPrev: line.ContinuesFromPrev,
+			ContinuesIntoNext: line.ContinuesIntoNext,
+		})
+		origIndex = append(origIndex, i)
+	}
+	for i := range out {
+		if out[i].ContinuesFromPrev {
+			linked := i > 0 && origIndex[i-1] == origIndex[i]-1 && lines[origIndex[i-1]].ContinuesIntoNext
+			if !linked {
+				out[i].ContinuesFromPrev = false
+			}
+		}
+		if out[i].ContinuesIntoNext {
+			linked := i+1 < len(out) && origIndex[i+1] == origIndex[i]+1 && lines[origIndex[i+1]].ContinuesFromPrev
+			if !linked {
+				out[i].ContinuesIntoNext = false
+			}
+		}
 	}
 	return out, dropped
 }
@@ -263,7 +297,14 @@ func applyTranslateBatch(lines []Line, items []LLMItem) (out []Line, missingZh i
 			missingZh++
 			zh = cleanField(line.JA)
 		}
-		out = append(out, Line{Start: line.Start, End: line.End, JA: line.JA, ZH: zh})
+		out = append(out, Line{
+			Start:             line.Start,
+			End:               line.End,
+			JA:                line.JA,
+			ZH:                zh,
+			ContinuesFromPrev: line.ContinuesFromPrev,
+			ContinuesIntoNext: line.ContinuesIntoNext,
+		})
 	}
 	return out, missingZh
 }
@@ -278,7 +319,14 @@ func fallbackTranslatedLines(lines []Line) []Line {
 		if zh == "" {
 			zh = cleanField(line.JA)
 		}
-		out = append(out, Line{Start: line.Start, End: line.End, JA: line.JA, ZH: zh})
+		out = append(out, Line{
+			Start:             line.Start,
+			End:               line.End,
+			JA:                line.JA,
+			ZH:                zh,
+			ContinuesFromPrev: line.ContinuesFromPrev,
+			ContinuesIntoNext: line.ContinuesIntoNext,
+		})
 	}
 	return out
 }
@@ -417,12 +465,110 @@ func (s *Service) translateBatchOnce(ctx context.Context, src *VideoSource, line
 	if err != nil {
 		return nil, "", err
 	}
-	out, missingZh := applyTranslateBatch(lines, items)
-	warning := ""
-	if missingZh > 0 {
-		warning = fmt.Sprintf("%d 行缺少中文译文，已保留日语原文", missingZh)
+	out, _ := applyTranslateBatch(lines, items)
+	missing := make([]bool, len(lines))
+	for i := range lines {
+		if cleanField(items[i].ZH) == "" {
+			missing[i] = true
+		}
 	}
-	return out, warning, nil
+	s.repairTranslations(ctx, src, out, missing)
+	return out, translationQualityWarning(out, missing), nil
+}
+
+// repairChunkSize bounds one localized repair request so the model only sees
+// the suspect lines and keeps the JSON small.
+const repairChunkSize = 20
+
+// repairTranslations inspects a translated batch and retries only the lines
+// that look untranslated (empty, an echo of the Japanese source, or kana left
+// inside the Chinese text). Two passes mirror the upstream jav-sub strategy:
+// first a normal contextual repair, then a stricter no-kana/no-copying prompt
+// for lines that are still suspect. Failures are never fatal: the caller
+// reports unresolved issues as a partial warning instead of silently emitting
+// them as good Chinese.
+func (s *Service) repairTranslations(ctx context.Context, src *VideoSource, out []Line, missing []bool) {
+	if s.chat == nil || !s.chat.Available() {
+		return
+	}
+	var suspects []int
+	for i := range out {
+		if cueTranslationIssue(out[i].JA, out[i].ZH, missing[i]) != "" {
+			suspects = append(suspects, i)
+		}
+	}
+	if len(suspects) == 0 {
+		return
+	}
+	const (
+		stage1Hint = "存在假名残留、照抄日文原文、漏译或空译文，请完整自然地翻译为简体中文"
+		stage2Hint = "严禁输出任何日文平假名或片假名，严禁照抄日文原文，必须完整翻译为简体中文"
+	)
+	for start := 0; start < len(suspects); start += repairChunkSize {
+		end := start + repairChunkSize
+		if end > len(suspects) {
+			end = len(suspects)
+		}
+		chunk := suspects[start:end]
+		if ctx.Err() != nil {
+			return
+		}
+		s.repairChunk(ctx, src, out, chunk, missing, stage1Hint)
+		var stillBad []int
+		for _, idx := range chunk {
+			if cueTranslationIssue(out[idx].JA, out[idx].ZH, missing[idx]) != "" {
+				stillBad = append(stillBad, idx)
+			}
+		}
+		if len(stillBad) == 0 || ctx.Err() != nil {
+			continue
+		}
+		s.repairChunk(ctx, src, out, stillBad, missing, stage2Hint)
+	}
+}
+
+func (s *Service) repairChunk(ctx context.Context, src *VideoSource, out []Line, indices []int, missing []bool, hint string) {
+	subset := make([]Line, len(indices))
+	for k, idx := range indices {
+		subset[k] = out[idx]
+	}
+	user := llmUserPrompt(subset) +
+		"\n\n注意：上一次译文存在问题（" + hint + "）。请重新核对原文，逐行完整翻译为简体中文；仍按输入行数只输出 JSON 数组，编号与输入完全一致。"
+	items, err := s.chatBatch(ctx, translateSystemPrompt(src), user, len(subset))
+	if err != nil {
+		return
+	}
+	for k, idx := range indices {
+		cand := items[k].ZH
+		if acceptRepair(out[idx].JA, out[idx].ZH, cand) {
+			out[idx].ZH = cleanField(cand)
+			missing[idx] = false
+		}
+	}
+}
+
+// translationQualityWarning summarizes any translation problems that survived
+// repair so the task can be marked partial instead of claiming success.
+func translationQualityWarning(out []Line, missing []bool) string {
+	empty, suspect := 0, 0
+	for i := range out {
+		switch cueTranslationIssue(out[i].JA, out[i].ZH, missing[i]) {
+		case "":
+			continue
+		case "empty":
+			empty++
+		default:
+			suspect++
+		}
+	}
+	var parts []string
+	if empty > 0 {
+		parts = append(parts, fmt.Sprintf("%d 行缺少中文译文，已保留日语原文", empty))
+	}
+	if suspect > 0 {
+		parts = append(parts, fmt.Sprintf("%d 行译文疑似未翻译（假名残留或照抄日文原文）", suspect))
+	}
+	return strings.Join(parts, "；")
 }
 
 // batchCacheKey names one stage's cached result. Hashing the exact system and

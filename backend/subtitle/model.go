@@ -38,7 +38,7 @@ const ASRVersion = "asr-v2"
 
 // PromptVersion is persisted with every generated subtitle so a future prompt
 // change can identify (and re-run) old results without touching the ASR cache.
-const PromptVersion = "subtitle-v3"
+const PromptVersion = "subtitle-v4"
 
 // Run outcomes reported back to the task executor.
 const (
@@ -197,11 +197,17 @@ type Word struct {
 
 // Line is one display cue: locked timestamps plus the Japanese text and its
 // Simplified Chinese translation. The LLM edits JA / ZH only.
+// ContinuesFromPrev / ContinuesIntoNext mark adjacent cues that came from
+// splitting one long Japanese sentence at a clause boundary. They are passed
+// to the translator so each fragment is translated as a half sentence that
+// connects to its neighbour instead of being completed on its own.
 type Line struct {
-	Start float64 `json:"start"`
-	End   float64 `json:"end"`
-	JA    string  `json:"ja"`
-	ZH    string  `json:"zh,omitempty"`
+	Start             float64 `json:"start"`
+	End               float64 `json:"end"`
+	JA                string  `json:"ja"`
+	ZH                string  `json:"zh,omitempty"`
+	ContinuesFromPrev bool    `json:"contPrev,omitempty"`
+	ContinuesIntoNext bool    `json:"contNext,omitempty"`
 }
 
 // Reporter receives progress from a running task. The executor adapts it to
