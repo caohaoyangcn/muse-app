@@ -77,7 +77,7 @@ func NewService(store *Store, dataDir, ffmpegBin string, emit func(string, ...an
 		},
 		models: NewModelManager(dataDir, emit, log),
 	}
-	svc.workers = newASRPool(svc.ensureWorkerScript, log, asrWorkerIdleTimeout)
+	svc.workers = newASRPool(svc.ensureWorkerScript, log, asrWorkerIdleTimeout, asrPoolMaxWorkers)
 	return svc
 }
 
@@ -85,6 +85,12 @@ func NewService(store *Store, dataDir, ffmpegBin string, emit func(string, ...an
 // not transcribing, releasing the GPU memory they hold. A running job keeps
 // its process until the job ends.
 func (s *Service) RetireIdleWorkers() { s.workers.retireIdle() }
+
+// SetWorkerKeepAlive wires the check for whether subtitle tasks are still
+// queued or running. While it reports true an idle recognition process is kept
+// loaded instead of being retired on the idle timeout, so the next task starts
+// transcribing without reloading the model. Call it before tasks start.
+func (s *Service) SetWorkerKeepAlive(keep func() bool) { s.workers.setKeepAlive(keep) }
 
 // Models returns the on-demand model catalog/download manager.
 func (s *Service) Models() *ModelManager { return s.models }

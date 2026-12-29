@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -86,6 +87,10 @@ func fakeASRWorker() {
 }
 
 func newTestWorkerPool(t *testing.T, idleFor time.Duration) *asrPool {
+	return newTestWorkerPoolCap(t, idleFor, asrPoolMaxWorkers)
+}
+
+func newTestWorkerPoolCap(t *testing.T, idleFor time.Duration, max int) *asrPool {
 	t.Helper()
 	python, err := filepath.Abs(os.Args[0])
 	if err != nil {
@@ -94,7 +99,7 @@ func newTestWorkerPool(t *testing.T, idleFor time.Duration) *asrPool {
 	t.Setenv(fakeWorkerEnv, "1")
 	// The test binary stands in for the interpreter the key names.
 	testWorkerKey.python = python
-	return newASRPool(func() (string, error) { return "asr_worker.py", nil }, nil, idleFor)
+	return newASRPool(func() (string, error) { return "asr_worker.py", nil }, nil, idleFor, max)
 }
 
 var testWorkerKey = asrWorkerKey{model: "large-v3", fingerprint: "abc", device: "cuda", compute: "int8_float16"}
@@ -133,7 +138,8 @@ func TestASRPoolReusesTheLoadedWorkerForLaterJobs(t *testing.T) {
 }
 
 func TestASRPoolKeepsOneWorkerPerModelAndSetting(t *testing.T) {
-	p := newTestWorkerPool(t, time.Minute)
+	// Uncapped: this pins down key matching, not the process cap.
+	p := newTestWorkerPoolCap(t, time.Minute, 0)
 	ctx := context.Background()
 
 	base, err := runTestJob(t, ctx, p, testWorkerKey)
@@ -379,6 +385,132 @@ func TestASRPoolReportsAWorkerThatExitsWithoutLoadingAModel(t *testing.T) {
 	}
 }
 
+func TestASRPoolWaitsForAWorkerAtTheProcessCap(t *testing.T) {
+	t.Setenv(fakeWorkerEnv+"_HANG_ONCE", t.TempDir())
+	p := newTestWorkerPoolCap(t, time.Minute, 1)
+	busyCtx, cancelBusy := context.WithCancel(context.Background())
+	defer cancelBusy()
+	transcribing := make(chan struct{})
+	busyDone := make(chan error, 1)
+	go func() {
+		_, err := p.transcribe(busyCtx, testWorkerKey, asrJob{Output: filepath.Join(t.TempDir(), "busy.json")},
+			func(float64) {
+				select {
+				case <-transcribing:
+				default:
+					close(transcribing)
+				}
+			})
+		busyDone <- err
+	}()
+	select {
+	case <-transcribing:
+	case err := <-busyDone:
+		t.Fatalf("the first job ended before it started transcribing: %v", err)
+	case <-time.After(20 * time.Second):
+		t.Fatal("the first worker never started transcribing")
+	}
+
+	// The only slot is busy, so the next job must wait instead of starting a
+	// second process.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	type jobOutcome struct {
+		segments []Segment
+		err      error
+	}
+	second := make(chan jobOutcome, 1)
+	go func() {
+		segments, err := p.transcribe(ctx, testWorkerKey, asrJob{Output: filepath.Join(t.TempDir(), "second.json")}, nil)
+		second <- jobOutcome{segments: segments, err: err}
+	}()
+	select {
+	case res := <-second:
+		t.Fatalf("second job ran while the only worker was busy: %+v", res)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if n := p.liveWorkerCount(); n != 1 {
+		t.Fatalf("%d live workers while the cap is 1", n)
+	}
+
+	// Freeing the slot lets the waiting job start a fresh worker.
+	cancelBusy()
+	if err := <-busyDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("busy job error = %v, want context.Canceled", err)
+	}
+	res := <-second
+	if res.err != nil {
+		t.Fatalf("waiting job did not run after the slot freed: %v", res.err)
+	}
+	if len(res.segments) != 1 {
+		t.Fatalf("waiting job returned %d segments, want 1", len(res.segments))
+	}
+	if n := p.idleWorkerCount(); n != 1 {
+		t.Fatalf("%d idle workers after the waiting job finished, want 1", n)
+	}
+}
+
+func TestASRPoolEvictsAnIdleWorkerOfAnotherSettingAtTheCap(t *testing.T) {
+	p := newTestWorkerPoolCap(t, time.Minute, 1)
+	ctx := context.Background()
+	other := testWorkerKey
+	other.model = "medium"
+
+	first, err := runTestJob(t, ctx, p, testWorkerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The only slot is held by an idle worker of another model: it is retired
+	// to make room, and the new model loads in its place.
+	second, err := runTestJob(t, ctx, p, other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pidOf(t, second) == pidOf(t, first) {
+		t.Fatal("a job for another model ran on the loaded large-v3 worker")
+	}
+	if n := p.idleWorkerCount(); n != 1 {
+		t.Fatalf("%d idle workers after the swap, want 1", n)
+	}
+}
+
+func TestASRPoolKeepsTheWorkerWhileWorkIsQueued(t *testing.T) {
+	p := newTestWorkerPool(t, 80*time.Millisecond)
+	var queued atomic.Bool
+	queued.Store(true)
+	p.setKeepAlive(queued.Load)
+	ctx := context.Background()
+
+	first, err := runTestJob(t, ctx, p, testWorkerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Several idle timeouts pass while tasks are still queued: the process
+	// stays loaded for the next one.
+	time.Sleep(400 * time.Millisecond)
+	if n := p.idleWorkerCount(); n != 1 {
+		t.Fatalf("%d idle workers while work is queued, want the loaded one kept", n)
+	}
+	second, err := runTestJob(t, ctx, p, testWorkerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pidOf(t, second) != pidOf(t, first) {
+		t.Fatalf("worker was retired although work was queued: %q then %q", first, second)
+	}
+
+	// Once the queue drains the idle timeout retires it as usual.
+	queued.Store(false)
+	waitFor(t, 10*time.Second, func() bool { return p.idleWorkerCount() == 0 })
+	third, err := runTestJob(t, ctx, p, testWorkerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pidOf(t, third) == pidOf(t, first) {
+		t.Fatalf("worker kept after the queue drained: %q", third)
+	}
+}
+
 func pidOf(t *testing.T, text string) string {
 	t.Helper()
 	var pid, job int
@@ -392,4 +524,10 @@ func (p *asrPool) idleWorkerCount() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return len(p.idle)
+}
+
+func (p *asrPool) liveWorkerCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.live
 }

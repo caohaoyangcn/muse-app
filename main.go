@@ -326,6 +326,17 @@ func main() {
 	subtitleSvc.Models().SetProxyFunc(proxyResolver.ProxyFunc)
 	subtitleSvc.SetChatClient(llmClient)
 	subtitleSvc.SetVideoSource(lib.SubtitleSourceLookup())
+	// Keep a loaded recognition process while subtitle tasks are still queued
+	// or running, so the film waiting in the queue does not pay for the model
+	// load again. Once the queue drains it exits on the idle timeout.
+	subtitleSvc.SetWorkerKeepAlive(func() bool {
+		pending, err := taskManager.List(tasks.Query{
+			Types:  []tasks.Type{tasks.TypeSubtitle},
+			States: []tasks.State{tasks.StateQueued, tasks.StateRunning},
+			Limit:  1,
+		})
+		return err == nil && len(pending) > 0
+	})
 	lib.SetSubtitleService(subtitleSvc)
 	lib.SetSubtitlePauseSettings(settingsStore.SubtitlePaused, settingsStore.SetSubtitlePaused)
 	lib.SetSubtitleConfigSettings(settingsStore.SubtitleConfig, settingsStore.SetSubtitleConfig)

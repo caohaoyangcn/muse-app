@@ -22,7 +22,9 @@ import (
 // loaded. A queued film reaches an idle worker about a minute after the
 // previous one (that is how long extracting the next audio track takes), so
 // the worker must outlive that gap to skip the model reload. Once the queue
-// drains the worker exits and hands its share of GPU memory back.
+// drains the worker exits and hands its share of GPU memory back; while
+// subtitle tasks are still queued the pool's keepAlive check renews this
+// timeout rather than retiring the worker.
 const asrWorkerIdleTimeout = 2 * time.Minute
 
 // errWorkerGone means the process died before it took the job, so nothing was
@@ -69,21 +71,64 @@ type asrWorker struct {
 	parked uint64
 }
 
-// asrPool keeps at most one idle process per worker key and hands a busy one
-// out to exactly one job at a time. The task runner caps how many subtitle
-// tasks run at once, which is what bounds the number of live processes.
+// asrPoolMaxWorkers caps how many recognition processes are alive at once.
+// Each loaded int8_float16 worker holds about 2 GB of GPU memory, so two fit
+// comfortably on an 8 GB card; further tasks wait for a free worker instead of
+// competing for VRAM. The task runner runs more subtitle tasks than this so one
+// task's audio extraction or LLM batches overlap another task's transcription.
+const asrPoolMaxWorkers = 2
+
+// asrPool hands each job a loaded process with the matching key and keeps up
+// to max processes alive at once: busy ones are never shared, idle ones are
+// reused by key, and when the cap is reached a job waits for one to be freed
+// (or evicts the least recently used idle process of another key). A nil
+// keepAlive retires idle processes on the idle timeout alone.
 type asrPool struct {
-	script  func() (string, error)
-	log     *slog.Logger
-	idleFor time.Duration
+	script    func() (string, error)
+	log       *slog.Logger
+	idleFor   time.Duration
+	max       int
+	keepAlive func() bool
 
 	mu      sync.Mutex
 	idle    []*asrWorker
 	idleSeq uint64
+	// live counts processes that are alive or being started; guarded by mu.
+	live int
+	// freed is closed and replaced whenever a live slot is freed or a process
+	// is parked, waking the jobs waiting in acquire.
+	freed chan struct{}
 }
 
-func newASRPool(script func() (string, error), log *slog.Logger, idleFor time.Duration) *asrPool {
-	return &asrPool{script: script, log: log, idleFor: idleFor}
+func newASRPool(script func() (string, error), log *slog.Logger, idleFor time.Duration, max int) *asrPool {
+	return &asrPool{script: script, log: log, idleFor: idleFor, max: max, freed: make(chan struct{})}
+}
+
+// setKeepAlive wires the check for whether queued work still needs a loaded
+// model. While it reports true an idle process is kept past its idle timeout
+// and checked again later, so the next task skips the model reload.
+func (p *asrPool) setKeepAlive(keep func() bool) {
+	p.mu.Lock()
+	p.keepAlive = keep
+	p.mu.Unlock()
+}
+
+// notifyLocked wakes everyone waiting for a worker slot. Callers hold p.mu.
+func (p *asrPool) notifyLocked() {
+	close(p.freed)
+	p.freed = make(chan struct{})
+}
+
+// killWorker stops w and, if this call is what killed it, frees its live slot
+// and wakes whoever is waiting for one.
+func (p *asrPool) killWorker(w *asrWorker) {
+	if !w.kill() {
+		return
+	}
+	p.mu.Lock()
+	p.live--
+	p.notifyLocked()
+	p.mu.Unlock()
 }
 
 // transcribe submits one audio file to a resident process with the given key,
@@ -103,15 +148,15 @@ func (p *asrPool) transcribe(ctx context.Context, key asrWorkerKey, job asrJob, 
 			// The job was paused or cancelled: stop the GPU work now. Killing
 			// the process also releases its memory, which is what the pause
 			// action promises.
-			w.kill()
+			p.killWorker(w)
 			return nil, ctx.Err()
 		case errors.Is(err, errWorkerGone) && attempt == 0:
 			// An idle worker that died between jobs; the job was never started.
-			w.kill()
+			p.killWorker(w)
 		default:
 			// A failure inside a job may have left the model in a bad state
 			// (a CUDA error poisons the context), so the process is not reused.
-			w.kill()
+			p.killWorker(w)
 			return nil, err
 		}
 	}
@@ -125,22 +170,53 @@ func (p *asrPool) retireIdle() {
 	p.idle = nil
 	p.mu.Unlock()
 	for _, w := range idle {
-		w.kill()
+		p.killWorker(w)
 	}
 }
 
-// acquire takes an idle worker for the key, or starts one. A dead idle worker
-// is noticed by the job that takes it (see errWorkerGone), not here.
+// acquire takes an idle worker for the key, starts one, or waits for a live
+// slot when the cap is reached. A dead idle worker is noticed by the job that
+// takes it (see errWorkerGone), not here.
 func (p *asrPool) acquire(ctx context.Context, key asrWorkerKey) (*asrWorker, error) {
-	p.mu.Lock()
-	if i := slices.IndexFunc(p.idle, func(w *asrWorker) bool { return w.key == key }); i >= 0 {
-		w := p.idle[i]
-		p.idle = slices.Delete(p.idle, i, i+1)
+	for {
+		p.mu.Lock()
+		if i := slices.IndexFunc(p.idle, func(w *asrWorker) bool { return w.key == key }); i >= 0 {
+			w := p.idle[i]
+			p.idle = slices.Delete(p.idle, i, i+1)
+			p.mu.Unlock()
+			return w, nil
+		}
+		atCapacity := p.max > 0 && p.live >= p.max
+		if atCapacity && len(p.idle) > 0 {
+			// Every slot is taken but an idle process wants a different model
+			// or setting: drop the one parked longest ago and start ours.
+			w := p.idle[0]
+			p.idle = slices.Delete(p.idle, 0, 1)
+			p.mu.Unlock()
+			p.killWorker(w)
+			continue
+		}
+		if !atCapacity {
+			p.live++
+			p.mu.Unlock()
+			w, err := p.start(ctx, key)
+			if err != nil {
+				p.mu.Lock()
+				p.live--
+				p.notifyLocked()
+				p.mu.Unlock()
+				return nil, err
+			}
+			return w, nil
+		}
+		freed := p.freed
 		p.mu.Unlock()
-		return w, nil
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-freed:
+		}
 	}
-	p.mu.Unlock()
-	return p.start(ctx, key)
 }
 
 // release parks a worker that finished its job. Its idle clock starts here.
@@ -150,6 +226,7 @@ func (p *asrPool) release(w *asrWorker) {
 	w.parked = p.idleSeq
 	p.idle = append(p.idle, w)
 	seq := p.idleSeq
+	p.notifyLocked()
 	p.mu.Unlock()
 	time.AfterFunc(p.idleFor, func() { p.expire(w, seq) })
 }
@@ -157,19 +234,32 @@ func (p *asrPool) release(w *asrWorker) {
 // expire retires a worker that has been idle since the release numbered seq.
 // Every release starts its own timer, so a worker that took another job and
 // was parked again is left to the timer of that later release: an earlier one
-// must not retire it shortly after it went idle a second time.
+// must not retire it shortly after it went idle a second time. While keepAlive
+// reports queued work the worker stays and the check repeats after another
+// idle timeout.
 func (p *asrPool) expire(w *asrWorker, seq uint64) {
 	p.mu.Lock()
 	i := slices.Index(p.idle, w)
-	if i >= 0 && w.parked != seq {
-		i = -1
+	stale := i < 0 || w.parked != seq
+	keep := p.keepAlive
+	p.mu.Unlock()
+	if stale {
+		return
 	}
-	if i >= 0 {
+	if keep != nil && keep() {
+		time.AfterFunc(p.idleFor, func() { p.expire(w, seq) })
+		return
+	}
+	p.mu.Lock()
+	i = slices.Index(p.idle, w)
+	if i >= 0 && w.parked == seq {
 		p.idle = slices.Delete(p.idle, i, i+1)
+	} else {
+		i = -1
 	}
 	p.mu.Unlock()
 	if i >= 0 {
-		w.kill()
+		p.killWorker(w)
 	}
 }
 
@@ -253,9 +343,12 @@ func (w *asrWorker) readEvents(stdout io.Reader) {
 }
 
 // kill ends the process and waits for its output to be drained, so no event of
-// a killed job can be mistaken for an answer to a later one.
-func (w *asrWorker) kill() {
+// a killed job can be mistaken for an answer to a later one. It reports whether
+// this call is the one that stopped the process; later calls do nothing.
+func (w *asrWorker) kill() bool {
+	killed := false
 	w.killOnce.Do(func() {
+		killed = true
 		if w.pid > 0 {
 			if proc, err := os.FindProcess(w.pid); err == nil {
 				_ = proc.Kill()
@@ -274,6 +367,7 @@ func (w *asrWorker) kill() {
 			// A process that refuses to die must not hang the task with it.
 		}
 	})
+	return killed
 }
 
 // run submits one job and returns its result. Only events carrying the job's
