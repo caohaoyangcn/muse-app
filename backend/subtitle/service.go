@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -26,12 +25,11 @@ import (
 var workerScript []byte
 
 const (
-	// chunkSeconds is the audio slice handed to one worker process. Twenty
-	// minutes keeps per-chunk resumability useful without paying model load
-	// cost too often.
+	// chunkSeconds is the target length of the audio slice handed to one worker
+	// process. Twenty minutes keeps per-chunk resumability useful without
+	// paying model load cost too often; actual boundaries are moved into nearby
+	// silences (see chunking.go).
 	chunkSeconds = 1200.0
-	// audioSampleRate is the mono 16 kHz PCM rate faster-whisper expects.
-	audioSampleBytes = 16000 * 2 // bytes per second of s16le mono
 )
 
 // Service owns the subtitle pipeline: audio extraction, the faster-whisper
@@ -434,44 +432,56 @@ func (s *Service) RunTask(ctx context.Context, videoID int64, reporter Reporter)
 			return fail("subtitle_audio", "提取音轨失败："+err.Error(), true)
 		}
 	}
-	duration := wavDurationSeconds(wavPath)
+	track, err := openWavTrack(wavPath)
+	if err != nil {
+		// A track left by an interrupted or older extraction may be malformed;
+		// drop it so the next attempt extracts it again.
+		_ = os.Remove(wavPath)
+		return fail("subtitle_audio", "读取音轨失败："+err.Error(), true)
+	}
+	defer track.close()
+	duration := track.duration()
 	if duration <= 0 {
 		return fail("subtitle_audio", "音轨长度无效，无法识别", false)
 	}
 
-	// 2. Speech recognition, one cached result per 20-minute chunk.
-	chunks := int(math.Ceil(duration / chunkSeconds))
-	if chunks < 1 {
-		chunks = 1
+	// 2. Speech recognition, one cached result per silence-aligned chunk. The
+	// cache is keyed by a signature of the chunk's audio, model and settings,
+	// so a moved boundary, a replaced model or a changed setting recomputes
+	// only what it affects.
+	levels, err := track.levels()
+	if err != nil {
+		return fail("subtitle_audio", "分析音轨失败："+err.Error(), true)
 	}
+	spans := planChunks(duration, detectPauses(levels), levels)
 	asrDir := filepath.Join(s.subtitleDir(videoID), "asr")
 	_ = os.MkdirAll(asrDir, 0o755)
+	model := modelFingerprint(cfg.ModelDir)
 	var segments []Segment
-	for i := 0; i < chunks; i++ {
+	for i, span := range spans {
 		if ctx.Err() != nil {
 			return RunResult{Outcome: OutcomeCancelled}
 		}
-		offset := float64(i) * chunkSeconds
-		chunkDuration := math.Min(chunkSeconds, duration-offset)
-		cached, ok := loadASRCache(asrDir, i, cfg.ModelDir)
+		stepMsg := fmt.Sprintf("第 %d/%d 段", i+1, len(spans))
+		pcmHash, err := track.hash(span.start, span.end)
+		if err != nil {
+			return fail("subtitle_audio", "读取音轨失败："+err.Error(), true)
+		}
+		signature := asrCacheSignature(cfg, model, pcmHash)
+		cached, ok := loadASRCache(asrDir, i, signature)
 		if !ok {
 			chunkWav := wavPath
-			if chunks > 1 {
+			if len(spans) > 1 {
 				chunkWav = filepath.Join(workDir, fmt.Sprintf("chunk-%03d.wav", i))
-				if err := s.cutChunk(ctx, wavPath, chunkWav, offset, chunkDuration); err != nil {
-					if ctx.Err() != nil {
-						return RunResult{Outcome: OutcomeCancelled}
-					}
+				if err := track.cut(chunkWav, span.start, span.end); err != nil {
 					return fail("subtitle_audio", "切分音轨失败："+err.Error(), true)
 				}
 			}
-			stepMsg := fmt.Sprintf("第 %d/%d 段", i+1, chunks)
-			report(int(offset), int(duration), "秒", "语音识别", stepMsg)
-			outJSON := filepath.Join(workDir, fmt.Sprintf("chunk-%03d.json", i))
-			segs, err := s.runWorker(ctx, cfg, chunkWav, outJSON, func(processed float64) {
-				report(int(offset+processed), int(duration), "秒", "语音识别", stepMsg)
+			report(int(span.start), int(duration), "秒", "语音识别", stepMsg)
+			segs, err := s.runWorker(ctx, cfg, chunkWav, filepath.Join(workDir, fmt.Sprintf("chunk-%03d.json", i)), func(processed float64) {
+				report(int(span.start+processed), int(duration), "秒", "语音识别", stepMsg)
 			})
-			if chunks > 1 {
+			if len(spans) > 1 {
 				_ = os.Remove(chunkWav)
 			}
 			if err != nil {
@@ -480,14 +490,15 @@ func (s *Service) RunTask(ctx context.Context, videoID int64, reporter Reporter)
 				}
 				return fail("subtitle_asr", "语音识别失败："+err.Error(), true)
 			}
-			cached = asrChunk{Model: cfg.ModelDir, Offset: offset, Duration: chunkDuration, Segments: segs}
+			cached = asrChunk{Model: cfg.ModelDir, Signature: signature, Offset: span.start, Duration: span.end - span.start, Segments: segs}
 			saveASRCache(asrDir, i, cached)
 		}
 		for _, seg := range cached.Segments {
-			segments = append(segments, shiftSegment(seg, offset))
+			segments = append(segments, shiftSegment(seg, span.start))
 		}
-		report(int(math.Min(offset+chunkDuration, duration)), int(duration), "秒", "语音识别", fmt.Sprintf("第 %d/%d 段", i+1, chunks))
+		report(int(span.end), int(duration), "秒", "语音识别", stepMsg)
 	}
+	pruneASRCache(asrDir, len(spans))
 
 	// 3. Deterministic cleaning and cue building before any LLM sees the text.
 	// Moan/backchannel spam is dropped here so the LLM never sees (and the
@@ -691,11 +702,12 @@ func wavUsable(path string) bool {
 }
 
 func wavDurationSeconds(path string) float64 {
-	info, err := os.Stat(path)
-	if err != nil || info.Size() <= 44 {
+	track, err := openWavTrack(path)
+	if err != nil {
 		return 0
 	}
-	return float64(info.Size()-44) / float64(audioSampleBytes)
+	defer track.close()
+	return track.duration()
 }
 
 func (s *Service) extractAudio(ctx context.Context, videoPath, wavPath string) error {
@@ -733,39 +745,24 @@ func (s *Service) extractAudio(ctx context.Context, videoPath, wavPath string) e
 	return nil
 }
 
-func (s *Service) cutChunk(ctx context.Context, wavPath, outPath string, start, duration float64) error {
-	args := []string{
-		"-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-		"-ss", fmt.Sprintf("%.3f", start), "-t", fmt.Sprintf("%.3f", duration),
-		"-i", wavPath, "-c:a", "pcm_s16le", outPath,
-	}
-	cmd := platform.CommandContext(ctx, s.ffmpegBin, args...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return errors.New(strings.TrimSpace(stderr.String()))
-	}
-	return nil
-}
-
 // ---- ASR worker ----
 
 type asrChunk struct {
-	Version  string    `json:"version"`
-	Model    string    `json:"model"`
-	Offset   float64   `json:"offset"`
-	Duration float64   `json:"duration"`
-	Segments []Segment `json:"segments"`
+	Version   string    `json:"version"`
+	Signature string    `json:"signature"`
+	Model     string    `json:"model"`
+	Offset    float64   `json:"offset"`
+	Duration  float64   `json:"duration"`
+	Segments  []Segment `json:"segments"`
 }
 
 func asrCachePath(dir string, idx int) string {
 	return filepath.Join(dir, fmt.Sprintf("chunk-%03d.json", idx))
 }
 
-func loadASRCache(dir string, idx int, model string) (asrChunk, bool) {
+// loadASRCache returns chunk idx only when it was produced for exactly this
+// signature; entries from older versions carry no signature and never match.
+func loadASRCache(dir string, idx int, signature string) (asrChunk, bool) {
 	var cached asrChunk
 	data, err := os.ReadFile(asrCachePath(dir, idx))
 	if err != nil {
@@ -774,10 +771,30 @@ func loadASRCache(dir string, idx int, model string) (asrChunk, bool) {
 	if err := json.Unmarshal(data, &cached); err != nil {
 		return cached, false
 	}
-	if cached.Version != ASRVersion || cached.Model != model {
+	if cached.Version != ASRVersion || cached.Signature == "" || cached.Signature != signature {
 		return cached, false
 	}
 	return cached, true
+}
+
+// pruneASRCache drops cached chunks beyond the planned count, left behind when
+// a change in audio or planning yields fewer chunks than a previous run.
+func pruneASRCache(dir string, count int) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, "chunk-") || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(name, "chunk-"), ".json"))
+		if err != nil || n < count {
+			continue
+		}
+		_ = os.Remove(filepath.Join(dir, name))
+	}
 }
 
 func saveASRCache(dir string, idx int, chunk asrChunk) {

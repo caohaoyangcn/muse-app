@@ -33,8 +33,9 @@ const (
 
 // ASRVersion identifies the speech-recognition request shape. Changing worker
 // flags or hallucination handling must bump it so cached chunks from the old
-// configuration are not reused.
-const ASRVersion = "asr-v2"
+// configuration are not reused. v3 adds silence-aligned chunk boundaries and
+// the per-chunk cache signature.
+const ASRVersion = "asr-v3"
 
 // PromptVersion is persisted with every generated subtitle so a future prompt
 // change can identify (and re-run) old results without touching the ASR cache.

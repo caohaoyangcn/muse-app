@@ -1,6 +1,7 @@
 package subtitle
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -46,16 +47,93 @@ func TestASRCacheRequiresCurrentVersion(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"model":"m","offset":0,"duration":10,"segments":[{"start":0,"end":1,"text":"古いキャッシュ"}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := loadASRCache(dir, 0, "m"); ok {
-		t.Fatal("cache without the current ASR version must be recomputed")
+	if _, ok := loadASRCache(dir, 0, "sig"); ok {
+		t.Fatal("cache written before per-chunk signatures must be recomputed")
 	}
-	saveASRCache(dir, 0, asrChunk{Model: "m", Offset: 0, Duration: 10, Segments: []Segment{{Start: 0, End: 1, Text: "新しいキャッシュ"}}})
-	got, ok := loadASRCache(dir, 0, "m")
+	chunk := asrChunk{Model: "m", Signature: "sig", Offset: 0, Duration: 10, Segments: []Segment{{Start: 0, End: 1, Text: "新しいキャッシュ"}}}
+	saveASRCache(dir, 0, chunk)
+	got, ok := loadASRCache(dir, 0, "sig")
 	if !ok || len(got.Segments) != 1 || got.Segments[0].Text != "新しいキャッシュ" {
 		t.Fatalf("current cache not loaded: ok=%v chunk=%+v", ok, got)
 	}
-	if _, ok := loadASRCache(dir, 0, "other-model"); ok {
-		t.Fatal("cache for a different model must be recomputed")
+	if _, ok := loadASRCache(dir, 0, "other-audio-or-settings"); ok {
+		t.Fatal("cache for different audio, model or settings must be recomputed")
+	}
+	// A saved entry without a signature must never be trusted.
+	chunk.Signature = ""
+	saveASRCache(dir, 1, chunk)
+	if _, ok := loadASRCache(dir, 1, ""); ok {
+		t.Fatal("unsigned cache must be recomputed")
+	}
+}
+
+func TestASRCacheSignatureCoversEveryInput(t *testing.T) {
+	cfg := DefaultConfig()
+	base := asrCacheSignature(cfg, "model", "pcm")
+	if base == "" || base != asrCacheSignature(cfg, "model", "pcm") {
+		t.Fatal("signature must be stable for identical inputs")
+	}
+	for name, change := range map[string]func() string{
+		"audio":   func() string { return asrCacheSignature(cfg, "model", "other-pcm") },
+		"model":   func() string { return asrCacheSignature(cfg, "other-model", "pcm") },
+		"lang":    func() string { c := cfg; c.Language = "en"; return asrCacheSignature(c, "model", "pcm") },
+		"device":  func() string { c := cfg; c.Device = "cuda"; return asrCacheSignature(c, "model", "pcm") },
+		"compute": func() string { c := cfg; c.ComputeType = "float16"; return asrCacheSignature(c, "model", "pcm") },
+	} {
+		if change() == base {
+			t.Errorf("changing %s must change the signature", name)
+		}
+	}
+}
+
+func TestModelFingerprintDetectsReplacedWeights(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "model.bin")
+	body := bytes.Repeat([]byte("A"), 128*1024)
+	if err := os.WriteFile(bin, body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := modelFingerprint(dir)
+	if before == "" || before != modelFingerprint(dir) {
+		t.Fatal("fingerprint must be stable while the model is untouched")
+	}
+	// Same size, same mtime tick on some filesystems: the head hash still
+	// tells the files apart.
+	body[0] = 'B'
+	if err := os.WriteFile(bin, body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if modelFingerprint(dir) == before {
+		t.Fatal("replacing model.bin must change the fingerprint")
+	}
+	if modelFingerprint(filepath.Join(dir, "missing")) == before {
+		t.Fatal("a different model directory must have a different fingerprint")
+	}
+}
+
+func TestPruneASRCacheDropsChunksBeyondPlan(t *testing.T) {
+	dir := t.TempDir()
+	for i := 0; i < 5; i++ {
+		if err := os.WriteFile(asrCachePath(dir, i), []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "other.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pruneASRCache(dir, 3)
+	for i := 0; i < 3; i++ {
+		if _, err := os.Stat(asrCachePath(dir, i)); err != nil {
+			t.Fatalf("chunk %d belongs to the current plan and must stay: %v", i, err)
+		}
+	}
+	for i := 3; i < 5; i++ {
+		if _, err := os.Stat(asrCachePath(dir, i)); err == nil {
+			t.Fatalf("chunk %d is stale and must be removed", i)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "other.json")); err != nil {
+		t.Fatalf("unrelated files must stay: %v", err)
 	}
 }
 
