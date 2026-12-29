@@ -34,6 +34,12 @@ import { ArrowRight, Captions, Check, Cloud, Compass, FolderSearch, Globe, Keybo
 import type { LucideIcon } from "lucide-react";
 import { WORKSPACE_RAIL_WIDTH } from "../utils/workspacePrefs";
 import { formatSubtitleBytes, subtitleDownloadPercent, subtitleUsesCustomModelDir } from "../utils/subtitle";
+import {
+  SUBTITLE_STYLE_FONT,
+  SUBTITLE_STYLE_SAMPLE,
+  SUBTITLE_STYLES,
+  type SubtitleStyleOption,
+} from "../utils/subtitleStyles";
 import { formatDateTime } from "../utils/datetime";
 import { lanAccessURL, mobileAccessURL } from "../utils/lan";
 
@@ -1890,7 +1896,7 @@ function LLMConfigSection() {
               />
               <div className="mt-2.5">
                 <CheckboxInput
-                  description="生成字幕时由 LLM 校对日语并翻译为简体中文；字幕只输出简体中文，关闭后不会生成字幕。"
+                  description="生成字幕时由 LLM 校对日语并翻译为简体中文，输出中文主字幕 + 日文次字幕的双语字幕；关闭后不会生成字幕。"
                   label="字幕润色"
                   onChange={(checked) => {
                     setSubtitlePolish(checked);
@@ -2103,6 +2109,57 @@ function TitleTranslationSection({ onOpenLLMConfig }: { onOpenLLMConfig: () => v
 }
 
 
+/** Mini preview of one bilingual subtitle look inside the settings picker. */
+function SubtitleStyleThumb({ option }: { option: SubtitleStyleOption }) {
+  const preview = option.preview;
+  return (
+    <div
+      aria-hidden="true"
+      className="relative flex h-[78px] items-end justify-center overflow-hidden rounded-[7px] pb-2.5"
+      style={{
+        background:
+          "radial-gradient(circle at 72% 30%, rgba(255, 230, 190, 0.55) 0%, transparent 25%), linear-gradient(160deg, #1a2338 0%, #39405a 55%, #141824 100%)",
+      }}
+    >
+      <div
+        className="flex flex-col items-center gap-0.5 text-center"
+        style={preview.plateBackground ? { background: preview.plateBackground, padding: "3px 7px" } : undefined}
+      >
+        <span
+          style={{
+            fontFamily: SUBTITLE_STYLE_FONT,
+            fontSize: 13,
+            lineHeight: 1.2,
+            fontWeight: preview.zhWeight,
+            color: preview.zhColor,
+            letterSpacing: "0.02em",
+            WebkitTextStroke: `${preview.zhStroke} ${preview.strokeColor}`,
+            paintOrder: "stroke fill",
+            textShadow: preview.zhShadow,
+          }}
+        >
+          {SUBTITLE_STYLE_SAMPLE.zh}
+        </span>
+        <span
+          style={{
+            fontFamily: SUBTITLE_STYLE_FONT,
+            fontSize: 8.5,
+            lineHeight: 1.2,
+            fontWeight: preview.jaWeight,
+            color: preview.jaColor,
+            letterSpacing: preview.jaTracking,
+            WebkitTextStroke: `${preview.jaStroke} ${preview.strokeColor}`,
+            paintOrder: "stroke fill",
+            textShadow: preview.jaShadow,
+          }}
+        >
+          {SUBTITLE_STYLE_SAMPLE.ja}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 /**
  * 字幕：lazy-download faster-whisper models into the Muse data directory and
  * configure the Python runtime / inference / output switches. The draft lives
@@ -2122,10 +2179,16 @@ function SubtitleSettingsSection({ onOpenLLMConfig }: { onOpenLLMConfig: () => v
   const [error, setError] = useState<string | null>(null);
   const [probeEnv, setProbeEnv] = useState<SubtitleEnvironmentStatus | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState<boolean | null>(null);
+  const [backfillQueued, setBackfillQueued] = useState<number | null>(null);
 
   useEffect(() => {
     if (!draft && setup) setDraft(setup.config);
   }, [draft, setup]);
+
+  const backfillPending = setup?.backfillPending ?? 0;
+  useEffect(() => {
+    if (backfillPending === 0) setBackfillQueued(null);
+  }, [backfillPending]);
 
   useEffect(() => {
     // A fresh server read supersedes the last manual probe result.
@@ -2197,6 +2260,28 @@ function SubtitleSettingsSection({ onOpenLLMConfig }: { onOpenLLMConfig: () => v
       invalidate();
       query.reload();
     } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runBackfill = async () => {
+    setBusy("backfill");
+    setError(null);
+    setNotice(null);
+    try {
+      const queued = await client.backfillMissingSubtitles();
+      setBackfillQueued(queued);
+      setNotice(
+        queued > 0
+          ? `已加入 ${queued} 个回填任务，可在任务中心查看进度。`
+          : "没有需要回填的历史字幕。",
+      );
+      invalidate();
+      query.reload();
+    } catch (e) {
+      setBackfillQueued(null);
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(null);
@@ -2332,7 +2417,7 @@ function SubtitleSettingsSection({ onOpenLLMConfig }: { onOpenLLMConfig: () => v
     <section className="max-w-[820px]">
       <h2 className="m-0 text-[17px] font-semibold leading-6">字幕</h2>
       <p className="mb-5 mt-1 max-w-[680px] text-[12px] leading-5 text-[var(--muted)]">
-        本地 faster-whisper 语音识别 + LLM 校对与简体中文翻译。安装包已内置运行环境；模型按需从
+        本地 faster-whisper 语音识别 + LLM 校对与中文翻译，输出带样式的中日双语字幕。安装包已内置运行环境；模型按需从
         ModelScope 下载，不随安装包分发。
       </p>
 
@@ -2515,6 +2600,98 @@ function SubtitleSettingsSection({ onOpenLLMConfig }: { onOpenLLMConfig: () => v
         </section>
 
         <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="m-0 text-[13px] font-semibold">字幕样式</h3>
+            <span className="text-[11px] text-[var(--muted)]">中文主字幕，日文小字在下方</span>
+          </div>
+          <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">
+            选择生成的双语字幕在播放器中的外观。播放器会按 ASS 内嵌样式渲染，中文为较大的主字幕、日文为较小的次字幕，另保留一份简体中文
+            .srt 兜底。
+          </p>
+          <div
+            aria-label="字幕样式"
+            className="mt-3 grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(210px,1fr))]"
+            role="radiogroup"
+          >
+            {SUBTITLE_STYLES.map((option) => {
+              const selected = (draft.style || setup.config.style) === option.id;
+              return (
+                <Button
+                  aria-checked={selected}
+                  aria-pressed={selected}
+                  className={cn(
+                    "h-auto min-w-0 flex-col items-stretch gap-2 whitespace-normal rounded-[10px] border p-2 text-left hover:bg-transparent",
+                    selected
+                      ? "border-[var(--accent)] bg-[var(--accent-bg)]"
+                      : "border-[var(--border)] bg-[var(--panel-2)]",
+                  )}
+                  disabled={saving || busy !== null}
+                  key={option.id}
+                  onClick={() => updateDraft({ style: option.id })}
+                  role="radio"
+                  variant="ghost"
+                >
+                  <SubtitleStyleThumb option={option} />
+                  <span className="flex items-center justify-between gap-2 px-0.5 text-[12.5px] font-medium text-[var(--text)]">
+                    <span>{option.name}</span>
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "grid size-3.5 shrink-0 place-items-center rounded-full border",
+                        selected ? "border-[var(--accent)] bg-[var(--accent)]" : "border-[var(--border)]",
+                      )}
+                    >
+                      {selected ? <span className="size-1.5 rounded-full bg-white" /> : null}
+                    </span>
+                  </span>
+                  <span className="block px-0.5 pb-0.5 text-[11px] leading-[1.45] text-[var(--muted)]">
+                    {option.description}
+                  </span>
+                </Button>
+              );
+            })}
+          </div>
+          <div className="my-3 h-px bg-[var(--border)]" />
+          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[8px] border border-[var(--border)] bg-[var(--panel-2)] px-3 py-2.5">
+            <div className="min-w-[220px] flex-1">
+              <div className="text-xs font-medium text-[var(--text)]">历史字幕补齐双语</div>
+              <div className="mt-0.5 text-[11px] leading-[1.55] text-[var(--muted)]">
+                {setup.backfillPending > 0
+                  ? `有 ${setup.backfillPending} 部历史字幕只有中文 .srt。可翻译一份日文回填成双语字幕，不会重新语音识别；需要可用的 LLM，每部影片会消耗若干次 LLM 请求。`
+                  : "历史字幕均已生成双语 .ass，无需再回填。"}
+              </div>
+            </div>
+            {setup.backfillPending > 0 && setup.backfillReady ? (
+              <Button
+                disabled={saving || busy !== null || backfillQueued !== null}
+                onClick={() => void runBackfill()}
+                size="sm"
+                variant="primary"
+              >
+                {busy === "backfill"
+                  ? "加入队列中…"
+                  : backfillQueued !== null
+                    ? "已加入队列"
+                    : `为 ${setup.backfillPending} 部回填双语`}
+              </Button>
+            ) : null}
+            {setup.backfillPending > 0 && !setup.backfillReady ? (
+              <Button onClick={onOpenLLMConfig} size="sm">
+                前往 LLM 配置
+              </Button>
+            ) : null}
+          </div>
+          {setup.backfillPending > 0 && !setup.backfillReady ? (
+            <p className="mb-0 mt-1.5 text-[11px] leading-[1.6] text-[var(--muted)]">
+              {setup.backfillProblem || "回填需要可用的 LLM 并开启「字幕润色」用途。"}
+            </p>
+          ) : null}
+          <p className="mb-0 mt-2.5 text-[11px] leading-[1.6] text-[var(--muted)]">
+            保存后只影响之后生成或回填的字幕；已生成的字幕可在影片详情页「重新生成」。
+          </p>
+        </section>
+
+        <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
           <h3 className="m-0 text-[13px] font-semibold">运行环境与输出</h3>
           <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">
             识别在本机进行；语言模型校对与翻译由「LLM 配置」统一管理。
@@ -2553,7 +2730,7 @@ function SubtitleSettingsSection({ onOpenLLMConfig }: { onOpenLLMConfig: () => v
                   ? !llm.subtitlePolish
                     ? "LLM 校对与翻译已关闭（「LLM 配置 → 用途 → 字幕润色」未勾选），当前不会生成字幕。"
                     : !llm.hasApiKey
-                      ? "尚未配置 LLM；配置后才会生成简体中文字幕。"
+                      ? "尚未配置 LLM；配置后才会生成中日双语字幕。"
                       : `LLM 校对与翻译复用「LLM 配置」中的${llm.provider === "custom" ? "自定义接口" : " DeepSeek"} · ${llm.model}。`
                   : "LLM 校对与翻译复用「LLM 配置」中的 OpenAI 兼容模型。"}
               </span>
@@ -2588,14 +2765,14 @@ function SubtitleSettingsSection({ onOpenLLMConfig }: { onOpenLLMConfig: () => v
 
           <div className="mt-4 border-t border-[var(--border)] pt-3.5">
             <CheckboxInput
-              description="识别后由 LLM 翻译为简体中文字幕；字幕只输出简体中文，关闭后不会调用 LLM，也不会生成字幕文件。"
+              description="识别后由 LLM 翻译为简体中文，输出中文主字幕 + 日文小字次字幕的双语字幕；关闭后不会调用 LLM，也不会生成字幕文件。"
               label="生成简体中文翻译"
               onChange={(checked) => updateDraft({ translateZh: checked })}
               value={draft.translateZh}
             />
             <div className="mt-2.5">
               <CheckboxInput
-                description="在源视频旁生成同名 .srt（简体中文），供 Infuse、MPC-HC 等播放器自动加载；不再生成 .ja.srt，删除字幕时会一并清理。"
+                description="在源视频旁生成同名 .ass（中日双语、带所选样式）和 .srt（简体中文兜底），供 Infuse、PotPlayer、MPC-HC 等播放器自动加载；删除字幕时会一并清理。"
                 label="把字幕写入影片同目录"
                 onChange={(checked) => updateDraft({ writeSidecar: checked })}
                 value={draft.writeSidecar}

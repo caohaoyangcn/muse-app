@@ -119,8 +119,16 @@ export function externalWebDAVURL(video: Video): string | null {
   return davURL(segments);
 }
 
-/** URL of the preferred generated sidecar (`<video>.srt`) in the WebDAV tree. */
-export function externalWebDAVSubtitleURL(video: Video): string | null {
+export type SubtitleFormat = "ass" | "srt";
+
+/**
+ * URL of the generated sidecar in the WebDAV tree. New subtitles prefer the
+ * styled bilingual `<video>.ass`; older records fall back to `<video>.srt`.
+ */
+export function externalWebDAVSubtitleURL(
+  video: Video,
+  format: SubtitleFormat = "ass",
+): string | null {
   if (video.sourceId > 0) return null;
   const segments = webDAVPathSegments(video.path);
   if (segments.length === 0) return null;
@@ -128,7 +136,7 @@ export function externalWebDAVSubtitleURL(video: Video): string | null {
   const dot = name.lastIndexOf(".");
   const ext = dot >= 0 ? name.slice(dot) : "";
   const base = ext ? name.slice(0, -ext.length) : name;
-  return davURL([...segments.slice(0, -1), `${base}.srt`]);
+  return davURL([...segments.slice(0, -1), `${base}.${format}`]);
 }
 
 /**
@@ -136,10 +144,15 @@ export function externalWebDAVSubtitleURL(video: Video): string | null {
  * view (the same paths Infuse sees when added as a WebDAV source); remote or
  * malformed entries fall back to the legacy stream endpoint.
  */
-export function externalPlaybackLinks(video: Video, hasSubtitle = false): ExternalPlaybackLinks {
+export function externalPlaybackLinks(
+  video: Video,
+  subtitle: SubtitleFormat | boolean = false,
+): ExternalPlaybackLinks {
   const webdavURL = externalWebDAVURL(video);
   if (!webdavURL) return { videoURL: externalStreamURL(video.id) };
-  const subtitleURL = hasSubtitle ? externalWebDAVSubtitleURL(video) : null;
+  const format: SubtitleFormat | null =
+    subtitle === true ? "ass" : subtitle === false ? null : subtitle;
+  const subtitleURL = format ? externalWebDAVSubtitleURL(video, format) : null;
   return subtitleURL ? { videoURL: webdavURL, subtitleURL } : { videoURL: webdavURL };
 }
 

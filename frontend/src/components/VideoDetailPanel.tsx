@@ -153,7 +153,23 @@ function SubtitleSection({
   const percent = subtitlePercent(state);
   const stepLabel = subtitleStepLabel(state);
   const sidecars = subtitleSidecarNames(state);
-  const badge = subtitleBadge(phase, pipelinePaused);
+  const isBackfillTask = Boolean(task?.title?.includes("回填"));
+  const legacyChineseOnly = Boolean(record?.hasZh && record?.hasAss !== true);
+  const backfilledPartial = Boolean(
+    record?.hasZh &&
+      record?.hasAss === true &&
+      record.status === "partial" &&
+      record.message?.startsWith("已回填日文"),
+  );
+  const backfillBlocked =
+    setup && !setup.backfillReady
+      ? setup.backfillProblem || "需要可用的 LLM 并开启「字幕润色」用途。"
+      : undefined;
+  const baseBadge = subtitleBadge(phase, pipelinePaused);
+  const badge =
+    phase === "running" && isBackfillTask
+      ? { label: "回填中", variant: "purple" as const }
+      : baseBadge;
   const setupLoading = setupQuery.loading && !setup;
   const activeDownload = setup?.modelReady ? null : activeSubtitleDownload(setup);
   const modelMissing = Boolean(setup && !activeDownload && !setup.modelReady);
@@ -198,6 +214,7 @@ function SubtitleSection({
 
   const enqueue = (force: boolean) =>
     run(force ? "regenerate" : "generate", () => client.enqueueVideoSubtitle(video.id, force));
+  const backfill = () => void run("backfill", () => client.backfillVideoSubtitle(video.id));
   const pauseTask = () => {
     if (!task) return;
     void run("pause", () => client.pauseTask(task.id));
@@ -326,7 +343,7 @@ function SubtitleSection({
                 <p className="m-0">
                   {pipelinePaused
                     ? "字幕管线已暂停，此时加入的影片会停在队列中，不占用 GPU。"
-                    : "尚未为该影片生成字幕。加入后将在后台识别日语语音、由 LLM 校对并翻译为简体中文，生成的同名 .srt（简体中文）会放在影片同目录。"}
+                    : "尚未为该影片生成字幕。加入后将在后台识别日语语音、由 LLM 校对并翻译为简体中文，生成的同名 .ass（中日双语）与 .srt（简体中文兜底）会放在影片同目录。"}
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <Button
@@ -362,7 +379,11 @@ function SubtitleSection({
 
           {state && phase === "queued" ? (
             <>
-              <p className="m-0">已加入队列，等待 GPU 空闲后开始。</p>
+              <p className="m-0">
+                {isBackfillTask
+                  ? "已加入队列，等待前面的字幕任务完成后开始回填。"
+                  : "已加入队列，等待 GPU 空闲后开始。"}
+              </p>
               {stepLabel ? <p className="m-0 mt-1 text-[var(--muted)]">{stepLabel}</p> : null}
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <Button
@@ -386,12 +407,12 @@ function SubtitleSection({
 
           {state && phase === "running" ? (
             <>
-              <p className="m-0">{stepLabel || "语音识别中…"}</p>
+              <p className="m-0">{stepLabel || (isBackfillTask ? "正在回填日语…" : "语音识别中…")}</p>
               <div className="mt-1.5">
                 <ProgressBar
                   isIndeterminate={percent === null}
                   isLabelHidden
-                  label="字幕生成进度"
+                  label={isBackfillTask ? "字幕回填进度" : "字幕生成进度"}
                   value={percent ?? 0}
                   variant="accent"
                 />
@@ -414,14 +435,20 @@ function SubtitleSection({
                 </Button>
               </div>
               <p className="mt-2 text-[var(--faint)]">
-                暂停会立即停止识别进程释放 GPU；已完成片段保留，继续时从断点续跑。
+                {isBackfillTask
+                  ? "暂停会停止本次翻译请求；已完成批次保留，继续时从断点续跑。"
+                  : "暂停会立即停止识别进程释放 GPU；已完成片段保留，继续时从断点续跑。"}
               </p>
             </>
           ) : null}
 
           {state && phase === "paused" ? (
             <>
-              <p className="m-0">任务已暂停，GPU 空闲。进度与已完成片段已保留。</p>
+              <p className="m-0">
+                {isBackfillTask
+                  ? "回填任务已暂停，已完成的翻译批次已保留。"
+                  : "任务已暂停，GPU 空闲。进度与已完成片段已保留。"}
+              </p>
               {stepLabel ? <p className="m-0 mt-1 text-[var(--muted)]">{stepLabel}</p> : null}
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <Button
@@ -452,6 +479,20 @@ function SubtitleSection({
           {state && phase === "ready" ? (
             <>
               <p className="m-0">{subtitleSummary(state)}</p>
+              {legacyChineseOnly ? (
+                <p className="m-0 mt-1 text-[var(--faint)]">
+                  这是历史字幕：目前只有中文 <code>.srt</code>，还没有双语 <code>.ass</code>。
+                </p>
+              ) : null}
+              {legacyChineseOnly && backfillBlocked ? (
+                <div className="mt-2">
+                  <Banner
+                    description={backfillBlocked}
+                    status="warning"
+                    title="暂时无法回填双语"
+                  />
+                </div>
+              ) : null}
               {sidecars.length > 0 ? (
                 <p className="m-0 mt-1 text-[var(--faint)]">
                   已写入影片同目录：
@@ -468,6 +509,23 @@ function SubtitleSection({
                 </p>
               )}
               <div className="mt-2 flex flex-wrap items-center gap-2">
+                {legacyChineseOnly ? (
+                  <Button
+                    disabled={busy !== null || !!backfillBlocked}
+                    icon={<Icon className="size-3.5" name="sparkles" />}
+                    onClick={backfill}
+                    size="sm"
+                    title={backfillBlocked}
+                    variant="primary"
+                  >
+                    {busy === "backfill" ? "加入中…" : "回填双语"}
+                  </Button>
+                ) : null}
+                {legacyChineseOnly && backfillBlocked ? (
+                  <Button onClick={() => onOpenSettings?.("llm")} size="sm">
+                    前往 LLM 配置
+                  </Button>
+                ) : null}
                 <Button
                   disabled={busy !== null || !!generateBlocked}
                   onClick={() => void enqueue(true)}
@@ -485,6 +543,11 @@ function SubtitleSection({
                   删除字幕
                 </Button>
               </div>
+              {legacyChineseOnly && !backfillBlocked ? (
+                <p className="mt-2 text-[var(--faint)]">
+                  回填会把已有中文翻译一份日文并生成双语 .ass 与中文 .srt 兜底，不重新识别音轨。
+                </p>
+              ) : null}
             </>
           ) : null}
 
@@ -496,16 +559,42 @@ function SubtitleSection({
                   <Banner description={record.error} status="warning" title="部分批次未完成" />
                 </div>
               ) : null}
+              {backfilledPartial && backfillBlocked ? (
+                <div className="mt-2">
+                  <Banner
+                    description={backfillBlocked}
+                    status="warning"
+                    title="暂时无法补全日文"
+                  />
+                </div>
+              ) : null}
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <Button
-                  disabled={busy !== null || !!generateBlocked}
-                  onClick={() => void enqueue(false)}
-                  size="sm"
-                  title={generateBlocked}
-                  variant="primary"
-                >
-                  {busy === "generate" ? "提交中…" : "重试"}
-                </Button>
+                {backfilledPartial ? (
+                  <Button
+                    disabled={busy !== null || !!backfillBlocked}
+                    onClick={backfill}
+                    size="sm"
+                    title={backfillBlocked}
+                    variant="primary"
+                  >
+                    {busy === "backfill" ? "加入中…" : "补全日文"}
+                  </Button>
+                ) : (
+                  <Button
+                    disabled={busy !== null || !!generateBlocked}
+                    onClick={() => void enqueue(false)}
+                    size="sm"
+                    title={generateBlocked}
+                    variant="primary"
+                  >
+                    {busy === "generate" ? "提交中…" : "重试"}
+                  </Button>
+                )}
+                {backfilledPartial && backfillBlocked ? (
+                  <Button onClick={() => onOpenSettings?.("llm")} size="sm">
+                    前往 LLM 配置
+                  </Button>
+                ) : null}
                 <Button
                   disabled={busy !== null || !!generateBlocked}
                   onClick={() => void enqueue(true)}
@@ -523,6 +612,11 @@ function SubtitleSection({
                   删除字幕
                 </Button>
               </div>
+              {backfilledPartial ? (
+                <p className="mt-2 text-[var(--faint)]">
+                  「补全日文」只重试未完成的中文→日文翻译，已完成批次直接复用。
+                </p>
+              ) : null}
             </>
           ) : null}
 
@@ -572,7 +666,7 @@ function SubtitleSection({
           <DialogCloseButton />
           <h3 className="m-0 text-sm font-semibold">删除这部影片的字幕？</h3>
           <p className="mt-2 text-xs leading-5 text-[var(--muted)]">
-            会删除 Muse 数据目录中的字幕、识别缓存，以及影片同目录生成的 .srt（含旧版 .ja.srt）；影片文件本身不受影响。
+            会删除 Muse 数据目录中的字幕、识别缓存，以及影片同目录生成的 .ass / .srt（含旧版 .ja.srt）；影片文件本身不受影响。
           </p>
           <div className="mt-4 flex justify-end gap-2">
             <Button

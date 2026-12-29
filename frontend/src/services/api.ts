@@ -82,6 +82,8 @@ import {
   QueryTasks,
   GetVideoSubtitle,
   EnqueueVideoSubtitle,
+  EnqueueVideoSubtitleBackfill,
+  BackfillMissingSubtitles,
   CancelVideoSubtitle,
   DeleteVideoSubtitle,
   GetSubtitlePipelineState,
@@ -422,6 +424,10 @@ export const enqueueVideoSubtitle = (
   videoId: number,
   force = false,
 ): Promise<VideoSubtitleState> => EnqueueVideoSubtitle(videoId, force);
+export const backfillVideoSubtitle = (
+  videoId: number,
+): Promise<VideoSubtitleState> => EnqueueVideoSubtitleBackfill(videoId);
+export const backfillMissingSubtitles = (): Promise<number> => BackfillMissingSubtitles();
 export const cancelVideoSubtitle = (videoId: number): Promise<void> =>
   CancelVideoSubtitle(videoId);
 export const deleteVideoSubtitle = (videoId: number): Promise<void> =>

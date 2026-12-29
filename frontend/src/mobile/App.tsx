@@ -36,6 +36,7 @@ import {
   playerByID,
   savePreferredPlayer,
   type ExternalPlayerID,
+  type SubtitleFormat,
 } from "./externalPlayers";
 import { parseRoute, routeHref, type Route, type Tab } from "./router";
 import { newScrollKey, rememberScroll, restoreScroll } from "./scrollMemory";
@@ -129,17 +130,17 @@ export default function App() {
   });
   const drawerTotal = drawerQuery.data?.length;
   // Same local favorites the /dav tree exposes: used to attach the preferred
-  // generated subtitle to a one-click Infuse launch.
+  // generated subtitle to a one-click Infuse launch. Newer records carry the
+  // styled bilingual .ass; older ones only have the Chinese .srt fallback.
   const webdavQuery = useLiveQuery(() => webdavEntries(), "mobile:webdav-entries");
-  const subtitleVideoIDs = useMemo(
-    () =>
-      new Set(
-        (webdavQuery.data ?? [])
-          .filter((entry) => entry.hasZh)
-          .map((entry) => entry.id),
-      ),
-    [webdavQuery.data],
-  );
+  const subtitleFormats = useMemo(() => {
+    const formats = new Map<number, SubtitleFormat>();
+    for (const entry of webdavQuery.data ?? []) {
+      if (entry.hasAss) formats.set(entry.id, "ass");
+      else if (entry.hasZh) formats.set(entry.id, "srt");
+    }
+    return formats;
+  }, [webdavQuery.data]);
   const playlistIndex = usePlaylistIndex();
 
   const [playerVideo, setPlayerVideo] = useState<Video | null>(null);
@@ -380,7 +381,7 @@ export default function App() {
 
       markVideoOpened(video.id);
 
-      const links = externalPlaybackLinks(video, subtitleVideoIDs.has(video.id));
+      const links = externalPlaybackLinks(video, subtitleFormats.get(video.id) ?? false);
       const uri = playerByID(playerID).buildURL(video, links);
       launchTimer.current = window.setTimeout(() => {
         launchTimer.current = null;
@@ -397,7 +398,7 @@ export default function App() {
         setPlayerVideo(video);
       }
     },
-    [cancelPendingLaunch, subtitleVideoIDs],
+    [cancelPendingLaunch, subtitleFormats],
   );
 
   const requestPlay = useCallback(
@@ -445,10 +446,10 @@ export default function App() {
     const copied = await copyText(
       playerVideo.sourceId > 0 && playerVideo.cloudUrl
         ? playerVideo.cloudUrl
-        : externalPlaybackLinks(playerVideo, subtitleVideoIDs.has(playerVideo.id)).videoURL,
+        : externalPlaybackLinks(playerVideo, subtitleFormats.get(playerVideo.id) ?? false).videoURL,
     );
     toast(copied ? "已复制播放地址" : "复制失败，请手动复制", copied ? "info" : "error");
-  }, [playerVideo, subtitleVideoIDs, toast]);
+  }, [playerVideo, subtitleFormats, toast]);
 
   const openVideo = useCallback(
     (video: Video) => navigate({ kind: "detail", videoId: video.id }),

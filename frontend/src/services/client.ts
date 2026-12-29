@@ -83,6 +83,10 @@ export interface MuseClient {
   // ---- subtitle pipeline ----
   videoSubtitle(videoId: number): Promise<VideoSubtitleState>;
   enqueueVideoSubtitle(videoId: number, force?: boolean): Promise<VideoSubtitleState>;
+  /** 把已有中文字幕翻译回日文，生成双语 ASS（不重新识别）。 */
+  backfillVideoSubtitle(videoId: number): Promise<VideoSubtitleState>;
+  /** 为所有缺双语 ASS 的历史中文字幕排队回填，返回排队数量。 */
+  backfillMissingSubtitles(): Promise<number>;
   cancelVideoSubtitle(videoId: number): Promise<void>;
   deleteVideoSubtitle(videoId: number): Promise<void>;
   subtitlePipelineState(): Promise<SubtitlePipelineState>;
@@ -179,6 +183,8 @@ export const client: MuseClient = {
   retryTask: (id) => bound().retryTask(id),
   videoSubtitle: (videoId) => bound().videoSubtitle(videoId),
   enqueueVideoSubtitle: (videoId, force) => bound().enqueueVideoSubtitle(videoId, force),
+  backfillVideoSubtitle: (videoId) => bound().backfillVideoSubtitle(videoId),
+  backfillMissingSubtitles: () => bound().backfillMissingSubtitles(),
   cancelVideoSubtitle: (videoId) => bound().cancelVideoSubtitle(videoId),
   deleteVideoSubtitle: (videoId) => bound().deleteVideoSubtitle(videoId),
   subtitlePipelineState: () => bound().subtitlePipelineState(),

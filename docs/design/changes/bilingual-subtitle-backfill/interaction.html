@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>历史字幕回填双语 · 交互稿</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg:#17171b; --panel:#1d1d23; --panel2:#232329; --border:#32323a;
+    --text:#e9e9ec; --muted:#9b9ba5; --faint:#6f707c; --accent:#7c5cff;
+    --accentBg:#7c5cff22; --ok:#7ad9a2; --warn:#f0c36a; --danger:#f07a7a;
+    --radius:10px; --container:12px;
+  }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; background:var(--bg); color:var(--text);
+    font:13px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;
+    padding:20px 24px 56px;
+  }
+  .page { max-width:1100px; margin:0 auto; }
+  h1 { font-size:20px; margin:0 0 2px; font-weight:600; }
+  .sub { color:var(--muted); margin:0 0 16px; font-size:12px; }
+  .review {
+    display:flex; flex-wrap:wrap; gap:12px 16px; align-items:center;
+    padding:10px 14px; margin-bottom:18px; background:var(--panel);
+    border:1px solid var(--border); border-radius:var(--container);
+    position:sticky; top:8px; z-index:10;
+  }
+  .review .tag { color:var(--faint); font-size:11px; }
+  .seg { display:inline-flex; flex-wrap:wrap; gap:2px; padding:2px; background:var(--panel2); border:1px solid var(--border); border-radius:8px; }
+  .seg button {
+    appearance:none; border:0; background:transparent; color:var(--muted);
+    font:inherit; font-size:12px; padding:4px 9px; border-radius:6px; cursor:pointer;
+  }
+  .seg button[aria-pressed="true"] { background:var(--accent); color:#fff; }
+  .stage { display:none; }
+  .stage[data-active="true"] { display:block; }
+  .card {
+    width:min(390px,100%); background:var(--panel); border:1px solid var(--border);
+    border-radius:var(--radius); padding:14px;
+  }
+  .wide { width:min(760px,100%); }
+  .card h2 { font-size:13px; margin:0; font-weight:600; }
+  .card h3 { font-size:13px; margin:0; font-weight:600; }
+  .head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .badge {
+    display:inline-flex; align-items:center; height:20px; padding:0 7px;
+    border-radius:999px; font-size:10.5px; border:1px solid var(--border);
+    color:var(--muted); background:var(--panel2);
+  }
+  .badge.ok { color:var(--ok); border-color:#7ad9a244; background:#7ad9a215; }
+  .badge.warn { color:var(--warn); border-color:#f0c36a44; background:#f0c36a15; }
+  .badge.accent { color:#c5b8ff; border-color:#7c5cff55; background:var(--accentBg); }
+  .body { margin-top:8px; font-size:11.5px; line-height:1.7; color:var(--muted); }
+  .body p { margin:0; }
+  .body p + p { margin-top:4px; }
+  .faint { color:var(--faint); }
+  .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  .btn {
+    appearance:none; display:inline-flex; align-items:center; gap:5px;
+    height:28px; padding:0 10px; border-radius:7px; font:inherit; font-size:11.5px;
+    color:var(--text); background:var(--panel2); border:1px solid var(--border); cursor:pointer;
+  }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .btn.danger { color:var(--danger); }
+  .btn[disabled] { opacity:.45; cursor:not-allowed; }
+  .hint { margin-top:7px; font-size:10.5px; line-height:1.55; color:var(--faint); }
+  .banner {
+    margin-top:10px; padding:9px 11px; border-radius:8px; border:1px solid #f0c36a55;
+    background:#f0c36a12; color:var(--warn); font-size:11px; line-height:1.6;
+  }
+  .banner.error { border-color:#f07a7a55; background:#f07a7a12; color:var(--danger); }
+  .banner strong { display:block; color:var(--text); font-weight:600; margin-bottom:2px; }
+  .progress { height:6px; margin-top:8px; border-radius:999px; background:var(--panel2); overflow:hidden; }
+  .progress i { display:block; height:100%; width:42%; background:var(--accent); border-radius:999px; }
+  .divider { height:1px; background:var(--border); margin:14px 0 10px; }
+  .backfill-row {
+    display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+    gap:10px; padding:10px 12px; border:1px solid var(--border);
+    border-radius:8px; background:var(--panel2);
+  }
+  .backfill-row .copy { min-width:220px; flex:1; }
+  .backfill-row strong { display:block; font-size:12px; font-weight:600; color:var(--text); }
+  .backfill-row span { display:block; margin-top:2px; font-size:11px; line-height:1.55; color:var(--muted); }
+  .styles {
+    display:grid; gap:10px; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); margin-top:12px;
+  }
+  .style-card {
+    height:76px; border-radius:10px; border:1px solid var(--border); background:var(--panel2);
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
+  }
+  .style-card b { font-size:13px; letter-spacing:.04em; }
+  .style-card i { font-size:8.5px; font-style:normal; color:#e8c98e; letter-spacing:.1em; }
+  .note { margin-top:10px; font-size:11px; color:var(--muted); line-height:1.6; }
+  .ok-text { margin-top:8px; font-size:11px; color:var(--ok); }
+  .path { font-family:ui-monospace,Consolas,monospace; font-size:10.5px; color:var(--muted); }
+  .legend { margin-top:16px; padding:10px 12px; border:1px dashed var(--border); border-radius:8px; color:var(--faint); font-size:11px; line-height:1.7; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>历史字幕回填双语</h1>
+  <p class="sub">已有简体中文 .srt 的历史字幕，用 LLM 翻译一份日文回填为双语 .ass + 中文 .srt 兜底。无需重新语音识别。仅桌面端。</p>
+
+  <div class="review" role="toolbar" aria-label="评审状态切换">
+    <span class="tag">状态</span>
+    <div class="seg" id="stateSeg"></div>
+    <span class="tag">改动入口：影片详情「字幕」卡片 / 设置 → 字幕 → 字幕样式下方</span>
+  </div>
+
+  <!-- 1. 详情：历史字幕（只有中文，无 .ass） -->
+  <div class="stage" data-state="detail-legacy">
+    <div class="card">
+      <div class="head">
+        <h2>字幕</h2>
+        <span class="badge ok">已生成中文字幕</span>
+      </div>
+      <div class="body">
+        <p>已生成中文字幕 · 42 条</p>
+        <p class="faint">这是历史字幕：目前只有中文 <span class="path">.srt</span>，还没有双语 <span class="path">.ass</span>。</p>
+        <div class="actions">
+          <button class="btn primary" type="button">✦ 回填双语</button>
+          <button class="btn" type="button">重新生成</button>
+          <button class="btn danger" type="button">删除字幕</button>
+        </div>
+        <p class="hint">回填会把已有中文翻译一份日文并生成双语 <span class="path">.ass</span> 与中文 <span class="path">.srt</span> 兜底，不重新识别音轨。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. 详情：回填中 -->
+  <div class="stage" data-state="detail-backfilling">
+    <div class="card">
+      <div class="head">
+        <h2>字幕</h2>
+        <span class="badge accent">回填中</span>
+      </div>
+      <div class="body">
+        <p>正在回填日语 · 第 3/8 批</p>
+        <div class="progress" aria-label="回填进度"><i></i></div>
+        <div class="actions">
+          <button class="btn" type="button">暂停</button>
+          <button class="btn danger" type="button">取消</button>
+        </div>
+        <p class="hint">按批次保存结果；暂停或中断后继续时会复用已完成的批次。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. 详情：回填完成 -->
+  <div class="stage" data-state="detail-backfilled">
+    <div class="card">
+      <div class="head">
+        <h2>字幕</h2>
+        <span class="badge ok">已生成双语字幕</span>
+      </div>
+      <div class="body">
+        <p>已生成中日双语字幕 · 42 条</p>
+        <p class="faint">已写入影片同目录：<span class="path">SSIS-001.ass</span>、<span class="path">SSIS-001.srt</span></p>
+        <div class="actions">
+          <button class="btn" type="button">重新生成</button>
+          <button class="btn danger" type="button">删除字幕</button>
+        </div>
+        <p class="hint">回填入口只在缺少双语 <span class="path">.ass</span> 的历史字幕上显示。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. 详情：部分完成 -->
+  <div class="stage" data-state="detail-partial">
+    <div class="card">
+      <div class="head">
+        <h2>字幕</h2>
+        <span class="badge warn">部分完成</span>
+      </div>
+      <div class="body">
+        <p>已回填日文并生成中日双语字幕，共 42 条；第 4 批日文回填失败，保留中文字幕</p>
+        <div class="banner">
+          <strong>部分日文未回填</strong>
+          第 4 批日文回填失败，保留中文字幕（LLM 服务暂时不可用）；2 行缺少日文译文，仅显示中文字幕。
+        </div>
+        <div class="actions">
+          <button class="btn primary" type="button">补全日文</button>
+          <button class="btn" type="button">重新生成</button>
+          <button class="btn danger" type="button">删除字幕</button>
+        </div>
+        <p class="hint">「补全日文」只重试未完成的中文→日文翻译，已完成批次直接复用。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. 详情：LLM 未就绪 -->
+  <div class="stage" data-state="detail-llm">
+    <div class="card">
+      <div class="head">
+        <h2>字幕</h2>
+        <span class="badge ok">已生成中文字幕</span>
+      </div>
+      <div class="body">
+        <p>已生成中文字幕 · 42 条</p>
+        <div class="banner">
+          <strong>暂时无法回填双语</strong>
+          LLM 的「字幕润色」用途未启用；请到 设置 → LLM 配置 → 用途 开启。
+        </div>
+        <div class="actions">
+          <button class="btn primary" type="button" disabled>回填双语</button>
+          <button class="btn" type="button">前往 LLM 配置</button>
+          <button class="btn danger" type="button">删除字幕</button>
+        </div>
+        <p class="hint">回填需要可用的 LLM；不会消耗语音识别模型或 GPU。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. 设置：有待回填历史字幕 -->
+  <div class="stage" data-state="settings-pending">
+    <div class="card wide">
+      <div class="head">
+        <h3>字幕样式</h3>
+        <span class="badge">中文主字幕，日文小字在下方</span>
+      </div>
+      <div class="body">
+        <p>选择生成的双语字幕在播放器中的外观。播放器会按 ASS 内嵌样式渲染，中文为较大的主字幕、日文为较小的次字幕，另保留一份简体中文 .srt 兜底。</p>
+      </div>
+      <div class="styles">
+        <div class="style-card"><b style="color:#fff8ec">你好，最近还好吗</b><i>こんにちは、元気ですか</i></div>
+        <div class="style-card"><b style="color:#fff">好久不见</b><i>お久しぶりです</i></div>
+        <div class="style-card"><b style="color:#fff">下次再约</b><i>また今度ね</i></div>
+      </div>
+      <div class="divider"></div>
+      <div class="backfill-row">
+        <div class="copy">
+          <strong>历史字幕补齐双语</strong>
+          <span>有 12 部历史字幕只有中文 .srt。可翻译一份日文回填成双语字幕，不会重新语音识别；需要可用的 LLM，每部影片会消耗若干次 LLM 请求。</span>
+        </div>
+        <button class="btn primary" type="button">为 12 部回填双语</button>
+      </div>
+      <p class="note">保存样式后只影响之后生成或回填的字幕；已生成的双语字幕可在影片详情页「重新生成」。</p>
+    </div>
+  </div>
+
+  <!-- 7. 设置：回填已加入队列 -->
+  <div class="stage" data-state="settings-queued">
+    <div class="card wide">
+      <div class="head">
+        <h3>字幕样式</h3>
+      </div>
+      <div class="divider" style="margin-top:12px"></div>
+      <div class="backfill-row">
+        <div class="copy">
+          <strong>历史字幕补齐双语</strong>
+          <span>有 12 部历史字幕只有中文 .srt。任务会按顺序逐部回填，可在任务中心查看进度。</span>
+        </div>
+        <button class="btn primary" type="button" disabled>已加入队列</button>
+      </div>
+      <p class="ok-text">已加入 12 个回填任务，可在任务中心查看进度。</p>
+    </div>
+  </div>
+
+  <!-- 8. 设置：LLM 未就绪 -->
+  <div class="stage" data-state="settings-llm">
+    <div class="card wide">
+      <div class="head">
+        <h3>字幕样式</h3>
+      </div>
+      <div class="divider" style="margin-top:12px"></div>
+      <div class="backfill-row">
+        <div class="copy">
+          <strong>历史字幕补齐双语</strong>
+          <span>有 12 部历史字幕只有中文 .srt。回填需要可用的 LLM 并开启「字幕润色」用途。</span>
+        </div>
+        <button class="btn" type="button">前往 LLM 配置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 9. 设置：全部已回填 -->
+  <div class="stage" data-state="settings-none">
+    <div class="card wide">
+      <div class="head">
+        <h3>字幕样式</h3>
+      </div>
+      <div class="divider" style="margin-top:12px"></div>
+      <div class="backfill-row">
+        <div class="copy">
+          <strong>历史字幕补齐双语</strong>
+          <span>历史字幕均已生成双语 .ass，无需再回填。</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="legend">
+    说明：本稿新增两类用户可见入口——影片详情「字幕」卡片的历史字幕「回填双语」/部分完成「补全日文」按钮，以及设置 → 字幕样式下方的批量「历史字幕补齐双语」行。
+    回填走独立任务模式（payload <span class="path">mode=backfill</span>），解析既有 <span class="path">zh.srt</span> 后用 LLM 日中翻译，不重新跑 ASR；批次结果写入 <span class="path">subtitles/&lt;id&gt;/llm/backfill-ja-*.json</span> 以便暂停/失败续跑。
+  </div>
+</div>
+
+<script>
+  const states = [
+    ["detail-legacy", "详情·历史字幕"],
+    ["detail-backfilling", "详情·回填中"],
+    ["detail-backfilled", "详情·已完成"],
+    ["detail-partial", "详情·部分完成"],
+    ["detail-llm", "详情·LLM 未就绪"],
+    ["settings-pending", "设置·待回填"],
+    ["settings-queued", "设置·已入队"],
+    ["settings-llm", "设置·LLM 未就绪"],
+    ["settings-none", "设置·无需回填"],
+  ];
+  const seg = document.getElementById("stateSeg");
+  const stages = [...document.querySelectorAll(".stage")];
+  function show(id) {
+    for (const st of stages) st.dataset.active = String(st.dataset.state === id);
+    for (const btn of seg.querySelectorAll("button")) btn.setAttribute("aria-pressed", String(btn.dataset.id === id));
+    history.replaceState(null, "", "#" + id);
+  }
+  for (const [id, label] of states) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.dataset.id = id;
+    btn.textContent = label;
+    btn.addEventListener("click", () => show(id));
+    seg.appendChild(btn);
+  }
+  const initial = location.hash.slice(1);
+  show(states.some(([id]) => id === initial) ? initial : "detail-legacy");
+</script>
+</body>
+</html>

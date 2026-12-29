@@ -183,6 +183,8 @@ export type WebDAVEntry = {
   fileSize: number;
   updatedAt: number;
   hasZh: boolean;
+  /** Styled bilingual ASS available (newer records); otherwise only SRT exists. */
+  hasAss?: boolean;
   subtitleUpdatedAt: number;
 };
 
@@ -265,6 +267,15 @@ export function enqueueVideoSubtitle(
   force = false,
 ): Promise<VideoSubtitleState> {
   return jsonRequest<VideoSubtitleState>(`${API}/videos/${videoId}/subtitle`, "POST", { force });
+}
+
+export function backfillVideoSubtitle(videoId: number): Promise<VideoSubtitleState> {
+  return jsonRequest<VideoSubtitleState>(`${API}/videos/${videoId}/subtitle/backfill`, "POST");
+}
+
+export async function backfillMissingSubtitles(): Promise<number> {
+  const result = await jsonRequest<{ queued: number }>(`${API}/subtitles/backfill`, "POST");
+  return result.queued ?? 0;
 }
 
 export function cancelVideoSubtitle(videoId: number): Promise<void> {

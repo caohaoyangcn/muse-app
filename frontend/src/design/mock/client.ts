@@ -65,6 +65,7 @@ function subtitleRecord(videoId: number, status: string): NonNullable<VideoSubti
     status,
     language: "ja",
     hasZh: status === "ready",
+    hasAss: status === "ready" && Boolean(existing?.hasAss),
     durationMs: existing?.durationMs ?? 0,
     segmentCount: existing?.segmentCount ?? 0,
     progress: status === "ready" ? 1 : status === "queued" || status === "paused" ? 0 : 0.42,
@@ -161,6 +162,7 @@ let mockSubtitleConfig: SubtitleConfig = {
   language: "ja",
   translateZh: true,
   writeSidecar: true,
+  style: "warm",
   downloadSource: "auto",
 };
 const mockSubtitleEnvironment: SubtitleEnvironmentStatus = {
@@ -201,6 +203,9 @@ function mockSubtitleSetup(): SubtitleSetupState {
     modelReady,
     modelProblem: modelReady ? undefined : "字幕模型尚未下载",
     ready: modelReady && mockSubtitleEnvironment.available,
+    backfillPending: [...mockSubtitles.values()].filter((record) => record.hasZh && !record.hasAss)
+      .length,
+    backfillReady: true,
   };
 }
 
@@ -369,6 +374,30 @@ export const mockClient: MuseClient = {
     void force;
     subtitleRecord(videoId, mockSubtitlePaused ? "paused" : "queued");
     return afterWrite(subtitleStateFor(videoId));
+  },
+  backfillVideoSubtitle: (videoId) => {
+    const existing = mockSubtitles.get(videoId);
+    if (!existing || !existing.hasZh) {
+      return Promise.reject(new Error("该影片还没有中文字幕，无法回填双语"));
+    }
+    mockSubtitles.set(videoId, {
+      ...existing,
+      status: "ready",
+      hasAss: true,
+      message: "已回填日文并生成中日双语字幕",
+      sidecarFiles: ["SSIS-001.ass", "SSIS-001.srt"],
+      updatedAt: Date.now(),
+    });
+    return afterWrite(subtitleStateFor(videoId));
+  },
+  backfillMissingSubtitles: () => {
+    let queued = 0;
+    for (const [videoId, record] of mockSubtitles) {
+      if (!record.hasZh || record.hasAss) continue;
+      mockSubtitles.set(videoId, { ...record, status: "ready", hasAss: true });
+      queued += 1;
+    }
+    return afterWrite(queued);
   },
   cancelVideoSubtitle: (videoId) => {
     subtitleRecord(videoId, "cancelled");

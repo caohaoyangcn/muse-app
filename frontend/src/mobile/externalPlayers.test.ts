@@ -74,8 +74,13 @@ describe("externalPlaybackLinks", () => {
     const base = `${window.location.origin}/dav/E/${encodeURIComponent("视频 收藏")}/2026`;
 
     expect(externalWebDAVURL(video)).toBe(`${base}/SSIS-001.mp4?key=abcdefghijklmnop`);
-    expect(externalWebDAVSubtitleURL(video)).toBe(`${base}/SSIS-001.srt?key=abcdefghijklmnop`);
+    expect(externalWebDAVSubtitleURL(video)).toBe(`${base}/SSIS-001.ass?key=abcdefghijklmnop`);
+    expect(externalWebDAVSubtitleURL(video, "srt")).toBe(`${base}/SSIS-001.srt?key=abcdefghijklmnop`);
     expect(externalPlaybackLinks(video, true)).toEqual({
+      videoURL: `${base}/SSIS-001.mp4?key=abcdefghijklmnop`,
+      subtitleURL: `${base}/SSIS-001.ass?key=abcdefghijklmnop`,
+    });
+    expect(externalPlaybackLinks(video, "srt")).toEqual({
       videoURL: `${base}/SSIS-001.mp4?key=abcdefghijklmnop`,
       subtitleURL: `${base}/SSIS-001.srt?key=abcdefghijklmnop`,
     });
@@ -104,7 +109,7 @@ describe("Infuse link", () => {
     });
     const links = externalPlaybackLinks(video, true);
     const videoURL = `${window.location.origin}/dav/E/video/SSIS-001.mp4?key=abcdefghijklmnop`;
-    const subtitleURL = `${window.location.origin}/dav/E/video/SSIS-001.srt?key=abcdefghijklmnop`;
+    const subtitleURL = `${window.location.origin}/dav/E/video/SSIS-001.ass?key=abcdefghijklmnop`;
 
     expect(links).toEqual({ videoURL, subtitleURL });
     expect(playerByID("infuse").buildURL(video, links)).toBe(

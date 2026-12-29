@@ -34,12 +34,13 @@ const baseRecord = {
   status: "ready",
   language: "ja",
   hasZh: true,
+  hasAss: true,
   durationMs: 1000,
   segmentCount: 1284,
   progress: 1,
   createdAt: 1,
   updatedAt: 1,
-  sidecarFiles: ["D:\\lib\\SSIS-001.srt"],
+  sidecarFiles: ["D:\\lib\\SSIS-001.ass", "D:\\lib\\SSIS-001.srt"],
 } as unknown as NonNullable<VideoSubtitleState["record"]>;
 
 describe("subtitlePhase", () => {
@@ -93,17 +94,25 @@ describe("subtitlePercent", () => {
 describe("sidecar names and summaries", () => {
   it("shows basenames of sidecars written next to the video", () => {
     expect(subtitleSidecarNames(state({ record: baseRecord }))).toEqual([
+      "SSIS-001.ass",
       "SSIS-001.srt",
     ]);
   });
 
   it("summarizes ready and partial records", () => {
-    expect(subtitleSummary(state({ record: baseRecord }))).toContain("已生成简体中文字幕");
-    expect(subtitleSummary(state({ record: baseRecord }))).not.toContain("日语");
+    expect(subtitleSummary(state({ record: baseRecord }))).toContain("已生成中日双语字幕");
     expect(subtitleSummary(state({ record: baseRecord }))).toContain("1,284 条");
     expect(
       subtitleSummary(state({ record: { ...baseRecord, status: "partial", hasZh: false } })),
-    ).toContain("未生成简体中文字幕");
+    ).toContain("未生成中文字幕");
+  });
+
+  it("does not call a historical Chinese-only record bilingual before backfill", () => {
+    const legacy = { ...baseRecord, hasAss: false };
+    const summary = subtitleSummary(state({ record: legacy }));
+    expect(summary).toContain("已生成中文字幕");
+    expect(summary).not.toContain("中日双语");
+    expect(summary).toContain("1,284 条");
   });
 
   it("summarizes the pipeline pause switch", () => {
