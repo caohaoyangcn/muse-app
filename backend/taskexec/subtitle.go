@@ -97,10 +97,10 @@ func (e *SubtitleExecutor) Run(ctx context.Context, execution tasks.Execution, r
 // subtitleConcurrency is how many subtitle tasks may run at once. Audio
 // extraction (disk-bound, up to several minutes on a slow drive), LLM batches
 // (network) and GPU transcription barely share resources, so several tasks
-// overlap their phases and keep the GPU fed. The speech-recognition pool caps
-// the loaded workers by itself (asrPoolMaxWorkers), so tasks beyond that wait
-// for a worker instead of competing for GPU memory.
-const subtitleConcurrency = 4
+// overlap their phases and keep the GPU fed. It matches asrPoolMaxWorkers (5)
+// so all loaded turbo workers can transcribe at the same time; tasks beyond the
+// pool cap wait for a free worker instead of competing for GPU memory.
+const subtitleConcurrency = 5
 
 // RegisterSubtitle registers the subtitle executor.
 func RegisterSubtitle(manager *tasks.Manager, svc SubtitleService) error {
