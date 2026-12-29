@@ -189,6 +189,21 @@ func TestBuildLinesHoldsShortCuesLongEnoughToRead(t *testing.T) {
 		t.Fatalf("the hold must stop short of the next cue: %+v", lines)
 	}
 
+	// Back-to-back cues: the hold must never run into the next cue, even when
+	// the two are exactly adjacent and there is no silence to extend into.
+	lines = BuildLines([]Segment{
+		{Start: 10, End: 10.05, Text: "はい", Words: []Word{{Start: 10, End: 10.05, Word: "はい"}}},
+		{Start: 10.05, End: 14, Text: "それでは始めましょう", Words: []Word{{Start: 10.05, End: 12, Word: "それでは"}, {Start: 12, End: 14, Word: "始めましょう"}}},
+	}, MaxLineRunes)
+	if len(lines) != 2 || lines[0].End > lines[1].Start+1e-9 {
+		t.Fatalf("the hold must not overlap the next cue: %+v", lines)
+	}
+	for i := 0; i+1 < len(lines); i++ {
+		if lines[i].End > lines[i+1].Start+1e-9 {
+			t.Fatalf("cue %d overlaps the next one: %+v", i, lines)
+		}
+	}
+
 	// A cue that is already long is not touched.
 	lines = BuildLines([]Segment{{Start: 10, End: 16, Text: "今日はいい天気ですね。"}}, MaxLineRunes)
 	if len(lines) != 1 || lines[0].End-lines[0].Start > maxCueSeconds+1e-9 {

@@ -210,11 +210,12 @@ func BuildLines(segments []Segment, maxRunes int) []Line {
 	// A cue needs time on screen to be read. Whisper often collapses the word
 	// timestamps of a short utterance ("はい", a name, a question) into a few
 	// dozen milliseconds; hold such cues longer, extending only into the
-	// silence that follows and never past the next cue.
+	// silence that follows and never into the next cue, even when the two are
+	// back to back.
 	for i := range lines {
 		end := lines[i].Start + minCueSeconds
 		if i+1 < len(lines) {
-			if next := lines[i+1].Start - 0.02; next > lines[i].End && next < end {
+			if next := lines[i+1].Start - 0.02; next < end {
 				end = next
 			}
 		}
