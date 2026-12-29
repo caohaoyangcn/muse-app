@@ -72,11 +72,12 @@ type asrWorker struct {
 }
 
 // asrPoolMaxWorkers caps how many recognition processes are alive at once.
-// Each loaded int8_float16 worker holds about 2 GB of GPU memory, so two fit
+// Memory per worker depends on the model: large-v3 int8_float16 holds about
+// 2 GB, while large-v3-turbo holds roughly 1 GB, so three workers fit
 // comfortably on an 8 GB card; further tasks wait for a free worker instead of
 // competing for VRAM. The task runner runs more subtitle tasks than this so one
 // task's audio extraction or LLM batches overlap another task's transcription.
-const asrPoolMaxWorkers = 2
+const asrPoolMaxWorkers = 3
 
 // asrPool hands each job a loaded process with the matching key and keeps up
 // to max processes alive at once: busy ones are never shared, idle ones are
