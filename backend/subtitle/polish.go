@@ -729,7 +729,7 @@ func (s *Service) repairChunk(ctx context.Context, src *VideoSource, out []Line,
 	for k, idx := range indices {
 		subset[k] = out[idx]
 	}
-	user := llmUserPrompt(subset) +
+	user := llmUserPrompt(subset) + repairContextPrompt(out, indices) +
 		"\n\n注意：上一次译文存在问题（" + hint + "）。请重新核对原文，逐行完整翻译为简体中文；仍按输入行数只输出 JSON 数组，编号与输入完全一致。"
 	items, err := s.chatBatch(ctx, translateSystemPrompt(src), user, len(subset))
 	if err != nil {
@@ -742,6 +742,34 @@ func (s *Service) repairChunk(ctx context.Context, src *VideoSource, out []Line,
 			missing[idx] = false
 		}
 	}
+}
+
+// repairContextPrompt lists the lines immediately around each suspect so the
+// model can resolve names, pronouns and continuation fragments without being
+// asked to translate or return those neighbours.
+func repairContextPrompt(lines []Line, indices []int) string {
+	var b strings.Builder
+	for _, idx := range indices {
+		if idx > 0 {
+			prev := strings.TrimSpace(stripContinuationMarkers(lines[idx-1].JA))
+			if prev != "" {
+				if b.Len() == 0 {
+					b.WriteString("\n\n上下文参考（仅供理解，不要翻译，也不要为这些行返回结果）：\n")
+				}
+				fmt.Fprintf(&b, "第 %d 行的前文：%s\n", idx+1, prev)
+			}
+		}
+		if idx+1 < len(lines) {
+			next := strings.TrimSpace(stripContinuationMarkers(lines[idx+1].JA))
+			if next != "" {
+				if b.Len() == 0 {
+					b.WriteString("\n\n上下文参考（仅供理解，不要翻译，也不要为这些行返回结果）：\n")
+				}
+				fmt.Fprintf(&b, "第 %d 行的后文：%s\n", idx+1, next)
+			}
+		}
+	}
+	return b.String()
 }
 
 // translationQualityWarning summarizes any translation problems that survived

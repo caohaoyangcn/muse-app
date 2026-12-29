@@ -196,6 +196,12 @@ func TestTranslationQualityChecks(t *testing.T) {
 	if !hasResidualKana("你好です") {
 		t.Fatal("kana inside translation must be detected")
 	}
+	if !isSourceEcho("You", "You") {
+		t.Fatal("short Latin source copied verbatim must be an echo")
+	}
+	if isSourceEcho("AVは", "AV") {
+		t.Fatal("a short acronym translation that differs from the source is not an echo")
+	}
 	if acceptRepair("今日は", "今天", "今日は") {
 		t.Fatal("an echo candidate must never replace a real translation")
 	}
@@ -303,5 +309,30 @@ func TestContinuationMarkersAreStrippedFromLLMOutputsAndRenders(t *testing.T) {
 	cached, ok := loadLLMBatchCache(cache, 1)
 	if !ok || len(cached) != 1 || cached[0].JA != "マジで" || cached[0].ZH != "真的" {
 		t.Fatalf("cached reply kept continuation markers: %+v ok=%v", cached, ok)
+	}
+}
+
+func TestTranslateRepairIncludesNeighbourContext(t *testing.T) {
+	svc := NewService(nil, t.TempDir(), "", nil, nil)
+	svc.llmRetryDelay = 0
+	fake := &fakeChat{}
+	var prompt string
+	fake.fn = func(p string) (string, error) {
+		prompt = p
+		return `[{"i":1,"zh":"那个"}]`, nil
+	}
+	svc.chat = fake
+	out := []Line{
+		{Start: 0, End: 1, JA: "前の文です"},
+		{Start: 1, End: 2, JA: "ええと"},
+		{Start: 2, End: 3, JA: "次の文です"},
+	}
+	missing := make([]bool, len(out))
+	svc.repairChunk(context.Background(), nil, out, []int{1}, missing, "test")
+	if out[1].ZH != "那个" {
+		t.Fatalf("repair did not replace the suspect translation: %+v", out)
+	}
+	if !strings.Contains(prompt, "前の文です") || !strings.Contains(prompt, "次の文です") {
+		t.Fatalf("repair prompt is missing neighbouring context: %q", prompt)
 	}
 }

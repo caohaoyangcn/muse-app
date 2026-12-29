@@ -15,13 +15,18 @@ import (
 // legitimate loanword punctuation).
 var kanaRe = regexp.MustCompile(`[\x{3041}-\x{3096}\x{309D}-\x{309F}\x{30A1}-\x{30FA}\x{30FD}-\x{30FF}\x{FF66}-\x{FF9F}]`)
 
+// latinRe catches short verbatim copies such as ASR noise "You" that have no
+// kana and are too short for the generic rune-count threshold.
+var latinRe = regexp.MustCompile(`[A-Za-z]`)
+
 // compareStripRe drops punctuation, symbols, and whitespace before comparing
 // source and translation for an untranslated echo.
 var compareStripRe = regexp.MustCompile(`[\s\p{P}\p{S}_]+`)
 
 // isSourceEcho reports whether the "translation" is just the Japanese line
 // copied back. Shared short kanji nouns such as 先生 / 部長 can validly match
-// in Chinese; any kana or a longer identical string indicates an echo.
+// in Chinese; any kana, Latin word or longer identical string indicates an
+// echo.
 func isSourceEcho(ja, zh string) bool {
 	src := compareStripRe.ReplaceAllString(ja, "")
 	dst := compareStripRe.ReplaceAllString(zh, "")
@@ -31,7 +36,7 @@ func isSourceEcho(ja, zh string) bool {
 	if utf8.RuneCountInString(src) < 2 {
 		return false
 	}
-	return kanaRe.MatchString(src) || utf8.RuneCountInString(src) >= 5
+	return kanaRe.MatchString(src) || latinRe.MatchString(src) || utf8.RuneCountInString(src) >= 5
 }
 
 // hasResidualKana reports kana left in a Chinese translation; no Chinese
