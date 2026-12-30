@@ -1,6 +1,6 @@
 // Types re-export the Wails-generated models so the bindings stay the single
 // source of truth for backend shapes.
-import { api, cloud, jav, javdb, main, playlist, server, subtitle, tasks, video, watch } from "../wailsjs/go/models";
+import { api, backup, cloud, jav, javdb, main, playlist, server, subtitle, tasks, video, watch } from "../wailsjs/go/models";
 
 export type Video = video.Video;
 /** 一个片单：内置置顶的稍后再看（id 0）或用户自定义片单。 */
@@ -105,6 +105,28 @@ export type LLMSettings = main.LLMSettings;
 export type LLMSettingsInput = main.LLMSettingsInput;
 export type JavDBSettings = main.JavDBSettings;
 export type JavDBExtensionInfo = Omit<main.JavDBExtensionInfo, "convertValues">;
+
+// ---- Cloudflare R2 backup (restic, desktop settings page only) ----
+export type BackupTargetView = Omit<backup.TargetView, "convertValues">;
+export type BackupTargetInput = Omit<backup.TargetInput, "convertValues">;
+export type BackupTestResult = Omit<backup.TestResult, "convertValues">;
+export type BackupResticInfo = Omit<backup.ResticInfo, "convertValues">;
+export type BackupRun = Omit<backup.Run, "convertValues">;
+export type BackupActiveTask = Omit<backup.ActiveTask, "convertValues">;
+export type BackupScopeCategory = Omit<backup.ScopeCategory, "convertValues">;
+export type BackupState = Omit<
+  backup.State,
+  "convertValues" | "target" | "active" | "runs" | "scope" | "restic"
+> & {
+  target?: BackupTargetView | null;
+  active?: BackupActiveTask | null;
+  restic: BackupResticInfo;
+  runs: BackupRun[];
+  scope: BackupScopeCategory[];
+};
+export type BackupSnapshot = Omit<backup.Snapshot, "convertValues">;
+export type BackupRestoreState = Omit<backup.RestoreState, "convertValues">;
+export type BackupRestoreRequest = Omit<backup.RestoreRequest, "convertValues">;
 
 /** 刮削当前使用的系统代理路由（凭证已由后端脱敏）。 */
 export type ScrapeProxyRoute = main.ScrapeProxyRoute;

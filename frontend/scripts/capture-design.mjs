@@ -332,6 +332,7 @@ async function main() {
       for (const [label, name] of [
         ["界面", "31-settings-appearance"],
         ["网盘（可选）", "16-settings-cloud"],
+        ["备份", "40-settings-backup"],
         ["刮削与连通", "35-settings-scrape"],
         ["LLM 配置", "37-settings-llm-config"],
         ["片名翻译", "17-settings-llm"],

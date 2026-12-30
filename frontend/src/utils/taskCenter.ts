@@ -7,7 +7,8 @@ export type TaskTypeKey =
   | "title_translation"
   | "actor_fill"
   | "javdb_sync"
-  | "subtitle";
+  | "subtitle"
+  | "backup";
 
 export type TaskStatusKey =
   | "queued"
@@ -20,7 +21,7 @@ export type TaskStatusKey =
   | "failed"
   | "cancelled";
 
-export type TaskTriggerKey = "manual" | "startup" | "watcher" | "rule";
+export type TaskTriggerKey = "manual" | "startup" | "watcher" | "rule" | "schedule";
 export type TaskSortKey = "updated_desc" | "code" | "failed";
 
 export interface TaskCenterFilters {
@@ -57,6 +58,7 @@ export const TASK_TYPE_ORDER: TaskTypeKey[] = [
   "actor_fill",
   "javdb_sync",
   "subtitle",
+  "backup",
 ];
 
 export const TASK_TYPE_META: Record<TaskTypeKey, TaskTypeMeta> = {
@@ -105,6 +107,15 @@ export const TASK_TYPE_META: Record<TaskTypeKey, TaskTypeMeta> = {
     border: "rgba(94, 200, 224, 0.26)",
     steps: ["抽取音轨", "语音识别与校对", "写入字幕文件"],
   },
+  backup: {
+    label: "备份",
+    taskName: "备份到 Cloudflare R2",
+    icon: "folder",
+    color: "#8f74ff",
+    background: "rgba(143, 116, 255, 0.14)",
+    border: "rgba(143, 116, 255, 0.28)",
+    steps: ["准备快照文件", "增量上传到 R2", "清理旧快照"],
+  },
 };
 
 export const TASK_STATUS_ORDER: TaskStatusKey[] = [
@@ -136,13 +147,14 @@ export const TASK_STATUS_META: Record<
   cancelled: { label: "已取消", variant: "neutral", color: "#9b9ba5" },
 };
 
-export const TASK_TRIGGER_ORDER: TaskTriggerKey[] = ["manual", "startup", "watcher", "rule"];
+export const TASK_TRIGGER_ORDER: TaskTriggerKey[] = ["manual", "startup", "watcher", "rule", "schedule"];
 
 export const TASK_TRIGGER_LABEL: Record<TaskTriggerKey, string> = {
   manual: "手动",
   startup: "启动扫描",
   watcher: "目录监控",
   rule: "自动规则",
+  schedule: "定时备份",
 };
 
 export const TASK_SORT_LABEL: Record<TaskSortKey, string> = {

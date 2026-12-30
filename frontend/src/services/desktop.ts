@@ -2,9 +2,9 @@
 //
 // 两层：
 //  - `client`   两端都有的能力，实现是 Wails 绑定（见 client.wails.ts）。
-//  - 本文件直出的 68 项是**只有桌面端做得到**的能力：原生文件选择器、云盘配置、
+//  - 本文件直出的函数是**只有桌面端做得到**的能力：原生文件选择器、云盘配置、
 //    刮削控制、演员补全与合并、服务器控制、站点连通测试、封面选帧、卷状态刷新、
-//    精彩时刻的增删与重试等。
+//    精彩时刻的增删与重试、Cloudflare R2 备份与恢复等。
 //    它们不进 MuseClient —— 浏览器永远做不到，塞进共享契约只会让接口说假话。
 //
 // 移动端对应的是 services/web.ts。两者都 re-export `client`，所以壳里的取数入口
@@ -19,7 +19,9 @@ export {
   addVideos,
   addWatchDir,
   archiveCloudConnection,
+  applyBackupRestore,
   browseCloud,
+  cancelBackupRestore,
   checkJavCodes,
   checkScrapeConnectivity,
   clearArchivedSource,
@@ -39,6 +41,8 @@ export {
   discardVideoHighlightPreview,
   enableCloudConnection,
   fileScanStatus,
+  getBackupRestoreState,
+  getBackupState,
   getHiddenTags,
   getJavDBExtensionInfo,
   getJavDBSettings,
@@ -49,6 +53,7 @@ export {
   getTourSeen,
   getTrashRetentionDays,
   listCloudConnections,
+  listBackupSnapshots,
   listWatchDirs,
   mergeActors,
   openCloudPage,
@@ -56,11 +61,13 @@ export {
   openVideo,
   pausePreviewBatch,
   pickVideoFiles,
+  pickBackupRestoreDir,
   pickWatchDir,
   previewVideoHighlight,
   probeSubtitleEnvironment,
   purgeExpiredTrash,
   recheckPreviewBatch,
+  recheckBackupRestic,
   refreshStatus,
   refreshVolumes,
   removeWatchDir,
@@ -71,12 +78,15 @@ export {
   retryVideoHighlight,
   rotateLanAccessKey,
   rotateJavDBPairingToken,
+  runBackupNow,
   saveCloudConnection,
+  saveBackupTarget,
   scanFileStatuses,
   scrapeVideoJav,
   scrapeVideosJav,
   serverStatus,
   setHiddenTags,
+  setBackupSchedule,
   setJavDBSettings,
   setLLMSettings,
   setPreviewBatchAuto,
@@ -89,12 +99,14 @@ export {
   setVideoJavOverride,
   setVideoScrapedCoverAllowed,
   startActorFill,
+  startBackupRestore,
   startServer,
   startSubtitleModelDownload,
   syncJavDB,
   syncVideoJavDB,
   stopServer,
   testCloudConnection,
+  testBackupTarget,
   testLLMSettings,
   translateMissingTitles,
   translateVideoTitle,

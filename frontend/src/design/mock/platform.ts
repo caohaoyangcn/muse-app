@@ -200,6 +200,292 @@ let mockLLMSettings: MockLLMSettings = {
 
 type MockLLMSettingsInput = Partial<MockLLMSettings> & { apiKey?: string };
 
+// ---- 设置 → 备份 (Cloudflare R2 + restic) preview mock ----
+// `?backup=empty|backing|failed|offline|missing|long` picks an initial state;
+// otherwise the configured/success state is shown. Mutations are kept in
+// memory so the settings page and restore wizard can be clicked through.
+type MockBackupRun = {
+  id: number;
+  snapshotId: string;
+  trigger: string;
+  status: string;
+  startedAt: number;
+  finishedAt: number;
+  addedBytes: number;
+  fileCount: number;
+  errorCode: string;
+  error: string;
+};
+
+type MockBackupTarget = {
+  name: string;
+  accountId: string;
+  bucket: string;
+  prefix: string;
+  accessKeyId: string;
+  hasSecret: boolean;
+  endpoint: string;
+};
+
+type MockBackupState = {
+  enabled: boolean;
+  intervalHours: number;
+  target: MockBackupTarget | null;
+  deviceId: string;
+  deviceName: string;
+  restic: { available: boolean; version: string; path: string; error: string };
+  lastSuccessAt: number;
+  nextRunAt: number;
+  lastTestAt: number;
+  lastTestError: string;
+  retentionCount: number;
+  runs: MockBackupRun[];
+  active: {
+    taskId: number;
+    state: string;
+    percent: number;
+    done: number;
+    total: number;
+    unit: string;
+    step: string;
+    message: string;
+  } | null;
+  scope: { key: string; count: number; bytes: number }[];
+};
+
+const backupMode = new URLSearchParams(window.location.search).get("backup");
+const BACKUP_DAY = new Date(2026, 11, 30, 3, 0, 0).getTime();
+const BACKUP_HOUR = 60 * 60 * 1000;
+const MB = 1024 * 1024;
+
+const MOCK_BACKUP_SCOPE = [
+  { key: "db", count: 1, bytes: 7 * MB },
+  { key: "subtitles", count: 4011, bytes: 63 * MB },
+  { key: "covers", count: 1116, bytes: 172 * MB },
+  { key: "avatars", count: 307, bytes: 1.6 * MB },
+  { key: "highlights", count: 6, bytes: 13.4 * MB },
+];
+
+const MOCK_BACKUP_RUNS: MockBackupRun[] = [
+  {
+    id: 3,
+    snapshotId: "3f2a9c1d4e5b6a7c8d9e0f1a2b3c4d5e6f7a8b9c",
+    trigger: "schedule",
+    status: "succeeded",
+    startedAt: BACKUP_DAY,
+    finishedAt: BACKUP_DAY + 18_000,
+    addedBytes: Math.round(4.2 * MB),
+    fileCount: 468,
+    errorCode: "",
+    error: "",
+  },
+  {
+    id: 2,
+    snapshotId: "9c41b7e2a1c3d5f60718293a4b5c6d7e8f9012345",
+    trigger: "schedule",
+    status: "succeeded",
+    startedAt: BACKUP_DAY - 24 * BACKUP_HOUR,
+    finishedAt: BACKUP_DAY - 24 * BACKUP_HOUR + 20_000,
+    addedBytes: Math.round(3.8 * MB),
+    fileCount: 468,
+    errorCode: "",
+    error: "",
+  },
+  {
+    id: 1,
+    snapshotId: "a7d20f51c3e4b5a69788796a5b4c3d2e1f001122",
+    trigger: "manual",
+    status: "succeeded",
+    startedAt: BACKUP_DAY - 54 * BACKUP_HOUR,
+    finishedAt: BACKUP_DAY - 54 * BACKUP_HOUR + 95_000,
+    addedBytes: Math.round(208 * MB),
+    fileCount: 468,
+    errorCode: "",
+    error: "",
+  },
+];
+
+function mockBackupBase(): MockBackupState {
+  const target: MockBackupTarget = {
+    name: "Cloudflare R2",
+    accountId: "8f3c2a1b9d4e5f60718293a4b5c6d7e8",
+    bucket: "muse-backup",
+    prefix: "muse-backup",
+    accessKeyId: "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    hasSecret: true,
+    endpoint: "s3:https://8f3c2a1b9d4e5f60718293a4b5c6d7e8.r2.cloudflarestorage.com/muse-backup/muse-backup/desktop-driven-id",
+  };
+  return {
+    enabled: true,
+    intervalHours: 24,
+    target,
+    deviceId: "desktop-driven-id",
+    deviceName: "DESKTOP-8F3KQLM",
+    restic: { available: true, version: "0.20.0", path: "restic.exe", error: "" },
+    lastSuccessAt: BACKUP_DAY + 18_000,
+    nextRunAt: BACKUP_DAY + 18_000 + 24 * BACKUP_HOUR,
+    lastTestAt: BACKUP_DAY - 6 * BACKUP_HOUR,
+    lastTestError: "",
+    retentionCount: 7,
+    runs: MOCK_BACKUP_RUNS.map((run) => ({ ...run })),
+    active: null,
+    scope: MOCK_BACKUP_SCOPE.map((item) => ({ ...item })),
+  };
+}
+
+function initialMockBackupState(): MockBackupState {
+  const state = mockBackupBase();
+  switch (backupMode) {
+    case "empty":
+      state.target = null;
+      state.runs = [];
+      state.lastSuccessAt = 0;
+      state.nextRunAt = 0;
+      state.lastTestAt = 0;
+      break;
+    case "backing":
+      state.active = {
+        taskId: 9,
+        state: "running",
+        percent: 0.58,
+        done: 4,
+        total: 8,
+        unit: "个文件",
+        step: "增量上传",
+        message: "58%",
+      };
+      break;
+    case "failed":
+      state.runs = [
+        {
+          id: 4,
+          snapshotId: "",
+          trigger: "schedule",
+          status: "failed",
+          startedAt: BACKUP_DAY + 24 * BACKUP_HOUR,
+          finishedAt: BACKUP_DAY + 24 * BACKUP_HOUR + 4_000,
+          addedBytes: 0,
+          fileCount: 0,
+          errorCode: "auth",
+          error:
+            "Cloudflare R2 返回 403 AccessDenied：请检查 API 令牌是否拥有该存储桶的 Object Read & Write 权限。",
+        },
+        ...MOCK_BACKUP_RUNS.map((run) => ({ ...run })),
+      ];
+      state.nextRunAt = BACKUP_DAY + 24 * BACKUP_HOUR + 4_000 + 24 * BACKUP_HOUR;
+      break;
+    case "offline":
+      state.runs = [
+        {
+          id: 4,
+          snapshotId: "",
+          trigger: "schedule",
+          status: "failed",
+          startedAt: BACKUP_DAY + 24 * BACKUP_HOUR,
+          finishedAt: BACKUP_DAY + 24 * BACKUP_HOUR + 2_000,
+          addedBytes: 0,
+          fileCount: 0,
+          errorCode: "network",
+          error:
+            "无法连接 Cloudflare R2（r2.cloudflarestorage.com）：请检查网络或系统代理是否开启。",
+        },
+        ...MOCK_BACKUP_RUNS.map((run) => ({ ...run })),
+      ];
+      state.lastTestAt = BACKUP_DAY + 24 * BACKUP_HOUR + 6 * BACKUP_HOUR;
+      state.lastTestError = "无法连接 Cloudflare R2（r2.cloudflarestorage.com）：请检查网络或系统代理是否开启。";
+      break;
+    case "missing":
+      state.restic = {
+        available: false,
+        version: "",
+        path: "",
+        error:
+          "未找到 restic 组件：请重新安装 Muse，或把 restic 加入 PATH 后重试。",
+      };
+      break;
+    case "long": {
+      const device = "DESKTOP-8F3KQLM-客厅台式机-2024款";
+      state.target = {
+        ...state.target!,
+        name: "Cloudflare R2（个人备份桶 · 主账号）",
+        bucket: "haoya-home-library-backup-2026-production",
+        prefix: "backup/muse/desktop-8f3kqlm/production/2026/very-long-prefix-name-for-backups",
+      };
+      state.deviceName = device;
+      state.runs = Array.from({ length: 12 }, (_, index) => ({
+        id: 100 - index,
+        snapshotId: `${(0x3f2a9c1d + index * 977).toString(16)}4e5b6a7c8d9e0f1a2b3c4d5e6f7a8b9c`,
+        trigger: index === 11 ? "manual" : "schedule",
+        status: index === 3 ? "failed" : "succeeded",
+        startedAt: BACKUP_DAY - index * 24 * BACKUP_HOUR,
+        finishedAt: BACKUP_DAY - index * 24 * BACKUP_HOUR + 16_000,
+        addedBytes: index === 3 ? 0 : Math.round((4 + (index % 3) * 0.4) * MB),
+        fileCount: 468,
+        errorCode: index === 3 ? "auth" : "",
+        error:
+          index === 3
+            ? "Cloudflare R2 返回 403 AccessDenied：请检查 API 令牌是否拥有该存储桶的 Object Read & Write 权限（restic: unable to open repository，RequestId: 8f3c2a1b9d4e5f60）。"
+            : "",
+      }));
+      break;
+    }
+    default:
+      break;
+  }
+  return state;
+}
+
+function cleanBackupField(value: unknown): string {
+  return String(value ?? "").trim();
+}
+
+const mockBackupState = initialMockBackupState();
+const mockBackupSnapshot = (): MockBackupState => JSON.parse(JSON.stringify(mockBackupState));
+
+const MOCK_BACKUP_SNAPSHOTS = [
+  {
+    id: "3f2a9c1d4e5b6a7c8d9e0f1a2b3c4d5e6f7a8b9c",
+    shortId: "3f2a9c1d",
+    time: BACKUP_DAY,
+    hostname: "DESKTOP-8F3KQLM",
+    kind: "schedule",
+    tags: ["muse", "trigger:schedule"],
+  },
+  {
+    id: "9c41b7e2a1c3d5f60718293a4b5c6d7e8f9012345",
+    shortId: "9c41b7e2",
+    time: BACKUP_DAY - 24 * BACKUP_HOUR,
+    hostname: "DESKTOP-8F3KQLM",
+    kind: "schedule",
+    tags: ["muse", "trigger:schedule"],
+  },
+  {
+    id: "a7d20f51c3e4b5a69788796a5b4c3d2e1f001122",
+    shortId: "a7d20f51",
+    time: BACKUP_DAY - 54 * BACKUP_HOUR,
+    hostname: "DESKTOP-8F3KQLM",
+    kind: "manual",
+    tags: ["muse", "trigger:manual"],
+  },
+];
+
+const RESTORE_IDLE = {
+  running: false,
+  snapshotId: "",
+  phase: "idle",
+  percent: 0,
+  filesDone: 0,
+  filesTotal: 0,
+  bytesDone: 0,
+  bytesTotal: 0,
+  error: "",
+  mode: "",
+  resultDir: "",
+  restartRequired: false,
+  ready: false,
+};
+let mockRestoreState: Record<string, unknown> = { ...RESTORE_IDLE };
+
 const STUBS: Record<string, Stub> = {
   // ---- settings surface ----
   GetTourSeen: () => true, // the guided tour stays closed unless asked for
@@ -301,6 +587,113 @@ const STUBS: Record<string, Stub> = {
   StopServer: () => {
     mockServerState = { ...SERVER_IDLE };
   },
+
+  // ---- Cloudflare R2 backup (restic) ----
+  GetBackupState: () => mockBackupSnapshot(),
+  RecheckBackupRestic: () => {
+    mockBackupState.restic = { available: true, version: "0.20.0", path: "restic.exe", error: "" };
+    return mockBackupSnapshot();
+  },
+  SaveBackupTarget: (value: unknown) => {
+    const input = value as {
+      name?: string;
+      accountId?: string;
+      bucket?: string;
+      prefix?: string;
+      accessKeyId?: string;
+      secretAccessKey?: string;
+    };
+    const previous = mockBackupState.target;
+    const hasSecret = Boolean(input.secretAccessKey?.trim()) || Boolean(previous?.hasSecret);
+    const account = cleanBackupField(input.accountId ?? previous?.accountId ?? "");
+    const bucket = cleanBackupField(input.bucket ?? previous?.bucket ?? "");
+    const prefix = cleanBackupField(input.prefix ?? previous?.prefix ?? "muse-backup");
+    mockBackupState.target = {
+      name: cleanBackupField(input.name ?? previous?.name ?? "Cloudflare R2"),
+      accountId: account,
+      bucket,
+      prefix,
+      accessKeyId: cleanBackupField(input.accessKeyId ?? previous?.accessKeyId ?? ""),
+      hasSecret,
+      endpoint: `s3:https://${account}.r2.cloudflarestorage.com/${bucket}/${prefix}/${mockBackupState.deviceId}`,
+    };
+    mockBackupState.lastTestAt = 0;
+    mockBackupState.lastTestError = "";
+    return mockBackupSnapshot();
+  },
+  TestBackupTarget: (value: unknown) => {
+    const input = value as { accountId?: string; secretAccessKey?: string };
+    if (`${input.accountId ?? ""}`.includes("bad") || `${input.secretAccessKey ?? ""}`.includes("bad")) {
+      return {
+        ok: false,
+        latencyMs: 312,
+        error:
+          "Cloudflare R2 返回 403 AccessDenied：请检查 API 令牌是否拥有该存储桶的 Object Read & Write 权限。",
+      };
+    }
+    mockBackupState.lastTestAt = Date.now();
+    mockBackupState.lastTestError = "";
+    return { ok: true, latencyMs: 86, error: "" };
+  },
+  SetBackupSchedule: (enabled: unknown, intervalHours: unknown) => {
+    mockBackupState.enabled = Boolean(enabled);
+    const hours = Number(intervalHours);
+    mockBackupState.intervalHours = [6, 24, 72, 168].includes(hours) ? hours : 24;
+    const base = Math.max(mockBackupState.lastSuccessAt, Date.now());
+    mockBackupState.nextRunAt = mockBackupState.enabled ? base + mockBackupState.intervalHours * BACKUP_HOUR : 0;
+    return mockBackupSnapshot();
+  },
+  RunBackupNow: () => {
+    mockBackupState.active = {
+      taskId: 9,
+      state: "running",
+      percent: 0.58,
+      done: 4,
+      total: 8,
+      unit: "个文件",
+      step: "增量上传",
+      message: "58%",
+    };
+  },
+  ListBackupSnapshots: () => MOCK_BACKUP_SNAPSHOTS.map((item) => ({ ...item, tags: [...item.tags] })),
+  StartBackupRestore: (snapshotId: unknown) => {
+    mockRestoreState = {
+      running: false,
+      snapshotId: String(snapshotId),
+      phase: "ready",
+      percent: 1,
+      filesDone: 468,
+      filesTotal: 468,
+      bytesDone: 256 * MB,
+      bytesTotal: 256 * MB,
+      error: "",
+      mode: "",
+      resultDir: "",
+      restartRequired: false,
+      ready: true,
+    };
+    return { ...mockRestoreState };
+  },
+  GetBackupRestoreState: () => ({ ...mockRestoreState }),
+  CancelBackupRestore: () => {
+    mockRestoreState = { ...RESTORE_IDLE };
+    return { ...mockRestoreState };
+  },
+  ApplyBackupRestore: (value: unknown) => {
+    const request = value as { mode?: string; destination?: string };
+    const replace = request.mode === "replace";
+    mockRestoreState = {
+      ...mockRestoreState,
+      phase: "done",
+      mode: replace ? "replace" : "export",
+      resultDir: replace ? "" : (request.destination ?? ""),
+      restartRequired: replace,
+      ready: false,
+      running: false,
+    };
+    return { ...mockRestoreState };
+  },
+  PickBackupRestoreDir: () => "D:\\MuseRestore",
 
   // ---- library platform calls ----
   RefreshVolumes: () => [],

@@ -21,6 +21,7 @@ import qrcode from "qrcode-generator";
 import { BrowserOpenURL } from "../../wailsjs/runtime";
 import { invalidate } from "../services/live";
 import ConfirmDialog from "../components/ConfirmDialog";
+import BackupSection from "../components/BackupSection";
 import PreviewBatchPanel from "../components/PreviewBatchPanel";
 import { Badge, Banner, CheckboxInput, ProgressBar, Selector, Spinner, Switch } from "../ui/astryx";
 import { Button } from "../ui/button";
@@ -30,7 +31,7 @@ import { Disclosure } from "../ui/disclosure";
 import { useHoverPreviewPref } from "../hooks/useHoverPreviewPref";
 import { writeHoverPreviewEnabled } from "../utils/hoverPreviewPref";
 import { cn } from "../lib/utils";
-import { ArrowRight, Captions, Check, Cloud, Compass, FolderSearch, Globe, Keyboard, Languages, LayoutPanelLeft, Puzzle, Server, Sparkles, Trash2 } from "lucide-react";
+import { ArrowRight, Captions, Check, Cloud, CloudUpload, Compass, FolderSearch, Globe, Keyboard, Languages, LayoutPanelLeft, Puzzle, Server, Sparkles, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { WORKSPACE_RAIL_WIDTH } from "../utils/workspacePrefs";
 import { formatSubtitleBytes, subtitleDownloadPercent, subtitleUsesCustomModelDir } from "../utils/subtitle";
@@ -43,7 +44,7 @@ import {
 import { formatDateTime } from "../utils/datetime";
 import { lanAccessURL, mobileAccessURL } from "../utils/lan";
 
-type SectionKey = "guide" | "appearance" | "server" | "watch" | "trash" | "cloud" | "scrape" | "llm" | "translation" | "subtitle" | "extension";
+type SectionKey = "guide" | "appearance" | "server" | "watch" | "trash" | "cloud" | "backup" | "scrape" | "llm" | "translation" | "subtitle" | "extension";
 
 const DEFAULT_PORT = 8899;
 const DEFAULT_TRASH_RETENTION_DAYS = 14;
@@ -58,6 +59,7 @@ const NAV: { key: SectionKey; label: string; icon: LucideIcon }[] = [
   { key: "watch", label: "目录监控", icon: FolderSearch },
   { key: "trash", label: "回收站", icon: Trash2 },
   { key: "cloud", label: "网盘（可选）", icon: Cloud },
+  { key: "backup", label: "备份", icon: CloudUpload },
   { key: "scrape", label: "刮削与连通", icon: Globe },
   { key: "llm", label: "LLM 配置", icon: Sparkles },
   { key: "translation", label: "片名翻译", icon: Languages },
@@ -143,6 +145,7 @@ export default function Settings({
           {active === "watch" && <WatchSection />}
           {active === "trash" && <TrashSection />}
           {active === "cloud" && <CloudSection />}
+          {active === "backup" && <BackupSection />}
           {active === "scrape" && <ScrapeSection />}
           {active === "llm" && <LLMConfigSection />}
           {active === "translation" && (

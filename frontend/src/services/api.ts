@@ -133,6 +133,18 @@ import {
   RenamePlaylist as RenamePlaylistBinding,
   DeletePlaylist,
   SetPlaylistMembership,
+  ApplyBackupRestore,
+  CancelBackupRestore,
+  GetBackupRestoreState,
+  GetBackupState,
+  ListBackupSnapshots,
+  PickBackupRestoreDir,
+  RecheckBackupRestic,
+  RunBackupNow,
+  SaveBackupTarget,
+  SetBackupSchedule,
+  StartBackupRestore,
+  TestBackupTarget,
 } from "../../wailsjs/go/main/App";
 import type {
   AddVideoResult,
@@ -179,6 +191,12 @@ import type {
   TaskCenterPage,
   TaskQuery,
   TaskRecord,
+  BackupRestoreRequest,
+  BackupRestoreState,
+  BackupSnapshot,
+  BackupState,
+  BackupTargetInput,
+  BackupTestResult,
 } from "../types";
 
 /**
@@ -633,3 +651,26 @@ export const cloudStorageAvailable = (): Promise<boolean> => CloudStorageAvailab
 
 /** 远程收藏的管理页（OpenList）。Muse 只打开网页，不在内部做写操作。 */
 export const openCloudPage = (videoId: number): Promise<void> => OpenCloudPage(videoId);
+
+// ---- Cloudflare R2 backup (restic, desktop only) ----
+
+export const getBackupState = (): Promise<BackupState> => GetBackupState();
+export const recheckBackupRestic = (): Promise<BackupState> => RecheckBackupRestic();
+export const saveBackupTarget = (input: BackupTargetInput): Promise<BackupState> =>
+  SaveBackupTarget(input);
+export const testBackupTarget = (input: BackupTargetInput): Promise<BackupTestResult> =>
+  TestBackupTarget(input);
+export const setBackupSchedule = (
+  enabled: boolean,
+  intervalHours: number,
+): Promise<BackupState> => SetBackupSchedule(enabled, intervalHours);
+export const runBackupNow = (): Promise<void> => RunBackupNow();
+export const listBackupSnapshots = (): Promise<BackupSnapshot[]> => ListBackupSnapshots();
+export const startBackupRestore = (snapshotId: string): Promise<BackupRestoreState> =>
+  StartBackupRestore(snapshotId);
+export const getBackupRestoreState = (): Promise<BackupRestoreState> => GetBackupRestoreState();
+export const cancelBackupRestore = (): Promise<BackupRestoreState> => CancelBackupRestore();
+export const applyBackupRestore = (
+  request: BackupRestoreRequest,
+): Promise<BackupRestoreState> => ApplyBackupRestore(request);
+export const pickBackupRestoreDir = (): Promise<string> => PickBackupRestoreDir();

@@ -33,6 +33,8 @@ const EVENTS = [
   "watch:scanned", // a folder-watch pass imported or relinked files
   "cloud:status", // a WebDAV source became reachable or went offline
   "cloud:source:archived", // a source was retired and its favorites moved to the archive
+  "backup:updated", // a backup run, target or schedule changed
+  "backup:restore:updated", // the restore wizard's live state advanced
 ];
 
 /** Subscribes every backend event to the live-data revision. */
