@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -25,7 +26,9 @@ const (
 type config struct {
 	Enabled          bool   `json:"enabled"`
 	IntervalHours    int    `json:"intervalHours"`
+	Kind             string `json:"kind"`
 	TargetName       string `json:"targetName"`
+	LocalPath        string `json:"localPath"`
 	AccountID        string `json:"accountId"`
 	Bucket           string `json:"bucket"`
 	Prefix           string `json:"prefix"`
@@ -41,7 +44,9 @@ type config struct {
 // targetConfig is the resolved target used by restic commands (contains the
 // plaintext secret only in memory).
 type targetConfig struct {
+	Kind        string
 	Name        string
+	LocalPath   string
 	AccountID   string
 	Bucket      string
 	Prefix      string
@@ -58,6 +63,7 @@ func defaultConfig(now int64) config {
 	return config{
 		Enabled:          true,
 		IntervalHours:    DefaultIntervalHours,
+		Kind:             TargetKindR2,
 		Prefix:           "muse-backup",
 		DeviceID:         newDeviceID(),
 		DeviceName:       defaultDeviceName(),
@@ -121,6 +127,11 @@ func (s *Service) loadConfigLocked() (config, error) {
 		cfg = defaultConfig(now)
 	}
 	changed := false
+	kind := normalizeTargetKind(cfg.Kind)
+	if kind != cfg.Kind {
+		cfg.Kind = kind
+		changed = true
+	}
 	if !validInterval(cfg.IntervalHours) {
 		cfg.IntervalHours = DefaultIntervalHours
 		changed = true
@@ -152,6 +163,23 @@ func (s *Service) loadConfigLocked() (config, error) {
 		}
 	}
 	return cfg, nil
+}
+
+// normalizeTargetKind coerces unknown/empty kinds to Cloudflare R2 so configs
+// written before the local-folder mode existed keep their previous meaning.
+func normalizeTargetKind(kind string) string {
+	if strings.EqualFold(strings.TrimSpace(kind), TargetKindLocal) {
+		return TargetKindLocal
+	}
+	return TargetKindR2
+}
+
+func normalizeLocalPath(raw string) string {
+	path := strings.TrimSpace(raw)
+	if path == "" {
+		return ""
+	}
+	return filepath.Clean(path)
 }
 
 func (s *Service) saveConfigLocked(cfg config) error {
@@ -221,6 +249,17 @@ func (s *Service) readSecret() (string, error) {
 
 // resolveTarget loads the configured target and decrypts its secret.
 func (s *Service) resolveTarget(cfg config) (targetConfig, error) {
+	if normalizeTargetKind(cfg.Kind) == TargetKindLocal {
+		localPath := normalizeLocalPath(cfg.LocalPath)
+		if localPath == "" {
+			return targetConfig{}, ErrNotConfigured
+		}
+		name := strings.TrimSpace(cfg.TargetName)
+		if name == "" {
+			name = "本地文件夹（ZIP）"
+		}
+		return targetConfig{Kind: TargetKindLocal, Name: name, LocalPath: localPath}, nil
+	}
 	if strings.TrimSpace(cfg.AccountID) == "" || strings.TrimSpace(cfg.Bucket) == "" || strings.TrimSpace(cfg.AccessKeyID) == "" {
 		return targetConfig{}, ErrNotConfigured
 	}
@@ -236,6 +275,7 @@ func (s *Service) resolveTarget(cfg config) (targetConfig, error) {
 		name = "Cloudflare R2"
 	}
 	return targetConfig{
+		Kind:        TargetKindR2,
 		Name:        name,
 		AccountID:   strings.TrimSpace(cfg.AccountID),
 		Bucket:      strings.TrimSpace(cfg.Bucket),
@@ -246,23 +286,48 @@ func (s *Service) resolveTarget(cfg config) (targetConfig, error) {
 }
 
 func (s *Service) targetView(cfg config) *TargetView {
-	if strings.TrimSpace(cfg.AccountID) == "" && strings.TrimSpace(cfg.Bucket) == "" && strings.TrimSpace(cfg.AccessKeyID) == "" {
+	kind := normalizeTargetKind(cfg.Kind)
+	localPath := normalizeLocalPath(cfg.LocalPath)
+	hasR2Fields := strings.TrimSpace(cfg.AccountID) != "" || strings.TrimSpace(cfg.Bucket) != "" || strings.TrimSpace(cfg.AccessKeyID) != ""
+	if (kind == TargetKindLocal && localPath == "") || (kind == TargetKindR2 && !hasR2Fields) {
 		return nil
 	}
 	name := strings.TrimSpace(cfg.TargetName)
 	if name == "" {
-		name = "Cloudflare R2"
+		if kind == TargetKindLocal {
+			name = "本地文件夹（ZIP）"
+		} else {
+			name = "Cloudflare R2"
+		}
 	}
 	prefix := normalizePrefix(cfg.Prefix)
+	endpoint := ""
+	if kind == TargetKindR2 {
+		endpoint = repoURL(strings.TrimSpace(cfg.AccountID), strings.TrimSpace(cfg.Bucket), prefix, cfg.DeviceID)
+	}
 	return &TargetView{
+		Kind:        kind,
 		Name:        name,
+		LocalPath:   localPath,
 		AccountID:   strings.TrimSpace(cfg.AccountID),
 		Bucket:      strings.TrimSpace(cfg.Bucket),
 		Prefix:      prefix,
 		AccessKeyID: strings.TrimSpace(cfg.AccessKeyID),
 		HasSecret:   s.hasStoredSecret(),
-		Endpoint:    repoURL(strings.TrimSpace(cfg.AccountID), strings.TrimSpace(cfg.Bucket), prefix, cfg.DeviceID),
+		Endpoint:    endpoint,
 	}
+}
+
+// targetFieldsPresent reports whether the kind-specific location fields are
+// filled in. It deliberately does not check the stored secret so schedule
+// calculations stay cheap; resolveTarget still enforces the secret for R2.
+func targetFieldsPresent(cfg config) bool {
+	if normalizeTargetKind(cfg.Kind) == TargetKindLocal {
+		return normalizeLocalPath(cfg.LocalPath) != ""
+	}
+	return strings.TrimSpace(cfg.AccountID) != "" &&
+		strings.TrimSpace(cfg.Bucket) != "" &&
+		strings.TrimSpace(cfg.AccessKeyID) != ""
 }
 
 // repoURL builds the restic S3 repository location for one device.
@@ -278,13 +343,30 @@ func repoURL(accountID, bucket, prefix, deviceID string) string {
 // validateTargetInput trims and validates the form payload. hasSecret reports
 // whether a stored secret can be kept when the input leaves it empty.
 func validateTargetInput(input *TargetInput, hasSecret bool) error {
+	input.Kind = normalizeTargetKind(input.Kind)
 	input.Name = strings.TrimSpace(input.Name)
+	input.LocalPath = normalizeLocalPath(input.LocalPath)
 	input.AccountID = strings.TrimSpace(input.AccountID)
 	input.Bucket = strings.TrimSpace(input.Bucket)
 	input.AccessKeyID = strings.TrimSpace(input.AccessKeyID)
 	input.SecretAccessKey = strings.TrimSpace(input.SecretAccessKey)
 	input.Prefix = normalizePrefix(input.Prefix)
 
+	if input.Kind == TargetKindLocal {
+		if input.Name == "" {
+			input.Name = "本地文件夹（ZIP）"
+		}
+		if input.LocalPath == "" {
+			return errors.New("请选择备份文件夹")
+		}
+		if strings.ContainsAny(input.LocalPath, "\r\n\x00") {
+			return errors.New("备份文件夹路径不能包含换行")
+		}
+		if info, err := os.Stat(input.LocalPath); err == nil && !info.IsDir() {
+			return errors.New("备份文件夹路径不是文件夹")
+		}
+		return nil
+	}
 	if input.Name == "" {
 		input.Name = "Cloudflare R2"
 	}

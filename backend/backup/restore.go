@@ -46,9 +46,6 @@ type pendingRestoreMarker struct {
 // and calls ApplyRestore once Ready is true.
 func (s *Service) StartRestore(snapshotID string) (*RestoreState, error) {
 	snapshotID = strings.TrimSpace(snapshotID)
-	if !snapshotIDPattern.MatchString(snapshotID) {
-		return nil, errors.New("快照 ID 无效")
-	}
 	cfg, err := s.loadConfig()
 	if err != nil {
 		return nil, err
@@ -57,9 +54,20 @@ func (s *Service) StartRestore(snapshotID string) (*RestoreState, error) {
 	if err != nil {
 		return nil, err
 	}
-	info := s.resticInfo()
-	if !info.Available {
-		return nil, errors.New(info.Error)
+	isLocal := target.Kind == TargetKindLocal
+	if isLocal {
+		if !isLocalZipName(snapshotID) {
+			return nil, errors.New("快照文件名无效")
+		}
+	} else if !snapshotIDPattern.MatchString(snapshotID) {
+		return nil, errors.New("快照 ID 无效")
+	}
+	var info ResticInfo
+	if !isLocal {
+		info = s.resticInfo()
+		if !info.Available {
+			return nil, errors.New(info.Error)
+		}
 	}
 
 	s.restoreMu.Lock()
@@ -82,7 +90,11 @@ func (s *Service) StartRestore(snapshotID string) (*RestoreState, error) {
 	s.restoreMu.Unlock()
 	s.emitRestore()
 
-	go s.runRestore(ctx, done, info, target, cfg, snapshotID, stagingDir)
+	if isLocal {
+		go s.runLocalRestore(ctx, done, target, snapshotID, stagingDir)
+	} else {
+		go s.runRestore(ctx, done, info, target, cfg, snapshotID, stagingDir)
+	}
 	return &state, nil
 }
 
@@ -217,21 +229,94 @@ func (s *Service) runRestore(ctx context.Context, done chan struct{}, info Resti
 	})
 	s.emitRestore()
 
-	m, err := readManifest(stagingDir)
+	m, err := verifyRestoreStaging(stagingDir)
 	if err != nil {
 		fail(err.Error())
 		return
 	}
+	s.updateRestore(func(st *RestoreState) {
+		st.Running = false
+		st.Ready = true
+		st.Phase = PhaseReady
+		st.Percent = 1
+		st.FilesDone = len(m.Files)
+		st.FilesTotal = len(m.Files)
+		st.BytesDone = m.Totals.Bytes
+		st.BytesTotal = m.Totals.Bytes
+	})
+	s.emitRestore()
+}
+
+// verifyRestoreStaging validates an extracted/restored staging directory:
+// manifest format and schema gate, per-file SHA-256/size and app.db integrity.
+func verifyRestoreStaging(stagingDir string) (*manifest, error) {
+	m, err := readManifest(stagingDir)
+	if err != nil {
+		return nil, err
+	}
 	current := database.RequiredSchemaVersion()
 	if m.SchemaVersion > current {
-		fail(fmt.Sprintf("备份来自更新版本的 Muse（数据库版本 v%d，当前支持 v%d），请先升级应用后再恢复。", m.SchemaVersion, current))
-		return
+		return nil, fmt.Errorf("备份来自更新版本的 Muse（数据库版本 v%d，当前支持 v%d），请先升级应用后再恢复。", m.SchemaVersion, current)
 	}
 	if err := verifyRestoredFiles(stagingDir, m); err != nil {
+		return nil, err
+	}
+	if err := checkRestoredDatabase(filepath.Join(stagingDir, "app.db"), m.SchemaVersion); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// runLocalRestore is the 本地文件夹（ZIP） branch of StartRestore: extract the
+// chosen zip into staging (with zip-slip checks and progress events), then run
+// the same manifest/SHA/database verification the restic path uses.
+func (s *Service) runLocalRestore(ctx context.Context, done chan struct{}, target targetConfig, snapshotID, stagingDir string) {
+	defer close(done)
+	fail := func(message string) {
+		s.updateRestore(func(st *RestoreState) {
+			st.Running = false
+			st.Ready = false
+			st.Phase = PhaseError
+			st.Error = message
+		})
+		s.emitRestore()
+	}
+	zipPath := filepath.Join(target.LocalPath, snapshotID)
+	lastEmit := time.Time{}
+	lastPercent := 0.0
+	err := extractLocalZip(ctx, zipPath, stagingDir, func(percent float64, filesDone, filesTotal int, bytesDone, bytesTotal int64) {
+		s.updateRestore(func(st *RestoreState) {
+			st.Percent = percent
+			st.FilesDone = filesDone
+			st.FilesTotal = filesTotal
+			st.BytesDone = bytesDone
+			st.BytesTotal = bytesTotal
+		})
+		if time.Since(lastEmit) >= 300*time.Millisecond || percent-lastPercent >= 0.05 || percent >= 1 {
+			lastEmit = time.Now()
+			lastPercent = percent
+			s.emitRestore()
+		}
+	})
+	if ctx.Err() != nil {
+		s.updateRestore(func(st *RestoreState) {
+			st.Running = false
+			st.Phase = PhaseCancelled
+		})
+		s.emitRestore()
+		return
+	}
+	if err != nil {
 		fail(err.Error())
 		return
 	}
-	if err := checkRestoredDatabase(filepath.Join(stagingDir, "app.db"), m.SchemaVersion); err != nil {
+	s.updateRestore(func(st *RestoreState) {
+		st.Phase = PhaseVerifying
+		st.Percent = 1
+	})
+	s.emitRestore()
+	m, err := verifyRestoreStaging(stagingDir)
+	if err != nil {
 		fail(err.Error())
 		return
 	}

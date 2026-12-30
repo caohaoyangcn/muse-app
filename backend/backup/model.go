@@ -27,6 +27,11 @@ const (
 	// --insecure-no-password (0.17.0).
 	MinResticMajor = 0
 	MinResticMinor = 17
+
+	// Target kinds. "r2" uses the restic S3 backend; "local" writes a
+	// self-contained zip file into a user-chosen folder.
+	TargetKindR2    = "r2"
+	TargetKindLocal = "local"
 )
 
 // AllowedIntervalHours lists the schedule choices the settings page offers.
@@ -54,7 +59,9 @@ const (
 // TargetView is the read model of the configured R2 target. It never carries
 // the Secret Access Key; HasSecret reports whether one is stored.
 type TargetView struct {
+	Kind        string `json:"kind"`
 	Name        string `json:"name"`
+	LocalPath   string `json:"localPath"`
 	AccountID   string `json:"accountId"`
 	Bucket      string `json:"bucket"`
 	Prefix      string `json:"prefix"`
@@ -67,7 +74,9 @@ type TargetView struct {
 // TargetInput is the settings-form payload. An empty SecretAccessKey keeps the
 // previously saved secret, so the target can be edited without re-entering it.
 type TargetInput struct {
+	Kind            string `json:"kind"`
 	Name            string `json:"name"`
+	LocalPath       string `json:"localPath"`
 	AccountID       string `json:"accountId"`
 	Bucket          string `json:"bucket"`
 	Prefix          string `json:"prefix"`
@@ -150,6 +159,9 @@ type Snapshot struct {
 	Hostname string   `json:"hostname"`
 	Kind     string   `json:"kind"`
 	Tags     []string `json:"tags"`
+	// SizeBytes is the zip file size for local-folder snapshots; restic
+	// snapshots leave it 0 because the repository size is not per-snapshot.
+	SizeBytes int64 `json:"sizeBytes"`
 }
 
 // RestoreState is the live restore-wizard state.

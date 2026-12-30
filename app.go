@@ -1307,6 +1307,14 @@ func (a *App) PickBackupRestoreDir() (string, error) {
 	})
 }
 
+// PickBackupTargetDir opens the native folder picker for the local ZIP backup
+// target folder.
+func (a *App) PickBackupTargetDir() (string, error) {
+	return runtime.OpenDirectoryDialog(a.EventContext(), runtime.OpenDialogOptions{
+		Title: "选择备份文件夹",
+	})
+}
+
 // ---- Guided tour (新手引导) ----
 
 // GetTourSeen reports whether the first-run guided tour has already played. The

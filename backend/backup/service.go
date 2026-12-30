@@ -155,7 +155,7 @@ func nextRunAt(cfg config, _ int64) int64 {
 	if !cfg.Enabled {
 		return 0
 	}
-	if strings.TrimSpace(cfg.AccountID) == "" || strings.TrimSpace(cfg.Bucket) == "" || strings.TrimSpace(cfg.AccessKeyID) == "" {
+	if !targetFieldsPresent(cfg) {
 		return 0
 	}
 	base := cfg.LastSuccessAt
@@ -246,21 +246,32 @@ func (s *Service) SaveTarget(input TargetInput) (*State, error) {
 		s.cfgMu.Unlock()
 		return nil, err
 	}
-	if input.SecretAccessKey != "" {
-		if err := s.writeSecret(input.SecretAccessKey); err != nil {
-			s.cfgMu.Unlock()
-			return nil, err
+	kind := normalizeTargetKind(input.Kind)
+	changedTarget := normalizeTargetKind(cfg.Kind) != kind
+	if kind == TargetKindLocal {
+		changedTarget = changedTarget || normalizeLocalPath(cfg.LocalPath) != input.LocalPath
+		cfg.Kind = TargetKindLocal
+		cfg.TargetName = input.Name
+		cfg.LocalPath = input.LocalPath
+	} else {
+		changedTarget = changedTarget ||
+			cfg.AccountID != input.AccountID ||
+			cfg.Bucket != input.Bucket ||
+			normalizePrefix(cfg.Prefix) != input.Prefix ||
+			cfg.AccessKeyID != input.AccessKeyID
+		if input.SecretAccessKey != "" {
+			if err := s.writeSecret(input.SecretAccessKey); err != nil {
+				s.cfgMu.Unlock()
+				return nil, err
+			}
 		}
+		cfg.Kind = TargetKindR2
+		cfg.TargetName = input.Name
+		cfg.AccountID = input.AccountID
+		cfg.Bucket = input.Bucket
+		cfg.Prefix = input.Prefix
+		cfg.AccessKeyID = input.AccessKeyID
 	}
-	changedTarget := cfg.AccountID != input.AccountID ||
-		cfg.Bucket != input.Bucket ||
-		normalizePrefix(cfg.Prefix) != input.Prefix ||
-		cfg.AccessKeyID != input.AccessKeyID
-	cfg.TargetName = input.Name
-	cfg.AccountID = input.AccountID
-	cfg.Bucket = input.Bucket
-	cfg.Prefix = input.Prefix
-	cfg.AccessKeyID = input.AccessKeyID
 	if changedTarget {
 		cfg.LastTestAt = 0
 		cfg.LastTestError = ""
@@ -322,6 +333,21 @@ func (s *Service) TestTarget(ctx context.Context, input TargetInput) (TestResult
 		s.cfgMu.Unlock()
 		return TestResult{}, err
 	}
+	if trimmed.Kind == TargetKindLocal {
+		matchesSaved := normalizeTargetKind(cfg.Kind) == TargetKindLocal &&
+			normalizeLocalPath(cfg.LocalPath) == trimmed.LocalPath
+		s.cfgMu.Unlock()
+		start := time.Now()
+		err := testLocalFolder(trimmed.LocalPath)
+		latency := time.Since(start).Milliseconds()
+		if err != nil {
+			message := localFolderMessage(trimmed.LocalPath, err)
+			s.recordTest(matchesSaved, message)
+			return TestResult{OK: false, LatencyMs: latency, Error: message}, nil
+		}
+		s.recordTest(matchesSaved, "")
+		return TestResult{OK: true, LatencyMs: latency}, nil
+	}
 	secretValue := trimmed.SecretAccessKey
 	storedSecret := ""
 	if hasSecret {
@@ -333,7 +359,8 @@ func (s *Service) TestTarget(ctx context.Context, input TargetInput) (TestResult
 	if secretValue == "" {
 		secretValue = storedSecret
 	}
-	matchesSaved := cfg.AccountID == trimmed.AccountID &&
+	matchesSaved := normalizeTargetKind(cfg.Kind) == TargetKindR2 &&
+		cfg.AccountID == trimmed.AccountID &&
 		cfg.Bucket == trimmed.Bucket &&
 		normalizePrefix(cfg.Prefix) == trimmed.Prefix &&
 		cfg.AccessKeyID == trimmed.AccessKeyID &&
@@ -415,12 +442,15 @@ func (s *Service) RunBackupNow() error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.resolveTarget(cfg); err != nil {
+	target, err := s.resolveTarget(cfg)
+	if err != nil {
 		return err
 	}
-	info := s.resticInfo()
-	if !info.Available {
-		return errors.New(info.Error)
+	if target.Kind == TargetKindR2 {
+		info := s.resticInfo()
+		if !info.Available {
+			return errors.New(info.Error)
+		}
 	}
 	if s.tasks == nil {
 		return errors.New("任务中心未初始化")
@@ -516,12 +546,15 @@ func (s *Service) checkSchedule() {
 	if err != nil || !cfg.Enabled {
 		return
 	}
-	if _, err := s.resolveTarget(cfg); err != nil {
+	target, err := s.resolveTarget(cfg)
+	if err != nil {
 		return
 	}
-	info := s.resticInfo()
-	if !info.Available {
-		return
+	if target.Kind == TargetKindR2 {
+		info := s.resticInfo()
+		if !info.Available {
+			return
+		}
 	}
 	now := s.nowMs()
 	due := nextRunAt(cfg, now)
@@ -615,7 +648,8 @@ func (s *Service) recordRunFailure(now int64) {
 // ---- backup run ---------------------------------------------------------
 
 // RunTask executes one backup attempt for the task kernel. It prepares the
-// staging snapshot, runs `restic backup --json`, records the outcome and
+// staging snapshot, then either packs it into a local zip (本地文件夹 mode) or
+// runs `restic backup --json` (Cloudflare R2 mode), records the outcome and
 // applies the retention policy. Trigger is "manual" or "schedule".
 func (s *Service) RunTask(ctx context.Context, trigger string, report ProgressFunc) RunResult {
 	if report == nil {
@@ -632,13 +666,17 @@ func (s *Service) RunTask(ctx context.Context, trigger string, report ProgressFu
 	if err != nil {
 		msg := err.Error()
 		if errors.Is(err, ErrNotConfigured) || errors.Is(err, ErrSecretRequired) {
-			msg = "尚未完成 Cloudflare R2 备份目标配置"
+			msg = "尚未完成备份目标配置"
 		}
 		return RunResult{Outcome: "failed", ErrorCode: "config", Error: msg, Message: "备份配置不完整"}
 	}
-	info := s.resticInfo()
-	if !info.Available {
-		return RunResult{Outcome: "failed", ErrorCode: "restic_unavailable", Error: info.Error, Message: "restic 组件不可用"}
+	isLocal := target.Kind == TargetKindLocal
+	var info ResticInfo
+	if !isLocal {
+		info = s.resticInfo()
+		if !info.Available {
+			return RunResult{Outcome: "failed", ErrorCode: "restic_unavailable", Error: info.Error, Message: "restic 组件不可用"}
+		}
 	}
 
 	now := s.nowMs()
@@ -658,6 +696,10 @@ func (s *Service) RunTask(ctx context.Context, trigger string, report ProgressFu
 		s.recordRunFailure(s.nowMs())
 		s.emitUpdate()
 		return RunResult{Outcome: "failed", ErrorCode: code, Error: message, Message: "备份失败", Retryable: retryable}
+	}
+
+	if isLocal {
+		return s.runLocalBackupTask(ctx, cfg, target, trigger, report, runID, now, finishFailure)
 	}
 
 	report(0, 1, "步", "检查备份仓库", "")
@@ -764,6 +806,62 @@ func (s *Service) RunTask(ctx context.Context, trigger string, report ProgressFu
 	}
 }
 
+// runLocalBackupTask is the 本地文件夹（ZIP） branch of RunTask: prepare the
+// same curated/sanitized staging directory as R2 mode, pack it into a zip in
+// the chosen folder, record the run and prune old archives. No restic binary
+// or network is involved.
+func (s *Service) runLocalBackupTask(
+	ctx context.Context,
+	cfg config,
+	target targetConfig,
+	trigger string,
+	report ProgressFunc,
+	runID int64,
+	createdAt int64,
+	finishFailure func(code, message string, retryable bool) RunResult,
+) RunResult {
+	report(0, 1, "步", "检查备份文件夹", "")
+	if err := os.MkdirAll(target.LocalPath, 0o755); err != nil {
+		return finishFailure("offline", localFolderMessage(target.LocalPath, err), true)
+	}
+	if info, err := os.Stat(target.LocalPath); err != nil || !info.IsDir() {
+		return finishFailure("offline", localFolderMessage(target.LocalPath, err), true)
+	}
+
+	report(0, 1, "步", "准备快照文件", "正在生成 app.db 快照并收集文件")
+	m, err := prepareStaging(ctx, s.dataDir, s.db, s.stagingDir, cfg, trigger, createdAt)
+	if err != nil {
+		if ctx.Err() != nil {
+			s.finishRun(runID, RunCancelled, "", 0, 0, "cancelled", "已取消", s.nowMs())
+			s.emitUpdate()
+			return RunResult{Outcome: "cancelled", Message: "已取消"}
+		}
+		return finishFailure("prepare", err.Error(), false)
+	}
+	report(1, 1, "步", "准备快照文件", fmt.Sprintf("%d 个文件", len(m.Files)))
+
+	zipName, zipSize, err := createBackupZip(ctx, s.stagingDir, target.LocalPath, m.CreatedAt, m, report)
+	if err != nil {
+		if ctx.Err() != nil {
+			s.finishRun(runID, RunCancelled, "", 0, 0, "cancelled", "已取消", s.nowMs())
+			s.emitUpdate()
+			return RunResult{Outcome: "cancelled", Message: "已取消"}
+		}
+		return finishFailure("offline", localFolderMessage(target.LocalPath, err), true)
+	}
+	s.finishRun(runID, RunSucceeded, zipName, zipSize, manifestFileCount(m), "", "", s.nowMs())
+	s.recordRunSuccess(s.nowMs())
+	report(1, 1, "步", "清理旧快照", fmt.Sprintf("保留最近 %d 份", DefaultRetention))
+	if err := pruneLocalBackups(target.LocalPath, DefaultRetention); err != nil {
+		s.logWarn("prune local backups failed", "folder", target.LocalPath, "err", err)
+	}
+	s.emitUpdate()
+	return RunResult{
+		Outcome: "succeeded",
+		Message: fmt.Sprintf("已导出 %s（%s）", zipName, formatBytesHuman(zipSize)),
+	}
+}
+
 func manifestFileCount(m *manifest) int {
 	if m == nil {
 		return 0
@@ -798,6 +896,9 @@ func (s *Service) ListSnapshots(ctx context.Context) ([]Snapshot, error) {
 	target, err := s.resolveTarget(cfg)
 	if err != nil {
 		return nil, err
+	}
+	if target.Kind == TargetKindLocal {
+		return listLocalSnapshots(target, cfg)
 	}
 	info := s.resticInfo()
 	if !info.Available {

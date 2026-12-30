@@ -2,6 +2,8 @@ package backup
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -156,5 +158,87 @@ func TestResolveTargetErrorsWhenUnconfigured(t *testing.T) {
 	}
 	if _, err := svc.resolveTarget(cfg); !errors.Is(err, ErrNotConfigured) {
 		t.Errorf("resolveTarget error = %v, want ErrNotConfigured", err)
+	}
+}
+
+func TestLocalTargetValidationAndResolution(t *testing.T) {
+	svc, _, _ := newTestService(t)
+	folder := filepath.Join(t.TempDir(), "MuseBackup")
+
+	// Local mode does not require R2 fields or a secret.
+	state, err := svc.SaveTarget(TargetInput{Kind: TargetKindLocal, LocalPath: folder})
+	if err != nil {
+		t.Fatalf("SaveTarget local: %v", err)
+	}
+	if state.Target == nil || state.Target.Kind != TargetKindLocal || state.Target.LocalPath != folder {
+		t.Fatalf("local target view = %+v", state.Target)
+	}
+	if state.Target.Name != "本地文件夹（ZIP）" {
+		t.Errorf("local default name = %q", state.Target.Name)
+	}
+	if state.Target.HasSecret {
+		t.Error("local target should not require a secret")
+	}
+	cfg, err := svc.loadConfig()
+	if err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	target, err := svc.resolveTarget(cfg)
+	if err != nil {
+		t.Fatalf("resolveTarget local: %v", err)
+	}
+	if target.Kind != TargetKindLocal || target.LocalPath != folder {
+		t.Errorf("resolved local target = %+v", target)
+	}
+	if targetFieldsPresent(cfg) != true {
+		t.Error("targetFieldsPresent = false for saved local target")
+	}
+	if got := nextRunAt(cfg, 0); got == 0 {
+		t.Error("nextRunAt = 0 for enabled local target")
+	}
+
+	// A file path is rejected as a backup folder.
+	filePath := filepath.Join(t.TempDir(), "not-a-folder")
+	if err := os.WriteFile(filePath, []byte("x"), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	if _, err := svc.SaveTarget(TargetInput{Kind: TargetKindLocal, LocalPath: filePath}); err == nil {
+		t.Error("file path accepted as local backup folder")
+	}
+	if _, err := svc.SaveTarget(TargetInput{Kind: TargetKindLocal, LocalPath: ""}); err == nil {
+		t.Error("empty local folder accepted")
+	}
+}
+
+func TestSwitchingTargetKindsPreservesR2Credentials(t *testing.T) {
+	svc, _, _ := newTestService(t)
+	r2 := TargetInput{
+		Kind: TargetKindR2, Name: "Cloudflare R2",
+		AccountID: "acct123", Bucket: "muse-backup", Prefix: "muse-backup",
+		AccessKeyID: "AKIA", SecretAccessKey: "SECRET",
+	}
+	if _, err := svc.SaveTarget(r2); err != nil {
+		t.Fatalf("save r2 target: %v", err)
+	}
+	localFolder := filepath.Join(t.TempDir(), "zip-backup")
+	state, err := svc.SaveTarget(TargetInput{Kind: TargetKindLocal, LocalPath: localFolder})
+	if err != nil {
+		t.Fatalf("switch to local target: %v", err)
+	}
+	if state.Target == nil || state.Target.Kind != TargetKindLocal {
+		t.Fatalf("target after switch = %+v", state.Target)
+	}
+	// Switching back without re-entering the secret still works because the
+	// stored secret was kept.
+	back, err := svc.SaveTarget(TargetInput{
+		Kind: TargetKindR2, Name: "Cloudflare R2",
+		AccountID: "acct123", Bucket: "muse-backup", Prefix: "muse-backup",
+		AccessKeyID: "AKIA",
+	})
+	if err != nil {
+		t.Fatalf("switch back to r2 without secret: %v", err)
+	}
+	if back.Target == nil || back.Target.Kind != TargetKindR2 || !back.Target.HasSecret {
+		t.Errorf("target after switch back = %+v", back.Target)
 	}
 }
