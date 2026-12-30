@@ -16,7 +16,9 @@ function makeState(overrides: Partial<BackupState> = {}): BackupState {
     enabled: true,
     intervalHours: 24,
     target: {
+      kind: "r2",
       name: "Cloudflare R2",
+      localPath: "",
       accountId: "acct",
       bucket: "muse-backup",
       prefix: "muse-backup",
@@ -67,6 +69,14 @@ describe("backupPageState", () => {
     ).toBe("missing");
   });
 
+  it("never shows missing for a local ZIP target without restic", () => {
+    const state = makeState({
+      target: { ...makeState().target!, kind: "local", localPath: "D:\\MuseBackup" },
+      restic: { available: false, version: "", path: "", error: "未找到 restic" },
+    });
+    expect(backupPageState(state)).toBe("default");
+  });
+
   it("distinguishes an unreachable target from other failures", () => {
     const failed: BackupRun = {
       id: 1,
@@ -81,6 +91,7 @@ describe("backupPageState", () => {
       error: "dial tcp timeout",
     };
     expect(backupPageState(makeState({ runs: [failed] }))).toBe("offline");
+    expect(backupPageState(makeState({ runs: [{ ...failed, errorCode: "offline" }] }))).toBe("offline");
     expect(backupPageState(makeState({ runs: [{ ...failed, errorCode: "auth" }] }))).toBe("failed");
     expect(backupPageState(makeState({ runs: [{ ...failed, status: "succeeded" }] }))).toBe("default");
   });

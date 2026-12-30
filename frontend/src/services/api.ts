@@ -139,6 +139,7 @@ import {
   GetBackupState,
   ListBackupSnapshots,
   PickBackupRestoreDir,
+  PickBackupTargetDir,
   RecheckBackupRestic,
   RunBackupNow,
   SaveBackupTarget,
@@ -674,3 +675,4 @@ export const applyBackupRestore = (
   request: BackupRestoreRequest,
 ): Promise<BackupRestoreState> => ApplyBackupRestore(request);
 export const pickBackupRestoreDir = (): Promise<string> => PickBackupRestoreDir();
+export const pickBackupTargetDir = (): Promise<string> => PickBackupTargetDir();

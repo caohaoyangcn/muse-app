@@ -62,6 +62,7 @@ export {
   pausePreviewBatch,
   pickVideoFiles,
   pickBackupRestoreDir,
+  pickBackupTargetDir,
   pickWatchDir,
   previewVideoHighlight,
   probeSubtitleEnvironment,

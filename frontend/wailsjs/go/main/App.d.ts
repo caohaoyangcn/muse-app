@@ -175,6 +175,8 @@ export function PauseTask(arg1:number):Promise<void>;
 
 export function PickBackupRestoreDir():Promise<string>;
 
+export function PickBackupTargetDir():Promise<string>;
+
 export function PickVideoFiles():Promise<Array<string>>;
 
 export function PickWatchDir():Promise<string>;

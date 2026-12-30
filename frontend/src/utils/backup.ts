@@ -2,6 +2,7 @@ import type {
   BackupActiveTask,
   BackupRun,
   BackupState,
+  BackupTargetView,
 } from "../types";
 
 /**
@@ -23,12 +24,17 @@ export function backupPageState(state: BackupState | null): BackupPageState {
   if (!state) return "default";
   if (!state.target) return "empty";
   if (state.active) return "backing";
-  if (!state.restic.available) return "missing";
+  if (!isLocalTarget(state.target) && !state.restic.available) return "missing";
   const latest = state.runs[0];
   if (latest && latest.status === "failed") {
-    return latest.errorCode === "network" ? "offline" : "failed";
+    return latest.errorCode === "network" || latest.errorCode === "offline" ? "offline" : "failed";
   }
   return "default";
+}
+
+/** Local-folder ZIP targets do not depend on the restic binary. */
+export function isLocalTarget(target: BackupTargetView | null | undefined): boolean {
+  return target?.kind === "local";
 }
 
 export type BackupRestoreStep = "pick" | "progress" | "mode" | "done" | "error";

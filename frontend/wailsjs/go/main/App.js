@@ -322,6 +322,10 @@ export function PickBackupRestoreDir() {
   return window['go']['main']['App']['PickBackupRestoreDir']();
 }
 
+export function PickBackupTargetDir() {
+  return window['go']['main']['App']['PickBackupTargetDir']();
+}
+
 export function PickVideoFiles() {
   return window['go']['main']['App']['PickVideoFiles']();
 }

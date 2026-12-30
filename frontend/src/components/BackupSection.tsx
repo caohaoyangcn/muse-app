@@ -28,6 +28,7 @@ import {
   getBackupState,
   listBackupSnapshots,
   pickBackupRestoreDir,
+  pickBackupTargetDir,
   recheckBackupRestic,
   runBackupNow,
   saveBackupTarget,
@@ -51,6 +52,7 @@ import {
   backupPageState,
   backupProgressPercent,
   backupRunKind,
+  isLocalTarget,
   latestFailedRun,
   latestSuccessRun,
   restoreStepForPhase,
@@ -68,7 +70,9 @@ const INTERVAL_OPTIONS = [
 const RESTORE_STEPS = ["选择快照", "下载校验", "恢复方式", "完成"];
 
 interface TargetDraft {
+  kind: "local" | "r2";
   name: string;
+  localPath: string;
   accountId: string;
   bucket: string;
   prefix: string;
@@ -77,7 +81,9 @@ interface TargetDraft {
 }
 
 const EMPTY_DRAFT: TargetDraft = {
-  name: "Cloudflare R2",
+  kind: "local",
+  name: "本地文件夹（ZIP）",
+  localPath: "",
   accountId: "",
   bucket: "",
   prefix: "muse-backup",
@@ -87,8 +93,11 @@ const EMPTY_DRAFT: TargetDraft = {
 
 function draftFromTarget(target: BackupTargetView | null): TargetDraft {
   if (!target) return { ...EMPTY_DRAFT };
+  const kind = target.kind === "local" ? "local" : "r2";
   return {
-    name: target.name || "Cloudflare R2",
+    kind,
+    name: target.name || (kind === "local" ? "本地文件夹（ZIP）" : "Cloudflare R2"),
+    localPath: target.localPath || "",
     accountId: target.accountId,
     bucket: target.bucket,
     prefix: target.prefix || "muse-backup",
@@ -99,7 +108,9 @@ function draftFromTarget(target: BackupTargetView | null): TargetDraft {
 
 function draftToInput(draft: TargetDraft): BackupTargetInput {
   return {
+    kind: draft.kind,
     name: draft.name.trim(),
+    localPath: draft.localPath.trim(),
     accountId: draft.accountId.trim(),
     bucket: draft.bucket.trim(),
     prefix: draft.prefix.trim(),
@@ -110,7 +121,9 @@ function draftToInput(draft: TargetDraft): BackupTargetInput {
 
 function savedTargetInput(target: BackupTargetView): BackupTargetInput {
   return {
+    kind: target.kind === "local" ? "local" : "r2",
     name: target.name,
+    localPath: target.localPath || "",
     accountId: target.accountId,
     bucket: target.bucket,
     prefix: target.prefix,
@@ -152,6 +165,7 @@ export default function BackupSection() {
   const [testResult, setTestResult] = useState<BackupTestResult | null>(null);
   const [testing, setTesting] = useState(false);
   const [savingTarget, setSavingTarget] = useState(false);
+  const [pickingTargetDir, setPickingTargetDir] = useState(false);
 
   // Restore wizard
   const [restoreOpen, setRestoreOpen] = useState(false);
@@ -230,12 +244,13 @@ export default function BackupSection() {
 
   const testSavedTarget = async () => {
     if (!state?.target) return;
+    const local = isLocalTarget(state.target);
     await runAction("test", async () => {
       const result = await testBackupTarget(savedTargetInput(state.target as BackupTargetView));
       if (result.ok) {
-        setNotice("连接正常：R2 存储桶可访问。");
+        setNotice(local ? "检查通过：备份文件夹可写。" : "连接正常：R2 存储桶可访问。");
       } else {
-        setActionError(result.error || "连接测试失败");
+        setActionError(result.error || (local ? "检查文件夹失败" : "连接测试失败"));
       }
     });
   };
@@ -243,11 +258,12 @@ export default function BackupSection() {
   const recheckOffline = () => {
     void runAction("recheck", async () => {
       if (!state?.target) return;
+      const local = isLocalTarget(state.target);
       const result = await testBackupTarget(savedTargetInput(state.target));
       if (result.ok) {
-        setNotice("已重新连接 Cloudflare R2。");
+        setNotice(local ? "已重新检测备份文件夹。" : "已重新连接 Cloudflare R2。");
       } else {
-        setActionError(result.error || "仍无法连接 Cloudflare R2");
+        setActionError(result.error || (local ? "仍无法访问备份文件夹" : "仍无法连接 Cloudflare R2"));
       }
     });
   };
@@ -287,6 +303,23 @@ export default function BackupSection() {
   const closeTargetDialog = () => {
     if (testing || savingTarget) return;
     setTargetOpen(false);
+  };
+
+  const pickTargetFolder = async () => {
+    if (pickingTargetDir) return;
+    setPickingTargetDir(true);
+    setTargetError(null);
+    setTestResult(null);
+    try {
+      const dir = await pickBackupTargetDir();
+      if (dir) {
+        setDraft((current) => ({ ...current, localPath: dir }));
+      }
+    } catch (error) {
+      setTargetError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setPickingTargetDir(false);
+    }
   };
 
   const testDraftTarget = async () => {
@@ -436,7 +469,8 @@ export default function BackupSection() {
   const successRun = latestSuccessRun(state);
   const active = state.active;
   const target = state.target;
-  const actionsDisabled = !target || !state.restic.available;
+  const localTarget = isLocalTarget(target);
+  const actionsDisabled = !target || (!localTarget && !state.restic.available);
   const completedRuns = state.runs.filter((run) => run.status !== "running");
   const visibleRuns = historyExpanded ? completedRuns : completedRuns.slice(0, 8);
   const refreshBusy = busy !== null;
@@ -447,8 +481,13 @@ export default function BackupSection() {
     if (successRun) {
       parts.push(formatDateTime(successRun.finishedAt || successRun.startedAt));
       parts.push(backupRunKind(successRun.trigger));
-      parts.push(`新增 ${formatFileSize(successRun.addedBytes) || "0 B"}`);
-      if (successRun.snapshotId) parts.push(`快照 ${shortSnapshotId(successRun.snapshotId)}`);
+      if (localTarget) {
+        parts.push(`导出 zip ${formatFileSize(successRun.addedBytes) || "0 B"}`);
+        if (successRun.snapshotId) parts.push(`文件 ${successRun.snapshotId}`);
+      } else {
+        parts.push(`新增 ${formatFileSize(successRun.addedBytes) || "0 B"}`);
+        if (successRun.snapshotId) parts.push(`快照 ${shortSnapshotId(successRun.snapshotId)}`);
+      }
     } else if (state.lastSuccessAt > 0) {
       parts.push(formatDateTime(state.lastSuccessAt));
     }
@@ -456,11 +495,17 @@ export default function BackupSection() {
     return parts.join(" · ");
   })();
 
-  const targetTestLine = state.lastTestAt
-    ? `上次测试：${formatDateTime(state.lastTestAt)} · ${
-        state.lastTestError ? `连接失败（${state.lastTestError}）` : "连接正常（仓库可访问）"
-      }。每个设备使用独立仓库，不会互相覆盖。`
-    : "尚未测试连接。每个设备使用独立仓库，不会互相覆盖。";
+  const targetTestLine = localTarget
+    ? state.lastTestAt
+      ? `上次检查：${formatDateTime(state.lastTestAt)} · ${
+          state.lastTestError ? `检查失败（${state.lastTestError}）` : "文件夹可写。每次生成一个自包含 ZIP，保留最近 7 份，不占用云端也不自动上传。"
+        }`
+      : "尚未检查文件夹。每次生成一个自包含 ZIP，保留最近 7 份，不自动上传。"
+    : state.lastTestAt
+      ? `上次测试：${formatDateTime(state.lastTestAt)} · ${
+          state.lastTestError ? `连接失败（${state.lastTestError}）` : "连接正常（仓库可访问）"
+        }。每个设备使用独立仓库，不会互相覆盖。`
+      : "尚未测试连接。每个设备使用独立仓库，不会互相覆盖。";
 
   const restoreProgress = progressTexts(restoreState);
   const restoreErrorText = restoreActionError || restoreState?.error || "恢复失败，请重试。";
@@ -478,13 +523,15 @@ export default function BackupSection() {
     <section data-tour="settings-panel-backup" className="max-w-[760px]">
       <h2 className="m-0 text-[17px] font-semibold leading-6">备份</h2>
       <p className="mb-5 mt-1 max-w-[680px] text-[12px] leading-5 text-[var(--muted)]">
-        把片库资料、爬取结果和已生成的字幕定期打包备份到 Cloudflare R2。只备份应用数据，不会上传、移动或删除源视频文件。
+        {localTarget
+          ? "把片库资料、爬取结果和已生成的字幕定期打包成 ZIP 保存到本地或网络文件夹，由你自行上传到云端。只备份应用数据，不会上传、移动或删除源视频文件。"
+          : "把片库资料、爬取结果和已生成的字幕定期打包备份到 Cloudflare R2。只备份应用数据，不会上传、移动或删除源视频文件。"}
       </p>
 
       <div className="flex flex-col gap-3.5">
         {pageState === "empty" ? (
           <Banner
-            description="配置 Cloudflare R2 后，Muse 会用 restic 按计划增量备份到你的存储桶。首次约 200 MB，之后只上传变化的数据块，保留最近 7 份快照。"
+            description="选择本地文件夹后，Muse 会按计划把应用数据打包成一个自包含 ZIP 保存在该文件夹，保留最近 7 份；也可以改用 Cloudflare R2 自动上传。"
             status="warning"
             title="尚未配置备份目标"
           />
@@ -518,9 +565,17 @@ export default function BackupSection() {
                   <Badge label={`${backupProgressPercent(active)}%`} variant="purple" />
                 </div>
                 <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">
-                  正在准备暂存快照并增量上传（restic）
-                  {active.step ? ` · ${active.step}` : ""}
-                  {active.message ? ` · ${active.message}` : ""}
+                  {localTarget
+                    ? `正在生成 ZIP 备份${
+                        active.total > 0
+                          ? `（${active.done} / ${active.total} 个文件${active.message ? ` · ${active.message}` : ""}）`
+                          : active.step
+                            ? ` · ${active.step}`
+                            : ""
+                      }`
+                    : `正在准备暂存快照并增量上传（restic）${active.step ? ` · ${active.step}` : ""}${
+                        active.message ? ` · ${active.message}` : ""
+                      }`}
                 </p>
                 <div className="mt-2.5">
                   <ProgressBar
@@ -531,7 +586,9 @@ export default function BackupSection() {
                   />
                 </div>
                 <p className="mb-0 mt-1.5 text-[11px] leading-[1.6] text-[var(--faint)]">
-                  先在本机准备 app.db 快照与引用文件，再由 restic 只上传变化的数据块；取消或退出不会提交半成品快照。
+                  {localTarget
+                    ? "先在暂存区准备 app.db 快照与引用文件，再打包为 ZIP 写到备份文件夹；取消或退出不会留下半成品 zip。"
+                    : "先在本机准备 app.db 快照与引用文件，再由 restic 只上传变化的数据块；取消或退出不会提交半成品快照。"}
                 </p>
               </div>
               <Button
@@ -550,7 +607,9 @@ export default function BackupSection() {
             <Banner
               description={
                 failedRun?.error ||
-                "无法连接 Cloudflare R2（r2.cloudflarestorage.com）：当前网络不可用或系统代理未开启。恢复后会自动继续按计划备份；已有快照不受影响。"
+                (localTarget
+                  ? "无法访问备份文件夹：请确认磁盘已接入且文件夹可写。恢复后会自动继续按计划备份；已有快照不受影响。"
+                  : "无法连接 Cloudflare R2（r2.cloudflarestorage.com）：当前网络不可用或系统代理未开启。恢复后会自动继续按计划备份；已有快照不受影响。")
               }
               status="warning"
               title="备份目标当前不可用"
@@ -631,8 +690,8 @@ export default function BackupSection() {
               <Badge label="未配置" variant="neutral" />
             </div>
             <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">
-              还没有设置备份目标。第一版支持 Cloudflare R2（S3 兼容 API）：需要先在 Cloudflare 控制台创建存储桶，并创建一个拥有该桶
-              Object Read &amp; Write 权限的 API 令牌。
+              还没有设置备份目标。支持本地/网络文件夹（生成自包含 ZIP，由你自行上传）或 Cloudflare R2（通过 restic
+              自动增量上传）。
             </p>
             <div className="mt-3">
               <Button onClick={openTargetDialog} size="sm" variant="primary">
@@ -652,10 +711,21 @@ export default function BackupSection() {
                   />
                 </div>
                 <p className="mb-0 mt-1 break-words text-[12px] leading-5 text-[var(--muted)]">
-                  {target.name} · 桶{" "}
-                  <code className="rounded bg-[var(--panel-2)] px-1 py-0.5 font-mono text-[10.5px]">{target.bucket}</code>{" "}
-                  · 前缀{" "}
-                  <code className="rounded bg-[var(--panel-2)] px-1 py-0.5 font-mono text-[10.5px]">{target.prefix}</code>
+                  {localTarget ? (
+                    <>
+                      {target.name} · 文件夹{" "}
+                      <code className="rounded bg-[var(--panel-2)] px-1 py-0.5 font-mono text-[10.5px]">
+                        {target.localPath}
+                      </code>
+                    </>
+                  ) : (
+                    <>
+                      {target.name} · 桶{" "}
+                      <code className="rounded bg-[var(--panel-2)] px-1 py-0.5 font-mono text-[10.5px]">{target.bucket}</code>{" "}
+                      · 前缀{" "}
+                      <code className="rounded bg-[var(--panel-2)] px-1 py-0.5 font-mono text-[10.5px]">{target.prefix}</code>
+                    </>
+                  )}
                 </p>
                 <p className="mb-0 mt-1 break-words text-[11px] leading-[1.6] text-[var(--faint)]">
                   {targetTestLine}
@@ -667,7 +737,7 @@ export default function BackupSection() {
                   onClick={() => void testSavedTarget()}
                   size="sm"
                 >
-                  {busy === "test" ? "测试中…" : "测试连接"}
+                  {busy === "test" ? "检测中…" : localTarget ? "检查文件夹" : "测试连接"}
                 </Button>
                 <Button onClick={openTargetDialog} size="sm">
                   编辑目标
@@ -681,8 +751,9 @@ export default function BackupSection() {
         <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
           <h3 className="m-0 text-[13px] font-semibold">备份内容</h3>
           <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">
-            只备份应用数据与高成本产物；当前约 {formatFileSize(totalScopeBytes) || "—"}，由 restic
-            去重压缩上传，首次约 200 MB，之后只上传变化的数据块。
+            {localTarget
+              ? `只备份应用数据与高成本产物；当前约 ${formatFileSize(totalScopeBytes) || "—"}，将打包为一个自包含 ZIP（数据库与字幕文本压缩，图片与视频原样存储）。`
+              : `只备份应用数据与高成本产物；当前约 ${formatFileSize(totalScopeBytes) || "—"}，由 restic 去重压缩上传，首次约 200 MB，之后只上传变化的数据块。`}
           </p>
           <div className="mt-2.5 flex flex-col">
             {state.scope.map((category) => {
@@ -713,8 +784,9 @@ export default function BackupSection() {
             源视频文件、视频旁的字幕副本、ASR / LLM 中间缓存、手选封面与缩略图、悬停预览、语音模型、日志与临时工作文件。
           </p>
           <p className="mb-0 mt-1.5 text-[11px] leading-[1.65] text-[var(--muted)]">
-            备份不加密（restic 无口令模式），请保持 R2 存储桶私有。LLM API Key、局域网口令、扩展配对令牌与 R2
-            密钥不会进入备份；恢复后需要重新填写或重新配对。
+            {localTarget
+              ? "ZIP 备份不加密，请妥善保管生成的文件。LLM API Key、局域网口令、扩展配对令牌与 R2 密钥不会进入备份；恢复后需要重新填写或重新配对。"
+              : "备份不加密（restic 无口令模式），请保持 R2 存储桶私有。LLM API Key、局域网口令、扩展配对令牌与 R2 密钥不会进入备份；恢复后需要重新填写或重新配对。"}
           </p>
         </section>
 
@@ -722,7 +794,7 @@ export default function BackupSection() {
         <section className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--panel)] p-4">
           <h3 className="m-0 text-[13px] font-semibold">备份计划</h3>
           <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">
-            自动按计划打包并上传；更改后立即生效。
+            {localTarget ? "自动按计划打包为 ZIP 到备份文件夹；更改后立即生效。" : "自动按计划打包并上传；更改后立即生效。"}
           </p>
           <div className="mt-3 flex items-center gap-2.5">
             <Switch
@@ -752,7 +824,9 @@ export default function BackupSection() {
             应用运行期间约每小时检查一次；到点且应用未运行时，下次启动后会补跑一次。不会暂停正在进行的播放或字幕任务。
           </p>
           <p className="mb-0 mt-1.5 text-[11px] leading-[1.6] text-[var(--faint)]">
-            每个快照由 restic 增量存储；保留最近 {state.retentionCount} 份，超出后自动合并清理（forget --prune），只删除不再被引用的数据块。
+            {localTarget
+              ? `每个快照是一个自包含 ZIP；保留最近 ${state.retentionCount} 份（约 1.8 GB），超出后自动删除最旧的一份，不会碰文件夹里的其他文件。`
+              : `每个快照由 restic 增量存储；保留最近 ${state.retentionCount} 份，超出后自动合并清理（forget --prune），只删除不再被引用的数据块。`}
           </p>
         </section>
 
@@ -762,7 +836,9 @@ export default function BackupSection() {
             <div className="min-w-0 flex-1">
               <h3 className="m-0 text-[13px] font-semibold">备份记录</h3>
               <p className="mb-0 mt-1 text-[12px] leading-5 text-[var(--muted)]">
-                快照以 restic 增量仓库保存在 Cloudflare R2 的当前设备目录下；每次只上传变化的数据块，列表读取 restic 快照元数据。
+                {localTarget
+                  ? "每次备份都会在备份文件夹生成一个自包含 ZIP；保留最近 7 份，历史记录列出每次导出的文件与大小。"
+                  : "快照以 restic 增量仓库保存在 Cloudflare R2 的当前设备目录下；每次只上传变化的数据块，列表读取 restic 快照元数据。"}
               </p>
             </div>
             <Button
@@ -784,12 +860,14 @@ export default function BackupSection() {
                 const failed = run.status === "failed";
                 const cancelled = run.status === "cancelled";
                 const meta = failed
-                  ? `上传失败 · ${state.deviceName}`
+                  ? `${localTarget ? "生成失败" : "上传失败"} · ${state.deviceName}`
                   : cancelled
                     ? `已取消 · ${state.deviceName}`
-                    : `新增 ${formatFileSize(run.addedBytes) || "0 B"} · ${
-                        run.snapshotId ? `快照 ${shortSnapshotId(run.snapshotId)} · ` : ""
-                      }${state.deviceName}`;
+                    : localTarget
+                      ? `zip ${formatFileSize(run.addedBytes) || "0 B"} · ${run.snapshotId ? `${run.snapshotId} · ` : ""}${state.deviceName}`
+                      : `新增 ${formatFileSize(run.addedBytes) || "0 B"} · ${
+                          run.snapshotId ? `快照 ${shortSnapshotId(run.snapshotId)} · ` : ""
+                        }${state.deviceName}`;
                 return (
                   <div key={run.id} className="border-t border-[var(--border)] py-2.5 first:border-t-0">
                     <div className="flex flex-wrap items-center gap-2.5 text-[12px]">
@@ -848,11 +926,55 @@ export default function BackupSection() {
         width={520}
       >
         <DialogContent className="flex max-h-[86dvh] flex-col">
-          <DialogHeader className="px-5 pb-3 pt-5" title="配置 Cloudflare R2" />
+          <DialogHeader className="px-5 pb-3 pt-5" title="配置备份目标" />
           <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pb-2">
             <p className="m-0 text-[12px] leading-5 text-[var(--muted)]">
-              Muse 通过 restic 的 S3 兼容后端把备份增量上传到你的 R2 存储桶；每个设备使用独立仓库，不会互相覆盖。
+              选择备份保存在哪里：本地/网络文件夹（生成 ZIP 由你自行上传），或 Cloudflare R2（restic
+              自动增量上传）。
             </p>
+            <div>
+              <span className="mb-1.5 block text-[12px] font-medium">存储类型</span>
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  aria-pressed={draft.kind === "local"}
+                  className={cn(
+                    draft.kind === "local" && "border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--text)]",
+                  )}
+                  disabled={testing || savingTarget}
+                  onClick={() => {
+                    setTestResult(null);
+                    setTargetError(null);
+                    setDraft((d) => ({
+                      ...d,
+                      kind: "local",
+                      name: !d.name || d.name === "Cloudflare R2" ? "本地文件夹（ZIP）" : d.name,
+                    }));
+                  }}
+                  size="sm"
+                >
+                  本地文件夹（ZIP）
+                </Button>
+                <Button
+                  aria-pressed={draft.kind === "r2"}
+                  className={cn(
+                    draft.kind === "r2" && "border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--text)]",
+                  )}
+                  disabled={testing || savingTarget}
+                  onClick={() => {
+                    setTestResult(null);
+                    setTargetError(null);
+                    setDraft((d) => ({
+                      ...d,
+                      kind: "r2",
+                      name: !d.name || d.name === "本地文件夹（ZIP）" ? "Cloudflare R2" : d.name,
+                    }));
+                  }}
+                  size="sm"
+                >
+                  Cloudflare R2
+                </Button>
+              </div>
+            </div>
             <div>
               <label className="mb-1.5 block text-[12px] font-medium" htmlFor="backup-target-name">
                 名称
@@ -865,96 +987,139 @@ export default function BackupSection() {
                 value={draft.name}
               />
             </div>
-            <div>
-              <label className="mb-1.5 block text-[12px] font-medium" htmlFor="backup-target-account">
-                Account ID
-              </label>
-              <Input
-                id="backup-target-account"
-                className="w-full"
-                onChange={(e) => setDraft((d) => ({ ...d, accountId: e.target.value }))}
-                spellCheck={false}
-                value={draft.accountId}
-              />
-            </div>
-            <div className="flex flex-wrap gap-2.5">
-              <div className="min-w-[180px] flex-1">
-                <label className="mb-1.5 block text-[12px] font-medium" htmlFor="backup-target-bucket">
-                  Bucket 名称
+            {draft.kind === "local" ? (
+              <div>
+                <label className="mb-1.5 block text-[12px] font-medium" htmlFor="backup-target-folder">
+                  备份文件夹
                 </label>
-                <Input
-                  id="backup-target-bucket"
-                  className="w-full"
-                  onChange={(e) => setDraft((d) => ({ ...d, bucket: e.target.value }))}
-                  spellCheck={false}
-                  value={draft.bucket}
-                />
+                <div className="flex items-center gap-2.5">
+                  <Input
+                    id="backup-target-folder"
+                    className="min-w-0 flex-1"
+                    onChange={(e) => setDraft((d) => ({ ...d, localPath: e.target.value }))}
+                    placeholder="例如 D:\\MuseBackup"
+                    spellCheck={false}
+                    value={draft.localPath}
+                  />
+                  <Button
+                    className="shrink-0 whitespace-nowrap"
+                    disabled={pickingTargetDir}
+                    onClick={() => void pickTargetFolder()}
+                    size="sm"
+                  >
+                    {pickingTargetDir ? "选择中…" : "选择文件夹…"}
+                  </Button>
+                </div>
+                <p className="mb-0 mt-1.5 text-[11px] leading-[1.6] text-[var(--muted)]">
+                  每次备份会在该文件夹生成一个自包含 ZIP（含 app.db 快照、字幕成品、刮削封面、演员头像与精彩时刻），保留最近
+                  7 份；不会碰文件夹里的其他文件。
+                </p>
+                <p className="mb-0 mt-1.5 text-[11px] leading-[1.6] text-[var(--muted)]">
+                  ZIP 不加密，请妥善保管生成的文件；数据库快照会剥离 API Key、局域网口令与扩展配对令牌等凭据。
+                </p>
               </div>
-              <div className="min-w-[180px] flex-1">
-                <label className="mb-1.5 block text-[12px] font-medium" htmlFor="backup-target-prefix">
-                  备份前缀
-                </label>
-                <Input
-                  id="backup-target-prefix"
-                  className="w-full"
-                  onChange={(e) => setDraft((d) => ({ ...d, prefix: e.target.value }))}
-                  spellCheck={false}
-                  value={draft.prefix}
-                />
-              </div>
-            </div>
-            <div>
-              <label className="mb-1.5 block text-[12px] font-medium" htmlFor="backup-target-access-key">
-                Access Key ID
-              </label>
-              <Input
-                id="backup-target-access-key"
-                className="w-full"
-                onChange={(e) => setDraft((d) => ({ ...d, accessKeyId: e.target.value }))}
-                spellCheck={false}
-                value={draft.accessKeyId}
-              />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-[12px] font-medium" htmlFor="backup-target-secret">
-                Secret Access Key
-              </label>
-              <Input
-                id="backup-target-secret"
-                className="w-full"
-                onChange={(e) => setDraft((d) => ({ ...d, secretAccessKey: e.target.value }))}
-                placeholder={target?.hasSecret ? "已保存，留空则不修改" : "粘贴 Secret Access Key"}
-                spellCheck={false}
-                type="password"
-                value={draft.secretAccessKey}
-              />
-            </div>
+            ) : (
+              <>
+                <div>
+                  <label className="mb-1.5 block text-[12px] font-medium" htmlFor="backup-target-account">
+                    Account ID
+                  </label>
+                  <Input
+                    id="backup-target-account"
+                    className="w-full"
+                    onChange={(e) => setDraft((d) => ({ ...d, accountId: e.target.value }))}
+                    spellCheck={false}
+                    value={draft.accountId}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2.5">
+                  <div className="min-w-[180px] flex-1">
+                    <label className="mb-1.5 block text-[12px] font-medium" htmlFor="backup-target-bucket">
+                      Bucket 名称
+                    </label>
+                    <Input
+                      id="backup-target-bucket"
+                      className="w-full"
+                      onChange={(e) => setDraft((d) => ({ ...d, bucket: e.target.value }))}
+                      spellCheck={false}
+                      value={draft.bucket}
+                    />
+                  </div>
+                  <div className="min-w-[180px] flex-1">
+                    <label className="mb-1.5 block text-[12px] font-medium" htmlFor="backup-target-prefix">
+                      备份前缀
+                    </label>
+                    <Input
+                      id="backup-target-prefix"
+                      className="w-full"
+                      onChange={(e) => setDraft((d) => ({ ...d, prefix: e.target.value }))}
+                      spellCheck={false}
+                      value={draft.prefix}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-[12px] font-medium" htmlFor="backup-target-access-key">
+                    Access Key ID
+                  </label>
+                  <Input
+                    id="backup-target-access-key"
+                    className="w-full"
+                    onChange={(e) => setDraft((d) => ({ ...d, accessKeyId: e.target.value }))}
+                    spellCheck={false}
+                    value={draft.accessKeyId}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-[12px] font-medium" htmlFor="backup-target-secret">
+                    Secret Access Key
+                  </label>
+                  <Input
+                    id="backup-target-secret"
+                    className="w-full"
+                    onChange={(e) => setDraft((d) => ({ ...d, secretAccessKey: e.target.value }))}
+                    placeholder={target?.hasSecret ? "已保存，留空则不修改" : "粘贴 Secret Access Key"}
+                    spellCheck={false}
+                    type="password"
+                    value={draft.secretAccessKey}
+                  />
+                </div>
+                <p className="m-0 text-[11px] leading-[1.65] text-[var(--muted)]">
+                  在 Cloudflare Dashboard → R2 创建存储桶，并在「管理 R2 API 令牌」中创建仅限该桶、拥有 Object Read &amp;
+                  Write 权限的令牌。Secret Access Key 只显示一次，保存到系统安全存储后不会回显，也不会进入备份。
+                </p>
+                <p className="m-0 text-[11px] leading-[1.65] text-[var(--muted)]">
+                  不设置备份口令（restic --insecure-no-password），依赖 R2 私有桶与 HTTPS 保护。
+                </p>
+              </>
+            )}
             {testResult ? (
               <Banner
                 description={
                   testResult.ok
-                    ? `耗时 ${testResult.latencyMs} ms，仓库可访问。`
-                    : testResult.error || "连接测试失败"
+                    ? `${draft.kind === "local" ? "备份文件夹可写" : "仓库可访问"}（耗时 ${testResult.latencyMs} ms）。`
+                    : testResult.error || (draft.kind === "local" ? "检查文件夹失败" : "连接测试失败")
                 }
                 status={testResult.ok ? "success" : "error"}
-                title={testResult.ok ? "连接测试成功" : "连接测试失败"}
+                title={
+                  testResult.ok
+                    ? draft.kind === "local"
+                      ? "检查通过"
+                      : "连接测试成功"
+                    : draft.kind === "local"
+                      ? "检查文件夹失败"
+                      : "连接测试失败"
+                }
               />
             ) : null}
             {targetError ? <Banner description={targetError} status="error" title="保存失败" /> : null}
-            <p className="m-0 text-[11px] leading-[1.65] text-[var(--muted)]">
-              在 Cloudflare Dashboard → R2 创建存储桶，并在「管理 R2 API 令牌」中创建仅限该桶、拥有 Object Read &amp; Write
-              权限的令牌。Secret Access Key 只显示一次，保存到系统安全存储后不会回显，也不会进入备份。
-            </p>
-            <p className="m-0 text-[11px] leading-[1.65] text-[var(--muted)]">
-              第一版不设置备份口令（restic --insecure-no-password），依赖 R2 私有桶与 HTTPS 保护。
-            </p>
           </div>
           <DialogFooter className="shrink-0 border-t border-[var(--border)] px-5 py-3">
             <Button disabled={testing || savingTarget} onClick={closeTargetDialog}>
               取消
             </Button>
             <Button disabled={testing || savingTarget} onClick={() => void testDraftTarget()}>
-              {testing ? "测试中…" : "测试连接"}
+              {testing ? "检测中…" : draft.kind === "local" ? "检查文件夹" : "测试连接"}
             </Button>
             <Button disabled={testing || savingTarget} onClick={() => void saveTargetDraft()} variant="primary">
               {savingTarget ? "保存中…" : "保存"}
@@ -1008,15 +1173,27 @@ export default function BackupSection() {
             {restoreStep === "pick" ? (
               <>
                 <p className="m-0 text-[12px] leading-5 text-[var(--muted)]">
-                  选择要恢复的快照。快照来自 Cloudflare R2 · 桶{" "}
-                  <code className="rounded bg-[var(--panel-2)] px-1 py-0.5 font-mono text-[10.5px]">
-                    {target?.bucket || "—"}
-                  </code>{" "}
-                  · 前缀{" "}
-                  <code className="rounded bg-[var(--panel-2)] px-1 py-0.5 font-mono text-[10.5px]">
-                    {target ? `${target.prefix}/${state.deviceId}` : "—"}
-                  </code>
-                  （restic 仓库），按设备分开存放。
+                  {localTarget ? (
+                    <>
+                      选择要恢复的快照。备份文件来自本地备份文件夹{" "}
+                      <code className="rounded bg-[var(--panel-2)] px-1 py-0.5 font-mono text-[10.5px]">
+                        {target?.localPath || "—"}
+                      </code>
+                      （ZIP 快照）。
+                    </>
+                  ) : (
+                    <>
+                      选择要恢复的快照。快照来自 Cloudflare R2 · 桶{" "}
+                      <code className="rounded bg-[var(--panel-2)] px-1 py-0.5 font-mono text-[10.5px]">
+                        {target?.bucket || "—"}
+                      </code>{" "}
+                      · 前缀{" "}
+                      <code className="rounded bg-[var(--panel-2)] px-1 py-0.5 font-mono text-[10.5px]">
+                        {target ? `${target.prefix}/${state.deviceId}` : "—"}
+                      </code>
+                      （restic 仓库），按设备分开存放。
+                    </>
+                  )}
                 </p>
                 {snapshotQuery.loading ? (
                   <div className="flex min-h-[180px] items-center justify-center gap-2.5 text-[var(--muted)]">
@@ -1050,8 +1227,10 @@ export default function BackupSection() {
                         <div className="min-w-0 flex-1">
                           <span className="block text-[12px] font-medium">{formatDateTime(snapshot.time)}</span>
                           <span className="block break-words text-[11px] leading-[1.55] text-[var(--muted)]">
-                            {backupRunKind(snapshot.kind)} · {snapshot.hostname || state.deviceName} · 快照{" "}
-                            {snapshot.shortId || shortSnapshotId(snapshot.id)}
+                            {backupRunKind(snapshot.kind)} · {snapshot.hostname || state.deviceName} ·{" "}
+                            {localTarget
+                              ? `${snapshot.id}${snapshot.sizeBytes > 0 ? ` · ${formatFileSize(snapshot.sizeBytes)}` : ""}`
+                              : `快照 ${snapshot.shortId || shortSnapshotId(snapshot.id)}`}
                           </span>
                         </div>
                         <Button
@@ -1067,7 +1246,9 @@ export default function BackupSection() {
                   </div>
                 )}
                 <p className="mb-0 mt-3 text-[11px] leading-[1.6] text-[var(--faint)]">
-                  恢复会先用 restic 把快照恢复到暂存目录并校验所有文件，校验通过前不会改动当前数据。更早的快照可能已被保留策略清理。
+                  {localTarget
+                    ? "恢复会先解压 ZIP 到暂存目录并校验所有文件，校验通过前不会改动当前数据。更早的备份可能已被保留策略清理。"
+                    : "恢复会先用 restic 把快照恢复到暂存目录并校验所有文件，校验通过前不会改动当前数据。更早的快照可能已被保留策略清理。"}
                 </p>
               </>
             ) : null}
@@ -1075,12 +1256,18 @@ export default function BackupSection() {
             {restoreStep === "progress" ? (
               <>
                 <p className="m-0 text-[12px] leading-5 text-[var(--muted)]">
-                  {restoreState?.phase === "verifying"
-                    ? "正在用 restic 校验快照文件与 app.db 完整性，校验通过后才会进入恢复方式。"
-                    : "正在用 restic 恢复快照并校验文件，校验通过后才会写入暂存目录。"}
+                  {localTarget
+                    ? restoreState?.phase === "verifying"
+                      ? "正在校验 ZIP 内文件与 app.db 完整性，校验通过后才会进入恢复方式。"
+                      : "正在读取并校验 ZIP 备份，校验通过后才会进入恢复方式。"
+                    : restoreState?.phase === "verifying"
+                      ? "正在用 restic 校验快照文件与 app.db 完整性，校验通过后才会进入恢复方式。"
+                      : "正在用 restic 恢复快照并校验文件，校验通过后才会写入暂存目录。"}
                 </p>
                 <div className="mt-3 flex items-center gap-2">
-                  <span className="text-[12px] font-medium">正在下载并校验</span>
+                  <span className="text-[12px] font-medium">
+                    {localTarget ? "正在解压并校验" : "正在下载并校验"}
+                  </span>
                   <span className="ml-auto">
                     <Badge label={`${restoreProgress.percent}%`} variant="purple" />
                   </span>
@@ -1095,11 +1282,19 @@ export default function BackupSection() {
                 </div>
                 <p className="mb-0 mt-2 text-[11px] leading-[1.6] text-[var(--faint)]">
                   {restoreProgress.line}
-                  {restoreState?.phase === "verifying" ? " · 正在校验 SHA-256 与 app.db 完整性…" : ""}
+                  {restoreState?.phase === "verifying"
+                    ? localTarget
+                      ? " · 正在解压并校验 SHA-256 与 app.db 完整性…"
+                      : " · 正在校验 SHA-256 与 app.db 完整性…"
+                    : ""}
                 </p>
                 <div className="mt-3">
                   <Banner
-                    description="restic 先恢复到暂存目录，再校验 manifest 中每个文件的 SHA-256 与 app.db 完整性；校验失败可重试，取消时只删除暂存文件。"
+                    description={
+                      localTarget
+                        ? "Muse 先解压 ZIP 到暂存目录，再校验 manifest 中每个文件的 SHA-256 与 app.db 完整性；校验失败可重试，取消时只删除暂存文件。"
+                        : "restic 先恢复到暂存目录，再校验 manifest 中每个文件的 SHA-256 与 app.db 完整性；校验失败可重试，取消时只删除暂存文件。"
+                    }
                     status="info"
                     title="不会改动当前数据"
                   />

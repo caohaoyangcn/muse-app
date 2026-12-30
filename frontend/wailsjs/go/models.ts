@@ -502,6 +502,7 @@ export namespace backup {
 	    hostname: string;
 	    kind: string;
 	    tags: string[];
+	    sizeBytes: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Snapshot(source);
@@ -515,10 +516,13 @@ export namespace backup {
 	        this.hostname = source["hostname"];
 	        this.kind = source["kind"];
 	        this.tags = source["tags"];
+	        this.sizeBytes = source["sizeBytes"];
 	    }
 	}
 	export class TargetView {
+	    kind: string;
 	    name: string;
+	    localPath: string;
 	    accountId: string;
 	    bucket: string;
 	    prefix: string;
@@ -532,7 +536,9 @@ export namespace backup {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
 	        this.name = source["name"];
+	        this.localPath = source["localPath"];
 	        this.accountId = source["accountId"];
 	        this.bucket = source["bucket"];
 	        this.prefix = source["prefix"];
@@ -598,7 +604,9 @@ export namespace backup {
 		}
 	}
 	export class TargetInput {
+	    kind: string;
 	    name: string;
+	    localPath: string;
 	    accountId: string;
 	    bucket: string;
 	    prefix: string;
@@ -611,7 +619,9 @@ export namespace backup {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
 	        this.name = source["name"];
+	        this.localPath = source["localPath"];
 	        this.accountId = source["accountId"];
 	        this.bucket = source["bucket"];
 	        this.prefix = source["prefix"];

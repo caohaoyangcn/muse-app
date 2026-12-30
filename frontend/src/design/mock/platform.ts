@@ -218,7 +218,9 @@ type MockBackupRun = {
 };
 
 type MockBackupTarget = {
+  kind: string;
   name: string;
+  localPath: string;
   accountId: string;
   bucket: string;
   prefix: string;
@@ -269,36 +271,36 @@ const MOCK_BACKUP_SCOPE = [
 const MOCK_BACKUP_RUNS: MockBackupRun[] = [
   {
     id: 3,
-    snapshotId: "3f2a9c1d4e5b6a7c8d9e0f1a2b3c4d5e6f7a8b9c",
+    snapshotId: "Muse-Backup-20261230T030000Z.zip",
     trigger: "schedule",
     status: "succeeded",
     startedAt: BACKUP_DAY,
     finishedAt: BACKUP_DAY + 18_000,
-    addedBytes: Math.round(4.2 * MB),
+    addedBytes: Math.round(258 * MB),
     fileCount: 468,
     errorCode: "",
     error: "",
   },
   {
     id: 2,
-    snapshotId: "9c41b7e2a1c3d5f60718293a4b5c6d7e8f9012345",
+    snapshotId: "Muse-Backup-20261229T030000Z.zip",
     trigger: "schedule",
     status: "succeeded",
     startedAt: BACKUP_DAY - 24 * BACKUP_HOUR,
     finishedAt: BACKUP_DAY - 24 * BACKUP_HOUR + 20_000,
-    addedBytes: Math.round(3.8 * MB),
+    addedBytes: Math.round(257 * MB),
     fileCount: 468,
     errorCode: "",
     error: "",
   },
   {
     id: 1,
-    snapshotId: "a7d20f51c3e4b5a69788796a5b4c3d2e1f001122",
+    snapshotId: "Muse-Backup-20261228T211500Z.zip",
     trigger: "manual",
     status: "succeeded",
     startedAt: BACKUP_DAY - 54 * BACKUP_HOUR,
     finishedAt: BACKUP_DAY - 54 * BACKUP_HOUR + 95_000,
-    addedBytes: Math.round(208 * MB),
+    addedBytes: Math.round(256 * MB),
     fileCount: 468,
     errorCode: "",
     error: "",
@@ -307,13 +309,15 @@ const MOCK_BACKUP_RUNS: MockBackupRun[] = [
 
 function mockBackupBase(): MockBackupState {
   const target: MockBackupTarget = {
-    name: "Cloudflare R2",
+    kind: "local",
+    name: "本地文件夹（ZIP）",
+    localPath: "D:\\MuseBackup",
     accountId: "8f3c2a1b9d4e5f60718293a4b5c6d7e8",
     bucket: "muse-backup",
     prefix: "muse-backup",
     accessKeyId: "a1b2c3d4e5f60718293a4b5c6d7e8f90",
     hasSecret: true,
-    endpoint: "s3:https://8f3c2a1b9d4e5f60718293a4b5c6d7e8.r2.cloudflarestorage.com/muse-backup/muse-backup/desktop-driven-id",
+    endpoint: "",
   };
   return {
     enabled: true,
@@ -348,10 +352,10 @@ function initialMockBackupState(): MockBackupState {
         taskId: 9,
         state: "running",
         percent: 0.58,
-        done: 4,
-        total: 8,
+        done: 270,
+        total: 468,
         unit: "个文件",
-        step: "增量上传",
+        step: "生成 ZIP",
         message: "58%",
       };
       break;
@@ -366,9 +370,9 @@ function initialMockBackupState(): MockBackupState {
           finishedAt: BACKUP_DAY + 24 * BACKUP_HOUR + 4_000,
           addedBytes: 0,
           fileCount: 0,
-          errorCode: "auth",
+          errorCode: "zip",
           error:
-            "Cloudflare R2 返回 403 AccessDenied：请检查 API 令牌是否拥有该存储桶的 Object Read & Write 权限。",
+            "生成 ZIP 备份失败：无法写入备份文件夹「D:\\MuseBackup」（磁盘空间不足或权限不足）。",
         },
         ...MOCK_BACKUP_RUNS.map((run) => ({ ...run })),
       ];
@@ -385,16 +389,24 @@ function initialMockBackupState(): MockBackupState {
           finishedAt: BACKUP_DAY + 24 * BACKUP_HOUR + 2_000,
           addedBytes: 0,
           fileCount: 0,
-          errorCode: "network",
-          error:
-            "无法连接 Cloudflare R2（r2.cloudflarestorage.com）：请检查网络或系统代理是否开启。",
+          errorCode: "offline",
+          error: "无法访问备份文件夹「E:\\MuseBackup」：请确认磁盘已接入且文件夹可写。",
         },
         ...MOCK_BACKUP_RUNS.map((run) => ({ ...run })),
       ];
+      state.target = { ...state.target!, localPath: "E:\\MuseBackup" };
       state.lastTestAt = BACKUP_DAY + 24 * BACKUP_HOUR + 6 * BACKUP_HOUR;
-      state.lastTestError = "无法连接 Cloudflare R2（r2.cloudflarestorage.com）：请检查网络或系统代理是否开启。";
+      state.lastTestError = "无法访问备份文件夹「E:\\MuseBackup」：请确认磁盘已接入且文件夹可写。";
       break;
     case "missing":
+      state.target = {
+        ...state.target!,
+        kind: "r2",
+        name: "Cloudflare R2",
+        localPath: "",
+        endpoint:
+          "s3:https://8f3c2a1b9d4e5f60718293a4b5c6d7e8.r2.cloudflarestorage.com/muse-backup/muse-backup/desktop-driven-id",
+      };
       state.restic = {
         available: false,
         version: "",
@@ -407,24 +419,23 @@ function initialMockBackupState(): MockBackupState {
       const device = "DESKTOP-8F3KQLM-客厅台式机-2024款";
       state.target = {
         ...state.target!,
-        name: "Cloudflare R2（个人备份桶 · 主账号）",
-        bucket: "haoya-home-library-backup-2026-production",
-        prefix: "backup/muse/desktop-8f3kqlm/production/2026/very-long-prefix-name-for-backups",
+        name: "本地文件夹（ZIP · 家庭 NAS）",
+        localPath: "\\\\NAS\\家庭备份\\影视资料\\Muse\\备份\\2026\\最终归档目录\\MuseBackup",
       };
       state.deviceName = device;
       state.runs = Array.from({ length: 12 }, (_, index) => ({
         id: 100 - index,
-        snapshotId: `${(0x3f2a9c1d + index * 977).toString(16)}4e5b6a7c8d9e0f1a2b3c4d5e6f7a8b9c`,
+        snapshotId: `Muse-Backup-202612${String(30 - index).padStart(2, "0")}T030000Z.zip`,
         trigger: index === 11 ? "manual" : "schedule",
         status: index === 3 ? "failed" : "succeeded",
         startedAt: BACKUP_DAY - index * 24 * BACKUP_HOUR,
         finishedAt: BACKUP_DAY - index * 24 * BACKUP_HOUR + 16_000,
-        addedBytes: index === 3 ? 0 : Math.round((4 + (index % 3) * 0.4) * MB),
+        addedBytes: index === 3 ? 0 : Math.round((255 + (index % 3)) * MB),
         fileCount: 468,
-        errorCode: index === 3 ? "auth" : "",
+        errorCode: index === 3 ? "offline" : "",
         error:
           index === 3
-            ? "Cloudflare R2 返回 403 AccessDenied：请检查 API 令牌是否拥有该存储桶的 Object Read & Write 权限（restic: unable to open repository，RequestId: 8f3c2a1b9d4e5f60）。"
+            ? "无法访问备份文件夹「\\\\NAS\\家庭备份\\影视资料\\Muse\\备份\\2026\\最终归档目录\\MuseBackup」：请确认磁盘已接入且文件夹可写（The network path was not found）。"
             : "",
       }));
       break;
@@ -444,28 +455,31 @@ const mockBackupSnapshot = (): MockBackupState => JSON.parse(JSON.stringify(mock
 
 const MOCK_BACKUP_SNAPSHOTS = [
   {
-    id: "3f2a9c1d4e5b6a7c8d9e0f1a2b3c4d5e6f7a8b9c",
-    shortId: "3f2a9c1d",
+    id: "Muse-Backup-20261230T030000Z.zip",
+    shortId: "20261230T030000Z",
     time: BACKUP_DAY,
     hostname: "DESKTOP-8F3KQLM",
     kind: "schedule",
-    tags: ["muse", "trigger:schedule"],
+    tags: ["local"],
+    sizeBytes: Math.round(258 * MB),
   },
   {
-    id: "9c41b7e2a1c3d5f60718293a4b5c6d7e8f9012345",
-    shortId: "9c41b7e2",
+    id: "Muse-Backup-20261229T030000Z.zip",
+    shortId: "20261229T030000Z",
     time: BACKUP_DAY - 24 * BACKUP_HOUR,
     hostname: "DESKTOP-8F3KQLM",
     kind: "schedule",
-    tags: ["muse", "trigger:schedule"],
+    tags: ["local"],
+    sizeBytes: Math.round(257 * MB),
   },
   {
-    id: "a7d20f51c3e4b5a69788796a5b4c3d2e1f001122",
-    shortId: "a7d20f51",
+    id: "Muse-Backup-20261228T211500Z.zip",
+    shortId: "20261228T211500Z",
     time: BACKUP_DAY - 54 * BACKUP_HOUR,
     hostname: "DESKTOP-8F3KQLM",
     kind: "manual",
-    tags: ["muse", "trigger:manual"],
+    tags: ["local"],
+    sizeBytes: Math.round(256 * MB),
   },
 ];
 
@@ -588,7 +602,7 @@ const STUBS: Record<string, Stub> = {
     mockServerState = { ...SERVER_IDLE };
   },
 
-  // ---- Cloudflare R2 backup (restic) ----
+  // ---- Backup (local folder ZIP + Cloudflare R2 restic) ----
   GetBackupState: () => mockBackupSnapshot(),
   RecheckBackupRestic: () => {
     mockBackupState.restic = { available: true, version: "0.20.0", path: "restic.exe", error: "" };
@@ -596,7 +610,9 @@ const STUBS: Record<string, Stub> = {
   },
   SaveBackupTarget: (value: unknown) => {
     const input = value as {
+      kind?: string;
       name?: string;
+      localPath?: string;
       accountId?: string;
       bucket?: string;
       prefix?: string;
@@ -604,25 +620,45 @@ const STUBS: Record<string, Stub> = {
       secretAccessKey?: string;
     };
     const previous = mockBackupState.target;
+    const kind = input.kind === "local" ? "local" : "r2";
     const hasSecret = Boolean(input.secretAccessKey?.trim()) || Boolean(previous?.hasSecret);
     const account = cleanBackupField(input.accountId ?? previous?.accountId ?? "");
     const bucket = cleanBackupField(input.bucket ?? previous?.bucket ?? "");
     const prefix = cleanBackupField(input.prefix ?? previous?.prefix ?? "muse-backup");
     mockBackupState.target = {
-      name: cleanBackupField(input.name ?? previous?.name ?? "Cloudflare R2"),
+      kind,
+      name: cleanBackupField(
+        input.name ?? previous?.name ?? (kind === "local" ? "本地文件夹（ZIP）" : "Cloudflare R2"),
+      ),
+      localPath: cleanBackupField(input.localPath ?? previous?.localPath ?? ""),
       accountId: account,
       bucket,
       prefix,
       accessKeyId: cleanBackupField(input.accessKeyId ?? previous?.accessKeyId ?? ""),
       hasSecret,
-      endpoint: `s3:https://${account}.r2.cloudflarestorage.com/${bucket}/${prefix}/${mockBackupState.deviceId}`,
+      endpoint:
+        kind === "r2"
+          ? `s3:https://${account}.r2.cloudflarestorage.com/${bucket}/${prefix}/${mockBackupState.deviceId}`
+          : "",
     };
     mockBackupState.lastTestAt = 0;
     mockBackupState.lastTestError = "";
     return mockBackupSnapshot();
   },
   TestBackupTarget: (value: unknown) => {
-    const input = value as { accountId?: string; secretAccessKey?: string };
+    const input = value as { kind?: string; localPath?: string; accountId?: string; secretAccessKey?: string };
+    if (input.kind === "local") {
+      const folder = cleanBackupField(input.localPath);
+      if (!folder || folder.includes("bad") || folder.startsWith("E:")) {
+        const error = `无法访问备份文件夹「${folder || "—"}」：请确认磁盘已接入且文件夹可写。`;
+        mockBackupState.lastTestAt = Date.now();
+        mockBackupState.lastTestError = error;
+        return { ok: false, latencyMs: 34, error };
+      }
+      mockBackupState.lastTestAt = Date.now();
+      mockBackupState.lastTestError = "";
+      return { ok: true, latencyMs: 12, error: "" };
+    }
     if (`${input.accountId ?? ""}`.includes("bad") || `${input.secretAccessKey ?? ""}`.includes("bad")) {
       return {
         ok: false,
@@ -648,10 +684,10 @@ const STUBS: Record<string, Stub> = {
       taskId: 9,
       state: "running",
       percent: 0.58,
-      done: 4,
-      total: 8,
+      done: 270,
+      total: 468,
       unit: "个文件",
-      step: "增量上传",
+      step: "生成 ZIP",
       message: "58%",
     };
   },
@@ -694,6 +730,7 @@ const STUBS: Record<string, Stub> = {
     return { ...mockRestoreState };
   },
   PickBackupRestoreDir: () => "D:\\MuseRestore",
+  PickBackupTargetDir: () => "D:\\MuseBackup",
 
   // ---- library platform calls ----
   RefreshVolumes: () => [],
