@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"muse-app/backend/backup"
 	"muse-app/backend/cloud"
 	"muse-app/backend/jav"
 	"muse-app/backend/javdb"
@@ -66,6 +67,9 @@ type Library struct {
 	// subtitles owns the local speech-to-text + LLM proofreading pipeline.
 	// Optional: tests that predate the pipeline leave it nil.
 	subtitles *subtitle.Service
+	// backup owns Cloudflare R2 backups through the bundled restic CLI.
+	// Optional: nil on installations/tests that do not wire it.
+	backup *backup.Service
 	// subtitlePausedLoad / Save read and persist the global pipeline pause
 	// switch (keeps the GPU free during gaming). nil keeps the pipeline running.
 	subtitlePausedLoad func() (bool, error)
@@ -113,6 +117,10 @@ func (l *Library) SetJavDBService(svc *javdb.Service) { l.javdb = svc }
 
 // SetCloudService wires optional WebDAV sources into the façade.
 func (l *Library) SetCloudService(svc *cloud.Service) { l.cloud = svc }
+
+// SetBackupService wires the Cloudflare R2 restic backup service into the
+// façade.
+func (l *Library) SetBackupService(svc *backup.Service) { l.backup = svc }
 
 // SetScrapeChecker wires the site connectivity probe shared by both transports.
 func (l *Library) SetScrapeChecker(checker *scrapecheck.Checker) { l.scrapeChecker = checker }
@@ -1797,6 +1805,120 @@ func (l *Library) deleteArchived(videos []video.Video) (int, error) {
 		deleted++
 	}
 	return deleted, nil
+}
+
+// ---- Cloudflare R2 backup (restic) ----
+
+func (l *Library) requireBackup() (*backup.Service, error) {
+	if l.backup == nil {
+		return nil, fmt.Errorf("备份服务未初始化")
+	}
+	return l.backup, nil
+}
+
+// BackupState returns the settings page read model: target, schedule, restic
+// availability, recent runs, live task progress and backup scope sizes.
+func (l *Library) BackupState() (*backup.State, error) {
+	svc, err := l.requireBackup()
+	if err != nil {
+		return nil, err
+	}
+	return svc.State()
+}
+
+// RecheckBackupRestic re-probes the bundled restic binary and returns fresh
+// state (the settings page's 重新检测 action).
+func (l *Library) RecheckBackupRestic() (*backup.State, error) {
+	svc, err := l.requireBackup()
+	if err != nil {
+		return nil, err
+	}
+	return svc.RecheckRestic()
+}
+
+// SaveBackupTarget validates and persists the R2 target; an empty secret keeps
+// the stored one.
+func (l *Library) SaveBackupTarget(input backup.TargetInput) (*backup.State, error) {
+	svc, err := l.requireBackup()
+	if err != nil {
+		return nil, err
+	}
+	return svc.SaveTarget(input)
+}
+
+// TestBackupTarget checks the form values (or the stored target) with restic.
+func (l *Library) TestBackupTarget(ctx context.Context, input backup.TargetInput) (backup.TestResult, error) {
+	svc, err := l.requireBackup()
+	if err != nil {
+		return backup.TestResult{Error: err.Error()}, nil
+	}
+	return svc.TestTarget(ctx, input)
+}
+
+// SaveBackupSchedule persists the automatic backup switch and interval.
+func (l *Library) SaveBackupSchedule(enabled bool, intervalHours int) (*backup.State, error) {
+	svc, err := l.requireBackup()
+	if err != nil {
+		return nil, err
+	}
+	return svc.SaveSchedule(enabled, intervalHours)
+}
+
+// RunBackupNow enqueues a manual backup task (deduplicated while active).
+func (l *Library) RunBackupNow() error {
+	svc, err := l.requireBackup()
+	if err != nil {
+		return err
+	}
+	return svc.RunBackupNow()
+}
+
+// ListBackupSnapshots lists the restic snapshots on Cloudflare R2 for the
+// restore wizard.
+func (l *Library) ListBackupSnapshots(ctx context.Context) ([]backup.Snapshot, error) {
+	svc, err := l.requireBackup()
+	if err != nil {
+		return nil, err
+	}
+	return svc.ListSnapshots(ctx)
+}
+
+// StartBackupRestore downloads and verifies a snapshot into the restore
+// staging directory.
+func (l *Library) StartBackupRestore(snapshotID string) (*backup.RestoreState, error) {
+	svc, err := l.requireBackup()
+	if err != nil {
+		return nil, err
+	}
+	return svc.StartRestore(snapshotID)
+}
+
+// BackupRestoreState returns the live restore-wizard state.
+func (l *Library) BackupRestoreState() (*backup.RestoreState, error) {
+	svc, err := l.requireBackup()
+	if err != nil {
+		return nil, err
+	}
+	return svc.GetRestoreState()
+}
+
+// CancelBackupRestore aborts the restore and clears staging data.
+func (l *Library) CancelBackupRestore() (*backup.RestoreState, error) {
+	svc, err := l.requireBackup()
+	if err != nil {
+		return nil, err
+	}
+	return svc.CancelRestore()
+}
+
+// ApplyBackupRestore applies a verified restore as an exported folder or a
+// pending replacement for the next launch.
+func (l *Library) ApplyBackupRestore(req backup.RestoreRequest) (*backup.RestoreState, error) {
+	svc, err := l.requireBackup()
+	if err != nil {
+		return nil, err
+	}
+	return svc.ApplyRestore(req)
 }
 
 // ---- Group suggestions were removed with the custom-group feature. ----

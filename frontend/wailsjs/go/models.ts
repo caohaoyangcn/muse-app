@@ -351,6 +351,294 @@ export namespace api {
 
 }
 
+export namespace backup {
+	
+	export class ActiveTask {
+	    taskId: number;
+	    state: string;
+	    percent: number;
+	    done: number;
+	    total: number;
+	    unit: string;
+	    step: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ActiveTask(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.taskId = source["taskId"];
+	        this.state = source["state"];
+	        this.percent = source["percent"];
+	        this.done = source["done"];
+	        this.total = source["total"];
+	        this.unit = source["unit"];
+	        this.step = source["step"];
+	        this.message = source["message"];
+	    }
+	}
+	export class ResticInfo {
+	    available: boolean;
+	    version: string;
+	    path: string;
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ResticInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.version = source["version"];
+	        this.path = source["path"];
+	        this.error = source["error"];
+	    }
+	}
+	export class RestoreRequest {
+	    mode: string;
+	    destination: string;
+	    pauseSubtitles: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new RestoreRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.destination = source["destination"];
+	        this.pauseSubtitles = source["pauseSubtitles"];
+	    }
+	}
+	export class RestoreState {
+	    running: boolean;
+	    snapshotId: string;
+	    phase: string;
+	    percent: number;
+	    filesDone: number;
+	    filesTotal: number;
+	    bytesDone: number;
+	    bytesTotal: number;
+	    error: string;
+	    mode: string;
+	    resultDir: string;
+	    restartRequired: boolean;
+	    ready: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new RestoreState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.running = source["running"];
+	        this.snapshotId = source["snapshotId"];
+	        this.phase = source["phase"];
+	        this.percent = source["percent"];
+	        this.filesDone = source["filesDone"];
+	        this.filesTotal = source["filesTotal"];
+	        this.bytesDone = source["bytesDone"];
+	        this.bytesTotal = source["bytesTotal"];
+	        this.error = source["error"];
+	        this.mode = source["mode"];
+	        this.resultDir = source["resultDir"];
+	        this.restartRequired = source["restartRequired"];
+	        this.ready = source["ready"];
+	    }
+	}
+	export class Run {
+	    id: number;
+	    snapshotId: string;
+	    trigger: string;
+	    status: string;
+	    startedAt: number;
+	    finishedAt: number;
+	    addedBytes: number;
+	    fileCount: number;
+	    errorCode: string;
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Run(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.snapshotId = source["snapshotId"];
+	        this.trigger = source["trigger"];
+	        this.status = source["status"];
+	        this.startedAt = source["startedAt"];
+	        this.finishedAt = source["finishedAt"];
+	        this.addedBytes = source["addedBytes"];
+	        this.fileCount = source["fileCount"];
+	        this.errorCode = source["errorCode"];
+	        this.error = source["error"];
+	    }
+	}
+	export class ScopeCategory {
+	    key: string;
+	    count: number;
+	    bytes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ScopeCategory(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.count = source["count"];
+	        this.bytes = source["bytes"];
+	    }
+	}
+	export class Snapshot {
+	    id: string;
+	    shortId: string;
+	    time: number;
+	    hostname: string;
+	    kind: string;
+	    tags: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Snapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.shortId = source["shortId"];
+	        this.time = source["time"];
+	        this.hostname = source["hostname"];
+	        this.kind = source["kind"];
+	        this.tags = source["tags"];
+	    }
+	}
+	export class TargetView {
+	    name: string;
+	    accountId: string;
+	    bucket: string;
+	    prefix: string;
+	    accessKeyId: string;
+	    hasSecret: boolean;
+	    endpoint: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TargetView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.accountId = source["accountId"];
+	        this.bucket = source["bucket"];
+	        this.prefix = source["prefix"];
+	        this.accessKeyId = source["accessKeyId"];
+	        this.hasSecret = source["hasSecret"];
+	        this.endpoint = source["endpoint"];
+	    }
+	}
+	export class State {
+	    enabled: boolean;
+	    intervalHours: number;
+	    target?: TargetView;
+	    deviceId: string;
+	    deviceName: string;
+	    restic: ResticInfo;
+	    lastSuccessAt: number;
+	    nextRunAt: number;
+	    lastTestAt: number;
+	    lastTestError: string;
+	    retentionCount: number;
+	    runs: Run[];
+	    active?: ActiveTask;
+	    scope: ScopeCategory[];
+	
+	    static createFrom(source: any = {}) {
+	        return new State(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.intervalHours = source["intervalHours"];
+	        this.target = this.convertValues(source["target"], TargetView);
+	        this.deviceId = source["deviceId"];
+	        this.deviceName = source["deviceName"];
+	        this.restic = this.convertValues(source["restic"], ResticInfo);
+	        this.lastSuccessAt = source["lastSuccessAt"];
+	        this.nextRunAt = source["nextRunAt"];
+	        this.lastTestAt = source["lastTestAt"];
+	        this.lastTestError = source["lastTestError"];
+	        this.retentionCount = source["retentionCount"];
+	        this.runs = this.convertValues(source["runs"], Run);
+	        this.active = this.convertValues(source["active"], ActiveTask);
+	        this.scope = this.convertValues(source["scope"], ScopeCategory);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class TargetInput {
+	    name: string;
+	    accountId: string;
+	    bucket: string;
+	    prefix: string;
+	    accessKeyId: string;
+	    secretAccessKey: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TargetInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.accountId = source["accountId"];
+	        this.bucket = source["bucket"];
+	        this.prefix = source["prefix"];
+	        this.accessKeyId = source["accessKeyId"];
+	        this.secretAccessKey = source["secretAccessKey"];
+	    }
+	}
+	
+	export class TestResult {
+	    ok: boolean;
+	    latencyMs: number;
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TestResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.latencyMs = source["latencyMs"];
+	        this.error = source["error"];
+	    }
+	}
+
+}
+
 export namespace cloud {
 	
 	export class ConnectionInput {

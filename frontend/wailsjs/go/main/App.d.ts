@@ -3,6 +3,7 @@
 import {jav} from '../models';
 import {video} from '../models';
 import {watch} from '../models';
+import {backup} from '../models';
 import {cloud} from '../models';
 import {subtitle} from '../models';
 import {main} from '../models';
@@ -30,11 +31,15 @@ export function AddVideos(arg1:Array<string>):Promise<Array<video.AddVideoResult
 
 export function AddWatchDir(arg1:string):Promise<watch.WatchedDir>;
 
+export function ApplyBackupRestore(arg1:backup.RestoreRequest):Promise<backup.RestoreState>;
+
 export function ArchiveCloudConnection(arg1:number):Promise<number>;
 
 export function BackfillMissingSubtitles():Promise<number>;
 
 export function BrowseCloud(arg1:number,arg2:string):Promise<Array<cloud.Entry>>;
+
+export function CancelBackupRestore():Promise<backup.RestoreState>;
 
 export function CancelSubtitleModelDownload(arg1:string):Promise<subtitle.DownloadState>;
 
@@ -94,6 +99,10 @@ export function EventContext():Promise<context.Context>;
 
 export function FileScanStatus():Promise<video.FileScanStatus>;
 
+export function GetBackupRestoreState():Promise<backup.RestoreState>;
+
+export function GetBackupState():Promise<backup.State>;
+
 export function GetHiddenTags():Promise<Array<string>>;
 
 export function GetJavDBExtensionInfo():Promise<main.JavDBExtensionInfo>;
@@ -130,6 +139,8 @@ export function ListActors():Promise<Array<jav.ActorSummary>>;
 
 export function ListArchived():Promise<Array<video.Video>>;
 
+export function ListBackupSnapshots():Promise<Array<backup.Snapshot>>;
+
 export function ListCloudConnections():Promise<Array<cloud.ConnectionView>>;
 
 export function ListContentDuplicates(arg1:boolean):Promise<Array<video.ContentDuplicateGroup>>;
@@ -162,6 +173,8 @@ export function PausePreviewBatch():Promise<video.PreviewBatchState>;
 
 export function PauseTask(arg1:number):Promise<void>;
 
+export function PickBackupRestoreDir():Promise<string>;
+
 export function PickVideoFiles():Promise<Array<string>>;
 
 export function PickWatchDir():Promise<string>;
@@ -177,6 +190,8 @@ export function ProbeSubtitleEnvironment(arg1:boolean):Promise<subtitle.Environm
 export function PurgeExpiredTrash():Promise<number>;
 
 export function QueryTasks(arg1:tasks.Query):Promise<api.TaskCenterPage>;
+
+export function RecheckBackupRestic():Promise<backup.State>;
 
 export function RecheckPreviewBatch():Promise<video.PreviewBatchState>;
 
@@ -212,6 +227,10 @@ export function RotateJavDBPairingToken():Promise<string>;
 
 export function RotateLanAccessKey():Promise<string>;
 
+export function RunBackupNow():Promise<void>;
+
+export function SaveBackupTarget(arg1:backup.TargetInput):Promise<backup.State>;
+
 export function SaveCloudConnection(arg1:cloud.ConnectionInput):Promise<cloud.ConnectionView>;
 
 export function ScanContentDuplicates():Promise<video.ContentScanStatus>;
@@ -225,6 +244,8 @@ export function ScrapeVideosJav(arg1:boolean):Promise<number>;
 export function SearchVideos(arg1:string):Promise<Array<video.Video>>;
 
 export function ServerStatus():Promise<server.StartInfo>;
+
+export function SetBackupSchedule(arg1:boolean,arg2:number):Promise<backup.State>;
 
 export function SetHiddenTags(arg1:Array<string>):Promise<void>;
 
@@ -266,6 +287,8 @@ export function SimilarVideos(arg1:number,arg2:number):Promise<Array<api.Similar
 
 export function StartActorFill():Promise<number>;
 
+export function StartBackupRestore(arg1:string):Promise<backup.RestoreState>;
+
 export function StartServer(arg1:number):Promise<server.StartInfo>;
 
 export function StartSubtitleModelDownload(arg1:string,arg2:string):Promise<subtitle.DownloadState>;
@@ -277,6 +300,8 @@ export function SyncJavDB():Promise<number>;
 export function SyncVideoJavDB(arg1:number):Promise<void>;
 
 export function TaskDetail(arg1:number):Promise<api.TaskCenterDetail>;
+
+export function TestBackupTarget(arg1:backup.TargetInput):Promise<backup.TestResult>;
 
 export function TestCloudConnection(arg1:cloud.ConnectionInput):Promise<cloud.TestResult>;
 

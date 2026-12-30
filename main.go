@@ -21,6 +21,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 
 	"muse-app/backend/api"
+	"muse-app/backend/backup"
 	"muse-app/backend/cloud"
 	"muse-app/backend/database"
 	"muse-app/backend/jav"
@@ -141,6 +142,16 @@ func main() {
 		}
 	}
 	enableCrashLog(dataDir, log)
+	// A "replace" restore requested from the backup wizard is staged under
+	// backup/restore-pending. Apply it before the database opens so the app
+	// starts directly on the restored data; the previous data is moved aside,
+	// never deleted.
+	if restored, err := backup.ApplyPendingRestore(dataDir, log); err != nil {
+		log.Error("apply pending restore failed", "err", err)
+		fatalExit(dataDir)
+	} else if restored.Applied {
+		log.Info("pending restore applied", "snapshot", restored.SnapshotID, "preRestoreDir", restored.PreRestoreDir, "pauseSubtitles", restored.PauseSubtitles)
+	}
 
 	db, mig, err := database.Open(dataDir)
 	if err != nil {
@@ -182,6 +193,13 @@ func main() {
 	cloudSvc := cloud.NewService(cloud.NewSQLiteRepository(db), app.Emit, log)
 	cloudSvc.SetProxyFunc(proxyResolver.ProxyFunc)
 	lib.SetCloudService(cloudSvc)
+	// Cloudflare R2 backup: restic handles chunking/compression/snapshots/
+	// retention while Muse decides what data goes in. The scheduler starts
+	// after the task kernel so due backups are claimed normally.
+	backupSvc := backup.NewService(dataDir, db, app.Emit, log)
+	backupSvc.SetProxyFunc(proxyResolver.ProxyFunc)
+	backupSvc.SetTaskManager(taskManager)
+	lib.SetBackupService(backupSvc)
 	// The loopback media proxy is what lets ffprobe/ffmpeg read a remote
 	// favorite without WebDAV credentials appearing on a command line. It only
 	// binds 127.0.0.1 and is addressed by a per-process random token.
@@ -349,6 +367,10 @@ func main() {
 		log.Error("register subtitle task executor failed", "err", err)
 		fatalExit(dataDir)
 	}
+	if err := taskexec.RegisterBackup(taskManager, backupSvc); err != nil {
+		log.Error("register backup task executor failed", "err", err)
+		fatalExit(dataDir)
+	}
 	javSvc.SetExternalTaskManagement(true)
 	javSvc.Start()
 	// 精彩时刻: one background worker renders the user's saved moments into
@@ -359,6 +381,7 @@ func main() {
 	// Starting it here also clears .part leftovers from a previous process.
 	videoSvc.StartVideoPreviews()
 	taskManager.Start()
+	stopBackupScheduler := backupSvc.StartScheduler(0)
 	// LAN web server: exposes the library + streaming to devices on the same
 	// network. It starts with the app so the phone URL is ready without opening
 	// the header toggle every session; the toggle still stops and restarts it.
@@ -419,6 +442,7 @@ func main() {
 		shutdownStep{"volume watch", stopVolumeWatch},
 		shutdownStep{"image sweep", stopImageSweep},
 		shutdownStep{"trash purge", stopTrashPurge},
+		shutdownStep{"backup scheduler", stopBackupScheduler},
 		shutdownStep{"task manager", taskManager.Close},
 		// Before the thumbnail processor: both drive ffmpeg, and the highlight
 		// worker owns its own context, so stopping it first means the shrink of

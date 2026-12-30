@@ -1696,3 +1696,44 @@ func TestV39CreatesPlaylistTables(t *testing.T) {
 		t.Errorf("favorite after migration = %d, err=%v", favorites, err)
 	}
 }
+
+// TestV41AddsBackupRunsTable proves upgrading an existing library adds the
+// local backup attempt log without touching existing favorites, and that a run
+// row accepts the classified error code used by the settings page.
+func TestV41AddsBackupRunsTable(t *testing.T) {
+	db := openMigrated(t)
+	if _, err := db.Exec(schemaV1); err != nil {
+		t.Fatalf("create base schema: %v", err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO videos (path, file_name, file_size, created_at, updated_at, status)
+		VALUES ('D:\\backup.mp4', 'backup.mp4', 42, 10, 10, 'available')`); err != nil {
+		t.Fatalf("insert favorite: %v", err)
+	}
+	if _, err := db.Exec(`PRAGMA user_version = 40`); err != nil {
+		t.Fatalf("rewind to v40: %v", err)
+	}
+	res, err := Migrate(db)
+	if err != nil {
+		t.Fatalf("migrate v40 -> current: %v", err)
+	}
+	if res.SchemaVersion != currentSchemaVersion {
+		t.Fatalf("schema version = %d, want %d", res.SchemaVersion, currentSchemaVersion)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO backup_runs (snapshot_id, trigger, status, started_at, finished_at, added_bytes, file_count, error_code, error)
+		VALUES ('abc12345', 'schedule', 'failed', 10, 20, 0, 0, 'auth', '403 AccessDenied')`); err != nil {
+		t.Fatalf("insert backup run: %v", err)
+	}
+	var status, errorCode string
+	if err := db.QueryRow(`SELECT status, error_code FROM backup_runs WHERE snapshot_id = 'abc12345'`).Scan(&status, &errorCode); err != nil {
+		t.Fatalf("read backup run: %v", err)
+	}
+	if status != "failed" || errorCode != "auth" {
+		t.Errorf("backup run = %q %q", status, errorCode)
+	}
+	var favorites int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM videos WHERE file_name = 'backup.mp4'`).Scan(&favorites); err != nil || favorites != 1 {
+		t.Errorf("favorite after migration = %d, err=%v", favorites, err)
+	}
+}

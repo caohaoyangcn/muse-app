@@ -34,6 +34,10 @@ export function AddWatchDir(arg1) {
   return window['go']['main']['App']['AddWatchDir'](arg1);
 }
 
+export function ApplyBackupRestore(arg1) {
+  return window['go']['main']['App']['ApplyBackupRestore'](arg1);
+}
+
 export function ArchiveCloudConnection(arg1) {
   return window['go']['main']['App']['ArchiveCloudConnection'](arg1);
 }
@@ -44,6 +48,10 @@ export function BackfillMissingSubtitles() {
 
 export function BrowseCloud(arg1, arg2) {
   return window['go']['main']['App']['BrowseCloud'](arg1, arg2);
+}
+
+export function CancelBackupRestore() {
+  return window['go']['main']['App']['CancelBackupRestore']();
 }
 
 export function CancelSubtitleModelDownload(arg1) {
@@ -162,6 +170,14 @@ export function FileScanStatus() {
   return window['go']['main']['App']['FileScanStatus']();
 }
 
+export function GetBackupRestoreState() {
+  return window['go']['main']['App']['GetBackupRestoreState']();
+}
+
+export function GetBackupState() {
+  return window['go']['main']['App']['GetBackupState']();
+}
+
 export function GetHiddenTags() {
   return window['go']['main']['App']['GetHiddenTags']();
 }
@@ -234,6 +250,10 @@ export function ListArchived() {
   return window['go']['main']['App']['ListArchived']();
 }
 
+export function ListBackupSnapshots() {
+  return window['go']['main']['App']['ListBackupSnapshots']();
+}
+
 export function ListCloudConnections() {
   return window['go']['main']['App']['ListCloudConnections']();
 }
@@ -298,6 +318,10 @@ export function PauseTask(arg1) {
   return window['go']['main']['App']['PauseTask'](arg1);
 }
 
+export function PickBackupRestoreDir() {
+  return window['go']['main']['App']['PickBackupRestoreDir']();
+}
+
 export function PickVideoFiles() {
   return window['go']['main']['App']['PickVideoFiles']();
 }
@@ -328,6 +352,10 @@ export function PurgeExpiredTrash() {
 
 export function QueryTasks(arg1) {
   return window['go']['main']['App']['QueryTasks'](arg1);
+}
+
+export function RecheckBackupRestic() {
+  return window['go']['main']['App']['RecheckBackupRestic']();
 }
 
 export function RecheckPreviewBatch() {
@@ -398,6 +426,14 @@ export function RotateLanAccessKey() {
   return window['go']['main']['App']['RotateLanAccessKey']();
 }
 
+export function RunBackupNow() {
+  return window['go']['main']['App']['RunBackupNow']();
+}
+
+export function SaveBackupTarget(arg1) {
+  return window['go']['main']['App']['SaveBackupTarget'](arg1);
+}
+
 export function SaveCloudConnection(arg1) {
   return window['go']['main']['App']['SaveCloudConnection'](arg1);
 }
@@ -424,6 +460,10 @@ export function SearchVideos(arg1) {
 
 export function ServerStatus() {
   return window['go']['main']['App']['ServerStatus']();
+}
+
+export function SetBackupSchedule(arg1, arg2) {
+  return window['go']['main']['App']['SetBackupSchedule'](arg1, arg2);
 }
 
 export function SetHiddenTags(arg1) {
@@ -506,6 +546,10 @@ export function StartActorFill() {
   return window['go']['main']['App']['StartActorFill']();
 }
 
+export function StartBackupRestore(arg1) {
+  return window['go']['main']['App']['StartBackupRestore'](arg1);
+}
+
 export function StartServer(arg1) {
   return window['go']['main']['App']['StartServer'](arg1);
 }
@@ -528,6 +572,10 @@ export function SyncVideoJavDB(arg1) {
 
 export function TaskDetail(arg1) {
   return window['go']['main']['App']['TaskDetail'](arg1);
+}
+
+export function TestBackupTarget(arg1) {
+  return window['go']['main']['App']['TestBackupTarget'](arg1);
 }
 
 export function TestCloudConnection(arg1) {

@@ -24,6 +24,9 @@ const (
 	// faster-whisper worker and runs LLM proofreading/translation. It is only
 	// ever queued explicitly by the user; no automatic library-wide pass.
 	TypeSubtitle Type = "subtitle"
+	// TypeBackup snapshots Muse's application data (database snapshot plus
+	// expensive generated assets) to Cloudflare R2 through restic.
+	TypeBackup Type = "backup"
 )
 
 // SubjectKind names what a task is about. Video-linked tasks carry a real
@@ -46,6 +49,8 @@ const (
 	TriggerStartup Trigger = "startup"
 	TriggerWatcher Trigger = "watcher"
 	TriggerRule    Trigger = "rule"
+	// TriggerSchedule is the periodic backup scheduler.
+	TriggerSchedule Trigger = "schedule"
 )
 
 // State is the control-plane state. Scan phases and progress text are fields
@@ -317,7 +322,7 @@ func (n NewTask) Validate() error {
 
 func validTrigger(trigger Trigger) bool {
 	switch trigger {
-	case TriggerManual, TriggerStartup, TriggerWatcher, TriggerRule:
+	case TriggerManual, TriggerStartup, TriggerWatcher, TriggerRule, TriggerSchedule:
 		return true
 	default:
 		return false

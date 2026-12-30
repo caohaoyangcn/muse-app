@@ -8,7 +8,7 @@ import (
 // currentSchemaVersion is the highest applied schema version. It is tracked in
 // PRAGMA user_version. Bump it whenever a migration adds a column/table that
 // requires (or could benefit from) re-extracting data for pre-existing rows.
-const currentSchemaVersion = 40
+const currentSchemaVersion = 41
 
 // RequiredSchemaVersion is the schema version this build reads and writes.
 func RequiredSchemaVersion() int { return currentSchemaVersion }
@@ -683,6 +683,16 @@ func Migrate(db *sql.DB) (MigrationResult, error) {
 			return res, fmt.Errorf("migrate database v40 subtitles: %w", err)
 		}
 		version = 40
+	}
+
+	if version < 41 {
+		// v41 adds backup_runs: the local history of restic backup attempts
+		// shown on 设置 → 备份. The remote snapshots themselves live in restic's
+		// repository; this table only records what this installation attempted.
+		if _, err := db.Exec(schemaV41BackupRuns); err != nil {
+			return res, fmt.Errorf("migrate database v41 backup runs: %w", err)
+		}
+		version = 41
 	}
 
 	res.SchemaVersion = version
@@ -1448,6 +1458,29 @@ CREATE TABLE IF NOT EXISTS video_subtitles (
     finished_at        INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_video_subtitles_status ON video_subtitles(status);
+`
+
+// schemaV41BackupRuns stores the local history of restic backup attempts for
+// 设置 → 备份. Snapshot payloads and retention live in the restic repository on
+// Cloudflare R2; this table is only the local attempt log (progress is in the
+// task kernel while a run is active). error_code carries the classified
+// failure (network/auth/bucket/...) so the page can distinguish an offline
+// target from a permissions error.
+const schemaV41BackupRuns = `
+CREATE TABLE IF NOT EXISTS backup_runs (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    snapshot_id   TEXT NOT NULL DEFAULT '',
+    trigger       TEXT NOT NULL DEFAULT 'manual',
+    status        TEXT NOT NULL DEFAULT 'running'
+                  CHECK (status IN ('running','succeeded','failed','cancelled')),
+    started_at    INTEGER NOT NULL,
+    finished_at   INTEGER NOT NULL DEFAULT 0,
+    added_bytes   INTEGER NOT NULL DEFAULT 0,
+    file_count    INTEGER NOT NULL DEFAULT 0,
+    error_code    TEXT NOT NULL DEFAULT '',
+    error         TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_backup_runs_started ON backup_runs(started_at DESC, id DESC);
 `
 
 // schemaV39Playlists stores custom playlists and their video memberships.

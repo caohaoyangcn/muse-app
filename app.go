@@ -12,6 +12,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"muse-app/backend/api"
+	"muse-app/backend/backup"
 	"muse-app/backend/cloud"
 	"muse-app/backend/jav"
 	"muse-app/backend/javdb"
@@ -1200,6 +1201,110 @@ func (a *App) OpenCloudPage(videoID int64) error {
 		return err
 	}
 	return platform.OpenURL(url)
+}
+
+// ---- Cloudflare R2 backup (restic) ----
+
+// GetBackupState returns the backup settings page read model.
+func (a *App) GetBackupState() (*backup.State, error) {
+	if a.lib == nil {
+		return nil, fmt.Errorf("library not initialized")
+	}
+	return a.lib.BackupState()
+}
+
+// RecheckBackupRestic re-probes the bundled restic component.
+func (a *App) RecheckBackupRestic() (*backup.State, error) {
+	if a.lib == nil {
+		return nil, fmt.Errorf("library not initialized")
+	}
+	return a.lib.RecheckBackupRestic()
+}
+
+// SaveBackupTarget validates and saves the Cloudflare R2 target settings.
+func (a *App) SaveBackupTarget(input backup.TargetInput) (*backup.State, error) {
+	if a.lib == nil {
+		return nil, fmt.Errorf("library not initialized")
+	}
+	return a.lib.SaveBackupTarget(input)
+}
+
+// TestBackupTarget checks the R2 credentials by opening/initialising the
+// restic repository. Expected failures are returned in TestResult.Error.
+func (a *App) TestBackupTarget(input backup.TargetInput) (backup.TestResult, error) {
+	if a.lib == nil {
+		return backup.TestResult{Error: "library not initialized"}, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	return a.lib.TestBackupTarget(ctx, input)
+}
+
+// SetBackupSchedule persists the automatic backup switch and interval.
+func (a *App) SetBackupSchedule(enabled bool, intervalHours int) (*backup.State, error) {
+	if a.lib == nil {
+		return nil, fmt.Errorf("library not initialized")
+	}
+	return a.lib.SaveBackupSchedule(enabled, intervalHours)
+}
+
+// RunBackupNow enqueues a manual backup task.
+func (a *App) RunBackupNow() error {
+	if a.lib == nil {
+		return fmt.Errorf("library not initialized")
+	}
+	return a.lib.RunBackupNow()
+}
+
+// ListBackupSnapshots lists the restic snapshots on Cloudflare R2.
+func (a *App) ListBackupSnapshots() ([]backup.Snapshot, error) {
+	if a.lib == nil {
+		return nil, fmt.Errorf("library not initialized")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	return a.lib.ListBackupSnapshots(ctx)
+}
+
+// StartBackupRestore starts downloading and verifying a snapshot for restore.
+func (a *App) StartBackupRestore(snapshotID string) (*backup.RestoreState, error) {
+	if a.lib == nil {
+		return nil, fmt.Errorf("library not initialized")
+	}
+	return a.lib.StartBackupRestore(snapshotID)
+}
+
+// GetBackupRestoreState returns the live restore-wizard state.
+func (a *App) GetBackupRestoreState() (*backup.RestoreState, error) {
+	if a.lib == nil {
+		return nil, fmt.Errorf("library not initialized")
+	}
+	return a.lib.BackupRestoreState()
+}
+
+// CancelBackupRestore aborts a running restore and clears staging data.
+func (a *App) CancelBackupRestore() (*backup.RestoreState, error) {
+	if a.lib == nil {
+		return nil, fmt.Errorf("library not initialized")
+	}
+	return a.lib.CancelBackupRestore()
+}
+
+// ApplyBackupRestore applies a verified restore (export to folder or pending
+// replacement processed on the next launch).
+func (a *App) ApplyBackupRestore(req backup.RestoreRequest) (*backup.RestoreState, error) {
+	if a.lib == nil {
+		return nil, fmt.Errorf("library not initialized")
+	}
+	return a.lib.ApplyBackupRestore(req)
+}
+
+// PickBackupRestoreDir opens the native folder picker for the restore export
+// destination.
+func (a *App) PickBackupRestoreDir() (string, error) {
+	return runtime.OpenDirectoryDialog(a.EventContext(), runtime.OpenDialogOptions{
+		Title: "选择恢复导出的文件夹",
+	})
 }
 
 // ---- Guided tour (新手引导) ----
