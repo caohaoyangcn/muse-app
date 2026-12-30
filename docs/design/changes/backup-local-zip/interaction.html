@@ -1,0 +1,745 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>设置页 · 备份与恢复（本地文件夹 ZIP）· 交互稿</title>
+<link rel="icon" href="data:," />
+<style>
+  @font-face { font-family:"Sarasa UI SC"; src:url("../../../../frontend/src/assets/fonts/SarasaUiSC-Regular.woff2") format("woff2"); font-weight:400; font-display:block; }
+  :root {
+    --bg:#17171b; --panel:#1d1d23; --panel-2:#232329; --card:#26262d; --border:#32323a;
+    --text:#e9e9ec; --muted:#9b9ba5; --faint:#75757f;
+    --accent:#7c5cff; --accent-hover:#8f74ff; --accent-text:#b3a2ff; --accent-bg:#2a2642;
+    --danger:#e5534b; --danger-bg:#3a2527; --success:#7ad9a2; --warning:#e0b64f; --warning-bg:#353020;
+    --radius:10px; --review-bg:#0f0f13; --review-border:#292932;
+    --font:"Sarasa UI SC","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; min-height:100%; background:var(--review-bg); color:var(--text); font-family:var(--font); font-size:13px; line-height:1.5; -webkit-font-smoothing:antialiased; }
+  button, select, input { font:inherit; color:inherit; }
+  .review { position:sticky; top:0; z-index:30; display:flex; flex-wrap:wrap; gap:14px; align-items:center; padding:10px 16px; background:#141419; border-bottom:1px solid var(--review-border); font-size:12px; }
+  .review strong { font-weight:600; }
+  .review label { display:flex; align-items:center; gap:6px; color:var(--muted); }
+  .review select { background:var(--panel-2); border:1px solid var(--border); border-radius:8px; padding:4px 8px; max-width:420px; }
+  .review .hint { color:var(--faint); margin-left:auto; flex:1 1 280px; text-align:right; white-space:normal; }
+  .stage { display:flex; justify-content:center; padding:20px; }
+  .frame { position:relative; width:1440px; max-width:100%; height:900px; overflow:hidden; background:var(--bg); border:1px solid var(--review-border); border-radius:12px; display:flex; flex-direction:column; }
+  .frame.narrow { width:390px; height:844px; }
+  .app-head { display:flex; align-items:center; gap:12px; padding:12px 20px; border-bottom:1px solid var(--border); background:var(--panel); flex:none; }
+  .app-head h1 { margin:0; font-size:17px; font-weight:600; }
+  .app-head .back { margin-left:auto; border:1px solid var(--border); background:var(--panel-2); border-radius:8px; padding:6px 12px; color:var(--text); cursor:pointer; }
+  .body { min-height:0; flex:1; display:flex; }
+  .frame.narrow .body { flex-direction:column; }
+  .nav { width:200px; flex:none; padding:10px; border-right:1px solid var(--border); background:var(--panel); display:flex; flex-direction:column; gap:2px; overflow-y:auto; }
+  .frame.narrow .nav { width:auto; flex-direction:row; overflow-x:auto; border-right:0; border-bottom:1px solid var(--border); padding:8px; }
+  .nav button { display:flex; align-items:center; gap:8px; height:32px; padding:0 8px; border:0; border-radius:6px; background:transparent; color:var(--muted); text-align:left; white-space:nowrap; cursor:pointer; flex:none; font-size:13px; }
+  .nav button.active { background:var(--accent-bg); color:var(--text); font-weight:500; }
+  .main { min-width:0; flex:1; overflow-y:auto; padding:24px 28px 40px; }
+  .frame.narrow .main { padding:16px; }
+  h2 { margin:0; font-size:17px; font-weight:600; line-height:1.4; }
+  .lead { margin:4px 0 18px; max-width:680px; color:var(--muted); font-size:12px; line-height:1.7; }
+  .stack { display:flex; flex-direction:column; gap:14px; max-width:760px; }
+  .card { border:1px solid var(--border); border-radius:var(--radius); background:var(--panel); padding:16px 18px; }
+  .card h3 { margin:0 0 4px; font-size:13px; font-weight:600; }
+  .card .desc { margin:0; color:var(--muted); font-size:12px; line-height:1.65; }
+  .banner { display:flex; gap:10px; padding:10px 12px; border:1px solid var(--border); border-radius:var(--radius); background:var(--panel); font-size:12px; line-height:1.6; }
+  .banner .dot { width:8px; height:8px; margin-top:5px; border-radius:50%; flex:none; background:var(--muted); }
+  .banner.ok { border-color:#2c4437; background:#1b2620; } .banner.ok .dot { background:var(--success); }
+  .banner.warn { border-color:#4a4026; background:var(--warning-bg); } .banner.warn .dot { background:var(--warning); }
+  .banner.err { border-color:#54302f; background:var(--danger-bg); } .banner.err .dot { background:var(--danger); }
+  .banner strong { display:block; font-weight:600; margin-bottom:1px; }
+  .banner .detail { color:var(--muted); overflow-wrap:anywhere; }
+  .row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .grow { flex:1; min-width:0; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:32px; padding:0 12px; border:1px solid var(--border); border-radius:10px; background:var(--panel-2); color:var(--text); font-size:12px; cursor:pointer; white-space:nowrap; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .btn.primary:hover { background:var(--accent-hover); }
+  .btn.danger { color:var(--danger); }
+  .btn.sm { min-height:28px; padding:0 10px; }
+  .btn.ghost { background:transparent; border-color:transparent; color:var(--accent-text); padding:0 4px; min-height:24px; }
+  .btn[disabled] { opacity:.45; cursor:default; }
+  .btn.active { border-color:var(--accent); background:var(--accent-bg); color:var(--text); }
+  .badge { display:inline-flex; align-items:center; height:22px; padding:0 9px; border-radius:999px; font-size:11px; white-space:nowrap; }
+  .badge.neutral { background:rgba(155,155,165,.14); color:var(--muted); }
+  .badge.accent { background:var(--accent-bg); color:var(--accent-text); }
+  .badge.ok { background:rgba(122,217,162,.12); color:var(--success); }
+  .badge.warn { background:rgba(224,182,79,.13); color:var(--warning); }
+  .badge.err { background:rgba(229,83,75,.13); color:var(--danger); }
+  .divider { height:1px; background:var(--border); margin:14px 0; }
+  .help { color:var(--muted); font-size:11px; line-height:1.65; }
+  .faint { color:var(--faint); font-size:11px; line-height:1.6; overflow-wrap:anywhere; }
+  .mono { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; }
+  code { border-radius:4px; background:var(--panel-2); padding:1px 5px; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:11px; overflow-wrap:anywhere; }
+  .notice { margin:0; font-size:12px; color:var(--success); }
+  .error { margin:0; font-size:12px; color:var(--danger); overflow-wrap:anywhere; }
+  .loading-block { display:flex; align-items:center; justify-content:center; gap:10px; min-height:320px; color:var(--muted); }
+  .spinner { width:16px; height:16px; border:2px solid #393944; border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; flex:none; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .status-line { display:flex; align-items:flex-start; gap:12px; }
+  .status-line > .btn { flex:none; }
+  .status-dot { width:8px; height:8px; border-radius:50%; margin-top:6px; flex:none; background:var(--faint); }
+  .status-dot.ok { background:var(--success); } .status-dot.warn { background:var(--warning); } .status-dot.err { background:var(--danger); }
+  .progress { height:6px; border-radius:999px; background:var(--panel-2); overflow:hidden; }
+  .progress > span { display:block; height:100%; background:var(--accent); border-radius:999px; }
+  .scope-list { display:flex; flex-direction:column; margin-top:10px; }
+  .scope-row { display:flex; align-items:flex-start; gap:10px; padding:8px 0; border-top:1px solid var(--border); font-size:12px; }
+  .scope-row:first-child { border-top:0; padding-top:2px; }
+  .scope-row .tick { color:var(--success); flex:none; font-size:12px; line-height:1.6; }
+  .scope-row .scope-name { flex:1; min-width:0; line-height:1.55; }
+  .scope-row .scope-name small { display:block; color:var(--faint); font-size:11px; }
+  .scope-row .scope-size { color:var(--muted); font-size:11px; white-space:nowrap; flex:none; padding-top:1px; }
+  .field { display:flex; flex-direction:column; gap:6px; margin-top:13px; }
+  .field .label-row { display:flex; align-items:center; gap:6px; font-weight:500; font-size:12px; }
+  .input { width:100%; height:34px; padding:0 10px; border:1px solid var(--border); border-radius:10px; background:var(--panel-2); color:var(--text); outline:none; }
+  .input:focus { border-color:var(--accent); }
+  select.input { padding-right:8px; }
+  .switch { position:relative; display:inline-flex; align-items:center; flex:none; cursor:pointer; }
+  .switch input { position:absolute; opacity:0; width:0; height:0; }
+  .switch .slider { width:36px; height:20px; border-radius:999px; background:#3a3a44; transition:background .15s; position:relative; display:block; }
+  .switch .slider::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#e9e9ec; transition:transform .15s; }
+  .switch input:checked + .slider { background:var(--accent); }
+  .switch input:checked + .slider::after { transform:translateX(16px); }
+  .plan-row { display:flex; align-items:center; gap:10px; }
+  .plan-row + .plan-row { margin-top:12px; }
+  .history { display:flex; flex-direction:column; margin-top:10px; }
+  .history-row { display:grid; grid-template-columns:132px auto minmax(0,1fr) auto auto; align-items:center; gap:10px; padding:9px 0; border-top:1px solid var(--border); font-size:12px; }
+  .history-row:first-child { border-top:0; }
+  .hist-time { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:11px; color:var(--text); white-space:nowrap; }
+  .hist-meta { color:var(--muted); font-size:11px; line-height:1.55; min-width:0; overflow-wrap:anywhere; }
+  .hist-status { font-size:11px; white-space:nowrap; text-align:right; }
+  .hist-status.ok { color:var(--success); } .hist-status.err { color:var(--danger); }
+  .hist-error { grid-column:1 / -1; color:var(--muted); font-size:11px; line-height:1.6; overflow-wrap:anywhere; background:var(--panel-2); border-radius:8px; padding:6px 8px; margin-top:-2px; }
+  .frame.narrow .history-row { grid-template-columns:1fr auto; row-gap:4px; }
+  .frame.narrow .history-row .hist-time { grid-column:1 / 2; }
+  .frame.narrow .history-row .badge { grid-column:2 / 3; justify-self:end; }
+  .frame.narrow .history-row .hist-meta { grid-column:1 / 2; }
+  .frame.narrow .history-row .hist-status { grid-column:2 / 3; justify-self:end; }
+  .frame.narrow .history-row .btn { grid-column:1 / -1; justify-self:start; }
+  .modal-layer { position:absolute; inset:0; z-index:20; display:flex; align-items:center; justify-content:center; padding:24px; background:rgba(0,0,0,.58); }
+  .modal-layer[hidden] { display:none; }
+  .modal { width:min(520px,100%); max-height:calc(100% - 24px); overflow-y:auto; border:1px solid var(--border); border-radius:12px; background:var(--panel); box-shadow:0 6px 20px #00000066; padding:18px 20px; }
+  .modal.wide { width:min(660px,100%); }
+  .modal-head { display:flex; align-items:flex-start; gap:10px; margin-bottom:4px; }
+  .modal-head h3 { margin:0; font-size:15px; font-weight:600; line-height:1.4; flex:1; }
+  .x { border:0; background:transparent; color:var(--muted); font-size:18px; line-height:1; cursor:pointer; width:28px; height:28px; border-radius:8px; flex:none; }
+  .x:hover { background:var(--panel-2); color:var(--text); }
+  .modal-foot { display:flex; justify-content:flex-end; gap:8px; margin-top:18px; flex-wrap:wrap; }
+  .modal-foot .spacer { flex:1; }
+  .test-result { margin-top:13px; padding:9px 11px; border:1px solid #54302f; border-radius:9px; background:var(--danger-bg); color:var(--muted); font-size:11px; line-height:1.6; overflow-wrap:anywhere; }
+  .test-result strong { color:var(--text); font-weight:600; }
+  .steps-strip { display:flex; flex-wrap:wrap; gap:6px 10px; margin:10px 0 14px; padding:0 0 10px; list-style:none; border-bottom:1px solid var(--border); font-size:11px; color:var(--faint); }
+  .steps-strip li { display:flex; align-items:center; gap:5px; white-space:nowrap; }
+  .steps-strip li .num { display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; border-radius:50%; border:1px solid var(--border); font-size:10px; flex:none; }
+  .steps-strip li.done { color:var(--muted); } .steps-strip li.done .num { border-color:#2c4437; background:rgba(122,217,162,.12); color:var(--success); }
+  .steps-strip li.current { color:var(--text); font-weight:500; } .steps-strip li.current .num { border-color:var(--accent); background:var(--accent-bg); color:var(--accent-text); }
+  .snap-list { display:flex; flex-direction:column; gap:8px; margin-top:12px; }
+  .snap-row { display:flex; align-items:center; gap:10px; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:var(--panel-2); }
+  .snap-row .snap-main { flex:1; min-width:0; }
+  .snap-time { display:block; font-size:12px; font-weight:500; }
+  .snap-meta { display:block; color:var(--muted); font-size:11px; line-height:1.55; overflow-wrap:anywhere; }
+  .snap-row .btn { flex:none; }
+  .radio-card { display:flex; align-items:flex-start; gap:10px; padding:11px 12px; border:1px solid var(--border); border-radius:10px; background:var(--panel-2); margin-top:10px; cursor:pointer; }
+  .radio-card.selected { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+  .radio-card input { margin-top:2px; accent-color:var(--accent); flex:none; }
+  .radio-card .radio-main { flex:1; min-width:0; }
+  .radio-card strong { display:block; font-size:12px; font-weight:600; margin-bottom:2px; }
+  .radio-card .desc { margin:0; color:var(--muted); font-size:11px; line-height:1.65; }
+  .radio-card .radio-extra { display:flex; align-items:center; gap:8px; margin-top:8px; flex-wrap:wrap; }
+  .radio-card ul { margin:7px 0 0; padding-left:18px; color:var(--muted); font-size:11px; line-height:1.7; }
+  .radio-card li::marker { color:var(--faint); }
+  .path-box { display:inline-flex; align-items:center; gap:8px; padding:4px 9px; border:1px solid var(--border); border-radius:8px; background:var(--panel); font-size:11px; color:var(--text); min-width:0; overflow-wrap:anywhere; }
+  .check-row { display:flex; align-items:center; gap:8px; margin-top:9px; font-size:11px; color:var(--muted); }
+  .check-row input { accent-color:var(--accent); }
+  .done-block { display:flex; align-items:flex-start; gap:12px; padding:6px 0 2px; }
+  .big-ok { display:inline-flex; align-items:center; justify-content:center; width:34px; height:34px; border-radius:50%; background:rgba(122,217,162,.14); color:var(--success); font-size:17px; flex:none; }
+  .done-block h3 { margin:0 0 3px; font-size:14px; font-weight:600; }
+  .detail-box { margin-top:13px; padding:10px 12px; border:1px solid var(--border); border-radius:9px; background:var(--panel-2); font-size:11px; line-height:1.7; color:var(--muted); overflow-wrap:anywhere; }
+  .detail-box strong { color:var(--text); font-weight:500; }
+  @media (max-width: 900px) { .frame { height:auto; max-height:none; } .body { min-height:520px; } }
+  .frame.narrow .modal-layer { padding:10px; align-items:flex-start; }
+  .frame.narrow .modal { max-height:calc(100% - 20px); padding:14px 14px; }
+  .frame.narrow .banner, .frame.narrow .status-line { font-size:12px; }
+  .frame.narrow .card { padding:14px; }
+</style>
+</head>
+<body>
+<div class="review">
+  <strong>设置页 · 备份与恢复（本地文件夹 ZIP）· 交互稿</strong>
+  <label>场景
+    <select id="scene"></select>
+  </label>
+  <label>视口
+    <select id="viewport">
+      <option value="wide">桌面 1440×900</option>
+      <option value="narrow">窄屏 390×844</option>
+    </select>
+  </label>
+  <span class="hint">默认场景可点「立即备份」「从备份恢复」「编辑目标」；恢复向导按步骤点击；目标弹窗可切换存储类型。</span>
+</div>
+
+<div class="stage">
+  <div class="frame" id="frame">
+    <div class="app-head">
+      <h1>设置</h1>
+      <button class="back" type="button">← 返回</button>
+    </div>
+    <div class="body">
+      <nav class="nav" aria-label="设置分类">
+        <button type="button">新手引导</button>
+        <button type="button">界面</button>
+        <button type="button">局域网访问</button>
+        <button type="button">目录监控</button>
+        <button type="button">回收站</button>
+        <button type="button">网盘（可选）</button>
+        <button type="button" class="active" aria-current="page">备份</button>
+        <button type="button">刮削与连通</button>
+        <button type="button">LLM 配置</button>
+        <button type="button">片名翻译</button>
+        <button type="button">字幕</button>
+        <button type="button">JavDB 与评论</button>
+      </nav>
+      <main class="main" id="main"></main>
+    </div>
+    <div class="modal-layer" id="modalLayer" hidden></div>
+  </div>
+</div>
+
+<script>
+const frame = document.getElementById("frame");
+const main = document.getElementById("main");
+const modalLayer = document.getElementById("modalLayer");
+const sceneEl = document.getElementById("scene");
+const viewportEl = document.getElementById("viewport");
+
+const SCENES = [
+  ["default", "设置页 · 默认（本地 ZIP 已配置并备份成功）"],
+  ["empty", "设置页 · 尚未配置（空）"],
+  ["loading", "设置页 · 加载中"],
+  ["backing", "设置页 · 正在生成 ZIP"],
+  ["failed", "设置页 · 上次备份失败"],
+  ["offline", "设置页 · 备份文件夹未接入"],
+  ["long", "设置页 · 超长内容"],
+  ["target", "弹窗 · 配置备份目标（本地文件夹 · 检查失败）"],
+  ["restore-pick", "恢复向导 · ① 选择快照"],
+  ["restore-progress", "恢复向导 · ② 解压并校验"],
+  ["restore-mode", "恢复向导 · ③ 选择恢复方式"],
+  ["restore-done", "恢复向导 · ④ 恢复完成"],
+  ["restore-error", "恢复向导 · 恢复失败"],
+];
+const MODAL_SCENES = ["target", "restore-pick", "restore-progress", "restore-mode", "restore-done", "restore-error"];
+
+let currentScene = "default";
+let returnScene = "default";
+let notice = "";
+let timer = null;
+
+function badge(kind, text) { return `<span class="badge ${kind}">${text}</span>`; }
+
+function clearTimer() {
+  if (timer) { clearTimeout(timer); timer = null; }
+}
+
+const HISTORY_DEFAULT = [
+  { time: "2026-12-30 03:00", kind: "自动", upload: "zip 258 MB", status: "ok", device: "DESKTOP-8F3KQLM", file: "Muse-Backup-20261230T030000Z.zip" },
+  { time: "2026-12-29 03:00", kind: "自动", upload: "zip 257 MB", status: "ok", device: "DESKTOP-8F3KQLM", file: "Muse-Backup-20261229T030000Z.zip" },
+  { time: "2026-12-28 21:15", kind: "手动", upload: "zip 256 MB", status: "ok", device: "DESKTOP-8F3KQLM", file: "Muse-Backup-20261228T211500Z.zip" },
+];
+const HISTORY_LONG = [
+  { time: "2026-12-30 03:00", kind: "自动", upload: "zip 258 MB", status: "ok", device: "DESKTOP-8F3KQLM-客厅台式机-2024款", file: "Muse-Backup-20261230T030000Z.zip" },
+  { time: "2026-12-29 03:00", kind: "自动", upload: "zip 257 MB", status: "ok", device: "DESKTOP-8F3KQLM-客厅台式机-2024款", file: "Muse-Backup-20261229T030000Z.zip" },
+  { time: "2026-12-28 03:00", kind: "自动", upload: "zip 257 MB", status: "ok", device: "DESKTOP-8F3KQLM-客厅台式机-2024款", file: "Muse-Backup-20261228T030000Z.zip" },
+  { time: "2026-12-27 03:00", kind: "自动", upload: "生成失败", status: "failed", device: "DESKTOP-8F3KQLM-客厅台式机-2024款", error: "无法访问备份文件夹「\\\\NAS\\家庭备份\\影视资料\\Muse\\备份\\2026\\最终归档目录\\MuseBackup」：请确认磁盘已接入且文件夹可写（The network path was not found）。" },
+  { time: "2026-12-26 03:00", kind: "自动", upload: "zip 256 MB", status: "ok", device: "DESKTOP-8F3KQLM-客厅台式机-2024款", file: "Muse-Backup-20261226T030000Z.zip" },
+  { time: "2026-12-25 03:00", kind: "自动", upload: "zip 256 MB", status: "ok", device: "DESKTOP-8F3KQLM-客厅台式机-2024款", file: "Muse-Backup-20261225T030000Z.zip" },
+  { time: "2026-12-24 03:00", kind: "自动", upload: "zip 255 MB", status: "ok", device: "DESKTOP-8F3KQLM-客厅台式机-2024款", file: "Muse-Backup-20261224T030000Z.zip" },
+  { time: "2026-12-23 20:08", kind: "手动", upload: "zip 255 MB", status: "ok", device: "DESKTOP-8F3KQLM-客厅台式机-2024款", file: "Muse-Backup-20261223T200800Z.zip" },
+];
+
+function statusCard(kind) {
+  const empty = kind === "empty";
+  const backing = kind === "backing";
+  const failed = kind === "failed";
+  const offline = kind === "offline";
+  if (empty) {
+    return `<div class="banner warn"><span class="dot"></span><div>
+      <strong>尚未配置备份目标</strong>
+      <span class="detail">选择本地文件夹后，Muse 会按计划把应用数据打包成一个自包含 ZIP 保存在该文件夹，保留最近 7 份；也可以改用 Cloudflare R2 自动上传。</span>
+    </div></div>`;
+  }
+  if (backing) {
+    return `<section class="card">
+      <div class="status-line">
+        <span class="spinner" style="width:14px;height:14px;margin-top:2px"></span>
+        <div class="grow">
+          <div class="row"><h3 style="margin:0">正在备份</h3>${badge("accent", "58%")}</div>
+          <p class="desc" style="margin-top:4px">正在生成 ZIP 备份（270 / 468 个文件 · 58%）</p>
+          <div class="progress" style="margin-top:10px"><span style="width:58%"></span></div>
+          <p class="faint" style="margin:6px 0 0">先在暂存区准备 app.db 快照与引用文件，再打包为 ZIP 写到备份文件夹；取消或退出不会留下半成品 zip。</p>
+        </div>
+        <button class="btn sm" type="button" data-action="cancel-backup">取消备份</button>
+      </div>
+    </section>`;
+  }
+  if (failed) {
+    return `<div class="banner err"><span class="dot"></span><div class="grow">
+      <strong>上次备份失败 · 2026-12-30 03:00</strong>
+      <span class="detail">生成 ZIP 备份失败：无法写入备份文件夹「D:\\MuseBackup」（磁盘空间不足或权限不足）。上次成功备份：2026-12-29 03:00。</span>
+      <div class="row" style="margin-top:8px">
+        <button class="btn sm primary" type="button" data-action="retry-backup">重试</button>
+        <button class="btn sm" type="button" data-action="open-target">检查目标</button>
+      </div>
+    </div></div>`;
+  }
+  if (offline) {
+    return `<div class="banner warn"><span class="dot"></span><div class="grow">
+      <strong>备份目标当前不可用</strong>
+      <span class="detail">无法访问备份文件夹「E:\\MuseBackup」：请确认磁盘已接入且文件夹可写。恢复后会自动继续按计划备份；已有快照不受影响。</span>
+      <div class="row" style="margin-top:8px">
+        <button class="btn sm" type="button" data-action="recheck-target">重新检测</button>
+        <button class="btn sm" type="button" data-action="open-restore">从已有备份恢复</button>
+      </div>
+    </div></div>`;
+  }
+  const noticeLine = notice ? `<p class="notice" style="margin-top:10px">${notice}</p>` : "";
+  return `<section class="card">
+    <div class="status-line">
+      <span class="status-dot ok"></span>
+      <div class="grow">
+        <div class="row"><h3 style="margin:0">上次备份成功</h3>${badge("ok", "正常")}</div>
+        <p class="desc" style="margin-top:4px">2026-12-30 03:00 · 自动 · 导出 zip 258 MB · 文件 Muse-Backup-20261230T030000Z.zip · 保留 7 份</p>
+        <p class="faint" style="margin:4px 0 0">下次自动备份：明天 03:00 左右（应用启动后检查）</p>
+      </div>
+      <button class="btn primary sm" type="button" data-action="backup">立即备份</button>
+    </div>
+    ${noticeLine}
+  </section>`;
+}
+
+function targetCard(kind) {
+  const empty = kind === "empty";
+  const offline = kind === "offline";
+  const long = kind === "long";
+  if (empty) {
+    return `<section class="card">
+      <div class="row"><h3>备份目标</h3>${badge("neutral", "未配置")}</div>
+      <p class="desc">还没有设置备份目标。支持本地/网络文件夹（生成自包含 ZIP，由你自行上传）或 Cloudflare R2（通过 restic 自动增量上传）。</p>
+      <div class="row" style="margin-top:12px">
+        <button class="btn primary sm" type="button" data-action="open-target">配置备份目标</button>
+      </div>
+    </section>`;
+  }
+  const folder = long
+    ? "\\\\NAS\\家庭备份\\影视资料\\Muse\\备份\\2026\\最终归档目录\\MuseBackup"
+    : "D:\\MuseBackup";
+  const name = long ? "本地文件夹（ZIP · 家庭 NAS）" : "本地文件夹（ZIP）";
+  const statusLine = offline
+    ? `上次检查：2026-12-30 09:12 · 检查失败（无法访问 E:\\MuseBackup：磁盘未接入）。接入磁盘后可重新检测。`
+    : long
+      ? `上次检查：2026-12-30 08:41 · 文件夹可写。每次生成一个自包含 ZIP，保留最近 7 份；路径较长，已完整显示以便核对。`
+      : `上次检查：2026-12-30 08:41 · 文件夹可写。每次生成一个自包含 ZIP，保留最近 7 份，不占用云端也不自动上传。`;
+  return `<section class="card">
+    <div class="row" style="align-items:flex-start">
+      <div class="grow">
+        <div class="row"><h3>备份目标</h3>${badge(offline ? "warn" : "ok", offline ? "离线" : "已连接")}</div>
+        <p class="desc" style="margin-top:4px;overflow-wrap:anywhere">${name} · 文件夹 <code>${folder}</code></p>
+        <p class="faint" style="margin:4px 0 0">${statusLine}</p>
+      </div>
+      <div class="row" style="flex:none">
+        <button class="btn sm" type="button" ${offline ? "disabled" : ""}>检查文件夹</button>
+        <button class="btn sm" type="button" data-action="open-target">编辑目标</button>
+      </div>
+    </div>
+  </section>`;
+}
+
+function scopeCard() {
+  const items = [
+    ["片库数据库 <code>app.db</code>", "收藏引用、标题与备注、片单与稍后再看、爬取元数据与中文译名、JavDB 评分评论、演员档案、任务历史", "7 MB"],
+    ["中文字幕成品", "ASS / SRT / VTT 与元数据；由 GPU 语音识别 + LLM 校对翻译生成", "63 MB"],
+    ["刮削封面", "从外部站点下载并关联到影片的封面", "172 MB"],
+    ["演员头像", "演员档案头像", "2 MB"],
+    ["精彩时刻", "保存的精彩时刻图片 / 短片", "13 MB"],
+  ];
+  return `<section class="card">
+    <h3>备份内容</h3>
+    <p class="desc">只备份应用数据与高成本产物；当前约 257 MB，将打包为一个自包含 ZIP（数据库与字幕文本压缩，图片与视频原样存储）。</p>
+    <div class="scope-list">
+      ${items.map(([name, sub, size]) => `<div class="scope-row">
+        <span class="tick">✓</span>
+        <div class="scope-name">${name}<small>${sub}</small></div>
+        <span class="scope-size">${size}</span>
+      </div>`).join("")}
+    </div>
+    <div class="divider"></div>
+    <p class="help"><strong style="color:var(--text);font-weight:500">不备份：</strong>源视频文件、视频旁的字幕副本、ASR / LLM 中间缓存、手选封面与缩略图、悬停预览、语音模型、日志与临时工作文件。</p>
+    <p class="help" style="margin:6px 0 0">ZIP 备份不加密，请妥善保管生成的文件。LLM API Key、局域网口令、扩展配对令牌与 R2 密钥不会进入备份；恢复后需要重新填写或重新配对。</p>
+  </section>`;
+}
+
+function planCard() {
+  return `<section class="card">
+    <h3>备份计划</h3>
+    <p class="desc">自动按计划打包为 ZIP 到备份文件夹；更改后立即生效。</p>
+    <div class="plan-row" style="margin-top:10px">
+      <label class="switch" aria-label="自动备份"><input type="checkbox" checked /><span class="slider"></span></label>
+      <span style="font-size:12px;font-weight:500">自动备份</span>
+    </div>
+    <div class="plan-row">
+      <span style="font-size:12px;color:var(--muted);width:72px;flex:none">备份频率</span>
+      <select class="input" style="width:auto;min-width:150px" aria-label="备份频率">
+        <option>每 6 小时</option>
+        <option selected>每天</option>
+        <option>每 3 天</option>
+        <option>每周</option>
+      </select>
+    </div>
+    <p class="faint" style="margin:10px 0 0">应用运行期间约每小时检查一次；到点且应用未运行时，下次启动后会补跑一次。不会暂停正在进行的播放或字幕任务。</p>
+    <p class="faint" style="margin:6px 0 0">每个快照是一个自包含 ZIP；保留最近 7 份（约 1.8 GB），超出后自动删除最旧的一份，不会碰文件夹里的其他文件。</p>
+  </section>`;
+}
+
+function historyCard(kind) {
+  const empty = kind === "empty";
+  const long = kind === "long";
+  const offline = kind === "offline";
+  let rows = HISTORY_DEFAULT;
+  if (long) rows = HISTORY_LONG;
+  if (kind === "failed") {
+    rows = [{ time: "2026-12-30 03:00", kind: "自动", upload: "生成失败", status: "failed", device: "DESKTOP-8F3KQLM", error: "生成 ZIP 备份失败：无法写入备份文件夹「D:\\MuseBackup」（磁盘空间不足或权限不足）。" }].concat(HISTORY_DEFAULT);
+  }
+  if (offline) {
+    rows = HISTORY_DEFAULT.filter((r) => r.status === "ok").slice(0, 2);
+  }
+  const body = empty
+    ? `<p class="faint" style="margin:12px 0 0">还没有备份记录。配置目标并完成首次备份后，这里会显示历史快照。</p>`
+    : `<div class="history">
+        ${rows.map((r) => `<div class="history-row">
+          <span class="hist-time">${r.time}</span>
+          ${badge(r.kind === "手动" ? "accent" : "neutral", r.kind)}
+          <span class="hist-meta">${r.upload} · ${r.file ? r.file + " · " : ""}${r.device}</span>
+          <span class="hist-status ${r.status === "ok" ? "ok" : "err"}">${r.status === "ok" ? "成功" : "失败"}</span>
+          <button class="btn sm" type="button" data-action="${r.status === "failed" ? "retry-backup" : "open-restore"}">${r.status === "failed" ? "重试" : "恢复"}</button>
+          ${r.error ? `<span class="hist-error">${r.error}</span>` : ""}
+        </div>`).join("")}
+      </div>
+      ${long ? `<div class="row" style="justify-content:center;margin-top:12px"><button class="btn ghost" type="button">查看全部 64 条记录</button></div>` : ""}`;
+  return `<section class="card">
+    <div class="row" style="align-items:flex-start">
+      <div class="grow">
+        <h3>备份记录</h3>
+        <p class="desc">每次备份都会在备份文件夹生成一个自包含 ZIP；保留最近 7 份，历史记录列出每次导出的文件与大小。</p>
+      </div>
+      <button class="btn sm" type="button" data-action="open-restore" ${empty ? "disabled" : ""}>从备份恢复</button>
+    </div>
+    ${body}
+  </section>`;
+}
+
+function pageMarkup(kind) {
+  if (kind === "loading") {
+    return `<h2>备份</h2><div class="loading-block"><span class="spinner"></span>正在读取备份配置与记录…</div>`;
+  }
+  return `<h2>备份</h2>
+    <p class="lead">把片库资料、爬取结果和已生成的字幕定期打包成 ZIP 保存到本地或网络文件夹，由你自行上传到云端。只备份应用数据，不会上传、移动或删除源视频文件。</p>
+    <div class="stack">
+      ${statusCard(kind)}
+      ${targetCard(kind)}
+      ${scopeCard()}
+      ${planCard()}
+      ${historyCard(kind)}
+    </div>`;
+}
+
+function modalHead(title) {
+  return `<div class="modal-head"><h3>${title}</h3><button class="x" type="button" data-action="close-modal" aria-label="关闭">×</button></div>`;
+}
+
+function targetModal() {
+  return `<div class="modal" role="dialog" aria-modal="true" aria-label="配置备份目标">
+    ${modalHead("配置备份目标")}
+    <p class="desc">选择备份保存在哪里：本地/网络文件夹（生成 ZIP 由你自行上传），或 Cloudflare R2（restic 自动增量上传）。</p>
+    <div class="field"><span class="label-row">存储类型</span>
+      <div class="row" id="targetType" style="gap:6px">
+        <button class="btn sm active" type="button" data-target-type="local">本地文件夹（ZIP）</button>
+        <button class="btn sm" type="button" data-target-type="r2">Cloudflare R2</button>
+      </div>
+    </div>
+    <div data-target-panel="local">
+      <div class="field"><span class="label-row">名称</span><input class="input" value="本地文件夹（ZIP）" spellcheck="false" /></div>
+      <div class="field"><span class="label-row">备份文件夹</span>
+        <div class="row" style="flex-wrap:nowrap"><input class="input grow" value="E:\\MuseBackup" spellcheck="false" /><button class="btn" type="button">选择文件夹…</button></div>
+      </div>
+      <div class="test-result"><strong>检查文件夹失败：</strong>无法访问备份文件夹「E:\\MuseBackup」：请确认磁盘已接入且文件夹可写。</div>
+      <p class="help" style="margin:10px 0 0">每次备份会在该文件夹生成一个自包含 ZIP（含 app.db 快照、字幕成品、刮削封面、演员头像与精彩时刻），保留最近 7 份；不会碰文件夹里的其他文件。</p>
+      <p class="help" style="margin:6px 0 0">ZIP 不加密，请妥善保管生成的文件；数据库快照会剥离 API Key、局域网口令与扩展配对令牌等凭据。</p>
+    </div>
+    <div data-target-panel="r2" hidden>
+      <div class="field"><span class="label-row">名称</span><input class="input" value="Cloudflare R2" spellcheck="false" /></div>
+      <div class="field"><span class="label-row">Account ID</span><input class="input" value="8f3c2a1b9d4e5f60718293a4b5c6d7e8" spellcheck="false" /></div>
+      <div class="row" style="gap:10px">
+        <div class="field grow"><span class="label-row">Bucket 名称</span><input class="input" value="muse-backup" spellcheck="false" /></div>
+        <div class="field grow"><span class="label-row">备份前缀</span><input class="input" value="muse-backup" spellcheck="false" /></div>
+      </div>
+      <div class="field"><span class="label-row">Access Key ID</span><input class="input" value="a1b2c3d4e5f60718293a4b5c6d7e8f90" spellcheck="false" /></div>
+      <div class="field"><span class="label-row">Secret Access Key</span><input class="input" type="password" value="••••••••••••••••••••••••" spellcheck="false" /></div>
+      <div class="test-result"><strong>连接测试失败：</strong>Cloudflare R2 返回 403 AccessDenied：请检查 API 令牌是否拥有该存储桶的 Object Read &amp; Write 权限。</div>
+      <p class="help" style="margin:10px 0 0">在 Cloudflare Dashboard → R2 创建存储桶，并在「管理 R2 API 令牌」中创建仅限该桶、拥有 Object Read &amp; Write 权限的令牌。Secret Access Key 只保存到系统安全存储，不会回显，也不会进入备份。</p>
+      <p class="help" style="margin:6px 0 0">不设置备份口令（restic --insecure-no-password），依赖 R2 私有桶与 HTTPS 保护。</p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" data-action="close-modal">取消</button>
+      <button class="btn" type="button" id="targetTestBtn">检查文件夹</button>
+      <button class="btn primary" type="button" data-action="save-target">保存</button>
+    </div>
+  </div>`;
+}
+
+const WIZARD_STEPS = ["选择快照", "下载校验", "恢复方式", "完成"];
+
+function stepsStrip(current) {
+  return `<ol class="steps-strip">${WIZARD_STEPS.map((label, i) => {
+    const cls = i < current ? "done" : i === current ? "current" : "";
+    return `<li class="${cls}"><span class="num">${i < current ? "✓" : i + 1}</span>${label}</li>`;
+  }).join("")}</ol>`;
+}
+
+function wizardShell(body, foot, stepIndex) {
+  return `<div class="modal wide" role="dialog" aria-modal="true" aria-label="从备份恢复">
+    ${modalHead("从备份恢复")}
+    ${stepsStrip(stepIndex)}
+    ${body}
+    <div class="modal-foot">${foot}</div>
+  </div>`;
+}
+
+function restorePickModal() {
+  const snapshots = [
+    { time: "2026-12-30 03:00", meta: "自动 · DESKTOP-8F3KQLM · Muse-Backup-20261230T030000Z.zip · 258 MB" },
+    { time: "2026-12-29 03:00", meta: "自动 · DESKTOP-8F3KQLM · Muse-Backup-20261229T030000Z.zip · 257 MB" },
+    { time: "2026-12-28 21:15", meta: "手动 · DESKTOP-8F3KQLM · Muse-Backup-20261228T211500Z.zip · 256 MB" },
+  ];
+  const body = `<p class="desc">选择要恢复的快照。备份文件来自本地备份文件夹 <code>D:\\MuseBackup</code>（ZIP 快照）。</p>
+    <div class="snap-list">
+      ${snapshots.map((s) => `<div class="snap-row">
+        <div class="snap-main"><span class="snap-time">${s.time}</span><span class="snap-meta">${s.meta}</span></div>
+        <button class="btn sm primary" type="button" data-action="restore-next">恢复此快照</button>
+      </div>`).join("")}
+    </div>
+    <p class="faint" style="margin:12px 0 0">恢复会先解压 ZIP 到暂存目录并校验所有文件，校验通过前不会改动当前数据。更早的备份可能已被保留策略清理。</p>`;
+  const foot = `<button class="btn" type="button" data-action="close-modal">取消</button>`;
+  return wizardShell(body, foot, 0);
+}
+
+function restoreProgressModal() {
+  const body = `<p class="desc">正在读取并校验 ZIP 备份，校验通过后才会进入恢复方式。</p>
+    <div class="row" style="margin-top:12px"><span style="font-size:12px;font-weight:500">正在解压并校验</span><span class="badge accent" style="margin-left:auto">42%</span></div>
+    <div class="progress" style="margin-top:8px"><span style="width:42%"></span></div>
+    <p class="faint" style="margin:8px 0 0">197 / 468 个文件 · 108 MB / 258 MB · 正在解压并校验 SHA-256 与 app.db 完整性…</p>
+    <div class="banner" style="margin-top:12px"><span class="dot"></span><div><strong>不会改动当前数据</strong><span class="detail">Muse 先解压 ZIP 到暂存目录，再校验 manifest 中每个文件的 SHA-256 与 app.db 完整性；校验失败可重试，取消时只删除暂存文件。</span></div></div>`;
+  const foot = `<span class="spacer"></span><button class="btn" type="button" data-action="close-modal">取消恢复</button>`;
+  return wizardShell(body, foot, 1);
+}
+
+function restoreModeModal() {
+  const body = `<p class="desc">选择恢复后的数据放在哪里。开始恢复前不会改动当前片库。</p>
+    <div class="radio-card selected" data-radio-card="export">
+      <input type="radio" name="restore-mode" checked aria-label="导出到文件夹" />
+      <div class="radio-main">
+        <strong>导出到文件夹（推荐）</strong>
+        <p class="desc">把恢复后的数据目录写到一个新文件夹，不改动当前数据；检查后再决定是否替换。</p>
+        <div class="radio-extra"><span class="path-box">D:\\MuseRestore</span><button class="btn sm" type="button">选择文件夹…</button></div>
+      </div>
+    </div>
+    <div class="radio-card" data-radio-card="replace">
+      <input type="radio" name="restore-mode" aria-label="恢复到本机" />
+      <div class="radio-main">
+        <strong>恢复到本机（替换当前数据）</strong>
+        <p class="desc">先把当前数据目录移到 backup/pre-restore-&lt;时间&gt;，再应用恢复的数据；需要重启 Muse 生效。</p>
+        <ul>
+          <li>手选封面不包含在备份中，恢复后会重新生成自动封面。</li>
+          <li>未完成或失败的字幕任务不会自动续跑，需要时再手动开始。</li>
+          <li>源视频路径如发生变化，恢复后需重新定位源文件夹。</li>
+          <li>API Key、局域网口令、扩展配对令牌需重新填写或重新配对。</li>
+        </ul>
+        <label class="check-row"><input type="checkbox" checked /> 恢复后暂停字幕队列</label>
+      </div>
+    </div>`;
+  const foot = `<button class="btn" type="button" data-action="restore-back-pick">返回</button><span class="spacer"></span><button class="btn" type="button" data-action="close-modal">取消</button><button class="btn primary" type="button" data-action="restore-start">开始恢复</button>`;
+  return wizardShell(body, foot, 2);
+}
+
+function restoreDoneModal() {
+  const body = `<div class="done-block">
+      <span class="big-ok">✓</span>
+      <div class="grow">
+        <h3>已导出到文件夹</h3>
+        <p class="desc">恢复的数据已写入 <code>D:\\MuseRestore</code>，当前数据没有改变。</p>
+      </div>
+    </div>
+    <div class="detail-box">
+      <strong>468 个文件（ZIP 258 MB）已校验通过</strong>，包含 <code>app.db</code>、字幕成品、刮削封面、演员头像与精彩时刻。<br />
+      若要用它替换当前数据：关闭 Muse，先把现有数据目录改名备份，再把 <code>D:\\MuseRestore</code> 的内容复制到数据目录位置后重新启动。
+    </div>
+    <p class="faint" style="margin:10px 0 0">手选封面与中间缓存不在备份中；源视频需要保持可用，路径变化时恢复后需重新定位。未完成的字幕任务重跑会重新占用 GPU / LLM。</p>`;
+  const foot = `<span class="spacer"></span><button class="btn primary" type="button" data-action="restore-done-close">完成</button>`;
+  return wizardShell(body, foot, 3);
+}
+
+function restoreErrorModal() {
+  const body = `<div class="banner err"><span class="dot"></span><div>
+      <strong>恢复失败：ZIP 校验不通过</strong>
+      <span class="detail">ZIP 内 app.db 或文件的 SHA-256 与清单不一致，可能复制/下载中断或文件已损坏。当前数据没有被改动，暂存文件已保留供重试。</span>
+    </div></div>
+    <p class="help" style="margin:12px 0 0">可以点「重试」重新解压并校验；如果反复失败，请换一个备份 ZIP 或确认文件完整。</p>`;
+  const foot = `<span class="spacer"></span><button class="btn" type="button" data-action="close-modal">取消</button><button class="btn primary" type="button" data-action="restore-retry-error">重试</button>`;
+  return wizardShell(body, foot, 1);
+}
+
+function modalMarkup(scene) {
+  switch (scene) {
+    case "target": return targetModal();
+    case "restore-pick": return restorePickModal();
+    case "restore-progress": return restoreProgressModal();
+    case "restore-mode": return restoreModeModal();
+    case "restore-done": return restoreDoneModal();
+    case "restore-error": return restoreErrorModal();
+    default: return "";
+  }
+}
+
+function render() {
+  frame.classList.toggle("narrow", viewportEl.value === "narrow");
+  const scene = sceneEl.value;
+  const isModal = MODAL_SCENES.includes(scene);
+  let pageKind = scene;
+  if (isModal) pageKind = scene === "target" ? "empty" : "default";
+  main.innerHTML = pageMarkup(pageKind);
+  modalLayer.hidden = !isModal;
+  modalLayer.innerHTML = isModal ? modalMarkup(scene) : "";
+  if (pageKind !== "default") notice = "";
+}
+
+function setScene(name) {
+  clearTimer();
+  notice = "";
+  sceneEl.value = name;
+  currentScene = name;
+  render();
+}
+
+function startRestoreDownload() {
+  clearTimer();
+  notice = "";
+  sceneEl.value = "restore-progress";
+  currentScene = "restore-progress";
+  render();
+  timer = setTimeout(() => {
+    timer = null;
+    setScene("restore-mode");
+  }, 1800);
+}
+
+function startBackup() {
+  clearTimer();
+  notice = "";
+  sceneEl.value = "backing";
+  currentScene = "backing";
+  render();
+  timer = setTimeout(() => {
+    timer = null;
+        sceneEl.value = "default";
+        currentScene = "default";
+        notice = "备份完成：已导出 Muse-Backup-20261230T030000Z.zip（258 MB）。";
+        render();
+  }, 2400);
+}
+
+sceneEl.addEventListener("change", () => {
+  clearTimer();
+  notice = "";
+  currentScene = sceneEl.value;
+  if (currentScene === "target") returnScene = "empty";
+  else if (currentScene === "empty" || currentScene === "failed" || currentScene === "offline" || currentScene === "long") returnScene = currentScene;
+  else returnScene = "default";
+  render();
+});
+viewportEl.addEventListener("change", render);
+
+modalLayer.addEventListener("click", (event) => {
+  const typeBtn = event.target.closest("[data-target-type]");
+  if (typeBtn) {
+    const type = typeBtn.dataset.targetType;
+    modalLayer.querySelectorAll("[data-target-type]").forEach((b) => b.classList.toggle("active", b === typeBtn));
+    modalLayer.querySelectorAll("[data-target-panel]").forEach((p) => { p.hidden = p.dataset.targetPanel !== type; });
+    const testBtn = document.getElementById("targetTestBtn");
+    if (testBtn) testBtn.textContent = type === "local" ? "检查文件夹" : "测试连接";
+    return;
+  }
+  const radio = event.target.closest(".radio-card");
+  if (radio) {
+    modalLayer.querySelectorAll(".radio-card").forEach((c) => c.classList.toggle("selected", c === radio));
+    const input = radio.querySelector('input[name="restore-mode"]');
+    if (input) input.checked = true;
+    return;
+  }
+  const actionEl = event.target.closest("[data-action]");
+  if (!actionEl) return;
+  const action = actionEl.dataset.action;
+  if (action === "close-modal") {
+    setScene(returnScene || "default");
+    return;
+  }
+  if (action === "save-target") {
+    setScene("default");
+    notice = "备份目标已保存。";
+    render();
+    return;
+  }
+  if (action === "restore-next") { startRestoreDownload(); return; }
+  if (action === "restore-back-pick") { setScene("restore-pick"); return; }
+  if (action === "restore-start") { setScene("restore-done"); return; }
+  if (action === "restore-done-close") {
+    setScene("default");
+    notice = "已从备份导出到 D:\\MuseRestore。";
+    render();
+    return;
+  }
+  if (action === "restore-retry-error") { startRestoreDownload(); return; }
+});
+
+main.addEventListener("click", (event) => {
+  const actionEl = event.target.closest("[data-action]");
+  if (!actionEl) return;
+  const action = actionEl.dataset.action;
+  if (action === "backup" || action === "retry-backup") { startBackup(); return; }
+  if (action === "cancel-backup") { setScene("default"); return; }
+  if (action === "recheck-target") {
+    setScene("default");
+    notice = "已重新检测备份文件夹。";
+    render();
+    return;
+  }
+  if (action === "open-target") {
+    returnScene = ["empty", "failed", "offline", "long"].includes(currentScene) ? currentScene : "default";
+    setScene("target");
+    return;
+  }
+  if (action === "open-restore") { returnScene = "default"; setScene("restore-pick"); return; }
+});
+
+// initialize scene select
+sceneEl.innerHTML = SCENES.map(([value, label]) => `<option value="${value}">${label}</option>`).join("");
+const params = new URLSearchParams(location.hash.replace(/^#/, ""));
+if (params.get("viewport")) viewportEl.value = params.get("viewport");
+if (params.get("scene") && SCENES.some(([value]) => value === params.get("scene"))) {
+  currentScene = params.get("scene");
+  returnScene = currentScene === "target" ? "empty" : "default";
+  sceneEl.value = currentScene;
+} else {
+  returnScene = "default";
+}
+render();
+</script>
+</body>
+</html>
