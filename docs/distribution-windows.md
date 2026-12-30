@@ -29,9 +29,12 @@ go install github.com/wailsapp/wails/v2/cmd/wails@v2.15.0
    按 `packaging/subtitle-runtime-requirements.txt` 用 `pip download` 拉取固定版本的
    win_amd64/cp312 wheels 并 `pip install --target` 到 `runtime/python/`，缓存在
    `.cache/subtitle-runtime-win64/`（首次约 100 MB 压缩包，之后复用）；
-5. 组装 `dist/Muse-<版本>-win64/`，写入 CRLF 换行的 `README.txt` 和许可证文件，并把
+5. 下载 restic 0.20.0 Windows x64 官方二进制（校验 SHA-256，缓存在
+   `.cache/restic-win64-0.20.0/`，约 40 MB 解压后），随包放为 `restic.exe` 与
+   `restic-LICENSE.txt`（BSD-2-Clause，`MUSE_NO_RESTIC=1` 可跳过）；
+6. 组装 `dist/Muse-<版本>-win64/`，写入 CRLF 换行的 `README.txt` 和许可证文件，并把
    `browser-extension/` 一起复制进去（打包前会跑 `node scripts/check-extension.mjs`）；
-6. 压成 `dist/Muse-<版本>-win64.zip`，打印 sha256。
+7. 压成 `dist/Muse-<版本>-win64.zip`，打印 sha256。
 
 在 Apple Silicon Mac 上交叉编译是**已验证可用**的：Wails v2.15 的 Windows 端
 WebView2Loader 是纯 Go 实现，不需要 mingw-w64，也不需要 Windows 机器或虚拟机。
@@ -45,9 +48,11 @@ Muse-2.0.0-win64/
 ├── muse-cli.exe           # 只读命令行查询（list/show/playlists/tasks/previews…，JSON 输出）
 ├── ffmpeg.exe             # 缩略图 / 封面选帧
 ├── ffprobe.exe            # 时长、分辨率、编码信息
+├── restic.exe             # Cloudflare R2 备份/恢复（随包 0.20.0，insecure-no-password 模式）
 ├── avcodec-63.dll 等 7 个 DLL   # 仅 shared 版本需要
 ├── README.txt             # 给朋友看的首次运行说明（含 SmartScreen、防火墙）
 ├── FFmpeg-LICENSE.txt     # LGPL 许可证，再分发时必须保留
+├── restic-LICENSE.txt     # BSD-2-Clause 许可证，再分发时必须保留
 ├── Python-LICENSE.txt     # CPython 许可证（内置字幕运行时）
 ├── THIRD-PARTY-NOTICES.txt
 ├── runtime/python/        # 内置 CPU Python + faster-whisper（字幕识别，无需用户装 Python）
@@ -88,6 +93,7 @@ MUSE_FFMPEG_FLAVOR=static scripts/package-windows.sh
 ```bash
 MUSE_SKIP_BUILD=1 scripts/package-windows.sh        # 复用 build/bin/Muse.exe（CLI 仍会重新编译）
 MUSE_NO_FFMPEG=1 scripts/package-windows.sh         # 不打包 FFmpeg（对方自己装）
+MUSE_NO_RESTIC=1 scripts/package-windows.sh         # 不打包 restic（设置 → 备份 显示组件缺失）
 MUSE_NO_RUNTIME=1 scripts/package-windows.sh        # 不打包字幕 CPU 运行时（退回用户自备 Python）
 MUSE_FFMPEG_ZIP=/path/to/ffmpeg-...-lgpl-shared.zip scripts/package-windows.sh  # 用本地 zip，不联网
 ```

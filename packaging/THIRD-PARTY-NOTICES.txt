@@ -37,3 +37,18 @@ on demand through Muse (set up under Settings -> Subtitles) from ModelScope
 HF-Mirror mirror (https://hf-mirror.com/).
 
 Everything else in this folder (Muse.exe, README.txt) is part of Muse.
+
+restic (restic.exe)
+-------------------
+This package bundles the official restic 0.20.0 Windows x64 binary. Muse runs
+it as a separate child process for the Cloudflare R2 backup feature (Settings
+-> 备份). Backups are created in restic's password-less mode
+(--insecure-no-password), so the repository is not encrypted by Muse.
+
+  License:  BSD 2-Clause
+  Text:     restic-LICENSE.txt (shipped in this folder)
+  Upstream: https://github.com/restic/restic
+  Release:  https://github.com/restic/restic/releases/tag/v0.20.0
+
+If you redistribute this folder, keep restic-LICENSE.txt next to the binary
+and keep this notice.

@@ -5,8 +5,10 @@
 #   Muse.exe            the app (built here, cross-compiled for windows/amd64)
 #   ffmpeg.exe          bundled so thumbnails/metadata work without installing
 #   ffprobe.exe         anything (see backend/platform/tools.go: exe dir first)
+#   restic.exe          bundled restic 0.20.0 for 设置 → 备份 (Cloudflare R2)
 #   README.txt          first-run notes for non-technical users
 #   FFmpeg-LICENSE.txt  LGPL license text (required when redistributing)
+#   restic-LICENSE.txt  BSD-2-Clause license text for restic
 #   browser-extension/  optional Chrome/Edge extension for JavDB (load unpacked)
 #   runtime/python/     bundled CPU Python + faster-whisper runtime for subtitles
 #
@@ -14,6 +16,7 @@
 #   scripts/package-windows.sh
 #   MUSE_SKIP_BUILD=1 scripts/package-windows.sh   # reuse build/bin/Muse.exe
 #   MUSE_NO_FFMPEG=1 scripts/package-windows.sh    # ship without FFmpeg
+#   MUSE_NO_RESTIC=1 scripts/package-windows.sh    # ship without restic (backup disabled)
 #   MUSE_FFMPEG_FLAVOR=static scripts/package-windows.sh  # 2 big exes, ~130 MB zip
 #   MUSE_FFMPEG_ZIP=/path/to/ffmpeg-...-win64-lgpl.zip scripts/package-windows.sh
 #
@@ -262,6 +265,59 @@ PYFFMPEG
     while IFS= read -r f; do FFMPEG_FILES+=("$f"); done < <(find "$EXTRACT_DIR" -maxdepth 1 -type f ! -name LICENSE.txt)
 fi
 
+# ---------- bundled restic ----------
+
+RESTIC_VERSION="0.20.0"
+RESTIC_ASSET="restic_${RESTIC_VERSION}_windows_amd64.zip"
+RESTIC_SHA256="bba9061c3dce081701ab353ec8cb73a78be73b71a538aad560f2d1067602b7fe"
+RESTIC_URL="https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/${RESTIC_ASSET}"
+RESTIC_CACHE_DIR="$ROOT/.cache/restic-win64-${RESTIC_VERSION}"
+RESTIC_EXE=""
+
+if [ "${MUSE_NO_RESTIC:-0}" = "1" ]; then
+    step "Skipping restic (MUSE_NO_RESTIC=1)"
+else
+    step "Preparing bundled restic ${RESTIC_VERSION} (BSD-2-Clause)"
+    RESTIC_ZIP="$RESTIC_CACHE_DIR/$RESTIC_ASSET"
+    if [ ! -f "$RESTIC_ZIP" ]; then
+        command -v curl >/dev/null 2>&1 || die "curl not found and $RESTIC_ZIP is missing"
+        mkdir -p "$RESTIC_CACHE_DIR"
+        printf '  downloading %s (~14 MB, cached in .cache/)\n' "$RESTIC_ASSET"
+        curl -fSL --retry 3 -o "$RESTIC_ZIP.part" "$RESTIC_URL"
+        mv "$RESTIC_ZIP.part" "$RESTIC_ZIP"
+    else
+        printf '  using cached %s\n' "$RESTIC_ZIP"
+    fi
+    got_sha="$(file_sha256 "$RESTIC_ZIP")"
+    [ "$got_sha" = "$RESTIC_SHA256" ] || die "restic zip sha256 mismatch: got $got_sha"
+    RESTIC_EXTRACT_DIR="$RESTIC_CACHE_DIR/extracted"
+    rm -rf "$RESTIC_EXTRACT_DIR"
+    mkdir -p "$RESTIC_EXTRACT_DIR"
+    if command -v unzip >/dev/null 2>&1; then
+        unzip -q -j "$RESTIC_ZIP" '*.exe' -d "$RESTIC_EXTRACT_DIR"
+    else
+        PYTHON_UNZIP="${BUILD_PYTHON:-}"
+        if [ -z "$PYTHON_UNZIP" ]; then
+            PYTHON_UNZIP="$(command -v python3 || command -v python || true)"
+        fi
+        [ -n "$PYTHON_UNZIP" ] || die "unzip or python not found (needed to extract $RESTIC_ASSET)"
+        "$PYTHON_UNZIP" - "$RESTIC_ZIP" "$RESTIC_EXTRACT_DIR" <<'PYRESTIC'
+import pathlib, shutil, sys, zipfile
+zip_path, target = sys.argv[1], pathlib.Path(sys.argv[2])
+with zipfile.ZipFile(zip_path) as archive:
+    for member in archive.infolist():
+        if member.is_dir() or not member.filename.lower().endswith(".exe"):
+            continue
+        with archive.open(member) as src, open(target / "restic.exe", "wb") as dst:
+            shutil.copyfileobj(src, dst)
+PYRESTIC
+    fi
+    RESTIC_SRC="$(find "$RESTIC_EXTRACT_DIR" -maxdepth 1 -type f -iname '*.exe' | head -n 1)"
+    [ -n "$RESTIC_SRC" ] || die "restic.exe not found inside $RESTIC_ZIP"
+    RESTIC_EXE="$RESTIC_CACHE_DIR/restic.exe"
+    cp "$RESTIC_SRC" "$RESTIC_EXE"
+fi
+
 # ---------- stage ----------
 
 step "Staging $STAGE"
@@ -273,6 +329,10 @@ cp build/bin/muse-cli.exe "$STAGE/muse-cli.exe"
 if [ "${#FFMPEG_FILES[@]}" -gt 0 ]; then
     cp "${FFMPEG_FILES[@]}" "$STAGE/"
     cp "$EXTRACT_DIR/LICENSE.txt" "$STAGE/FFmpeg-LICENSE.txt"
+fi
+if [ -n "$RESTIC_EXE" ]; then
+    cp "$RESTIC_EXE" "$STAGE/restic.exe"
+    cp packaging/restic-LICENSE.txt "$STAGE/restic-LICENSE.txt"
 fi
 if [ "${RUNTIME_READY:-0}" = "1" ]; then
     mkdir -p "$STAGE/runtime"
